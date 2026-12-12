@@ -310,7 +310,11 @@ reason and that the plan's facts are unchanged.
   that part, and the category rule is checked per part. Deleting the parent deletes its
   parts' pairs.
 - **FR-017**: Transactions MUST keep their payee, memo, cleared state (uncleared, cleared,
-  reconciled), approval state, flag (colour and name) and date.
+  reconciled), approval state, flag colour, date and, on loan accounts, their debt type
+  (payment, interest, escrow…). Flag names are a plan setting, one name per colour.
+- **FR-017a**: The plan MUST keep its currency and date display formats, a note per month,
+  and each account's last reconciliation time. Money moves MUST keep their note, who made
+  them and the group (one user action) they belong to.
 - **FR-018**: Moving money between categories in a month MUST change the available amounts
   of both categories and nothing else.
 
@@ -331,7 +335,7 @@ reason and that the plan's facts are unchanged.
 **Migration**
 
 - **FR-022**: A household member MUST be able to migrate a YNAB plan they can access,
-  including all facts listed in FR-004 to FR-018 and hidden categories.
+  including all facts listed in FR-004 to FR-018 (FR-017a included) and hidden categories and payees.
 - **FR-023**: Migration MUST be repeatable: running it again on an unchanged YNAB plan
   changes nothing, and on a changed one it applies exactly the differences, deletions of
   transactions, categories, groups, payees and accounts included. A deletion that would leave
@@ -365,6 +369,8 @@ reason and that the plan's facts are unchanged.
 - **Split Part**: one portion of a transaction, with its own category or transfer, amount
   and memo.
 - **Assignment**: the amount assigned to a category for a month.
+- **Month Note**: a note attached to a plan's month.
+- **Money Move Group**: one user action that moved money in several rows.
 - **Money Move**: the history of an amount moved between Ready to Assign and a category, or
   between two categories, within a month, with its source (history only; never part of a
   figure).

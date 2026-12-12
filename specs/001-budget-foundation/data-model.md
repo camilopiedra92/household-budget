@@ -29,6 +29,9 @@ Conventions:
 | currency | ISO 4217 code | immutable after creation (FR-002) |
 | currencyDecimals | 0–3 | YNAB's `currency_format.decimal_digits` for migrated plans (2 for the reference COP plans); for new plans the ISO 4217 minor unit unless the owner chooses fewer; amounts must be a multiple of 10^(3−decimals) milliunits |
 | timeZone | IANA zone | defines the plan's "today" (FR-014) |
+| currencyFormat | {isoCode, decimalSeparator, groupSeparator, currencySymbol, symbolFirst, displaySymbol} | YNAB's `currency_format` for migrated plans; display and CSV parsing only, never arithmetic |
+| dateFormat | text | YNAB's `date_format.format` for migrated plans (e.g. `DD/MM/YYYY`) |
+| flagNames | map flag colour → name | flag names are a plan setting; a transaction carries only its colour (docs/ynab-reference.md YR-28) |
 | firstMonth | YearMonth | YNAB's `first_month` for migrated plans, the creation month otherwise; start of the figures range (research R8) |
 
 ### PlanMember
@@ -49,6 +52,7 @@ Conventions:
 | onBudget | derived from type | true for budget types |
 | closed | bool | |
 | note | text? | |
+| lastReconciledAt | timestamp? | YNAB's `last_reconciled_at` |
 | loanDetails | {interestRate, minimumPayment, escrowAmount}? | loan types only; each a dated series as YNAB keeps it |
 
 ### CategoryGroup
@@ -84,6 +88,7 @@ Conventions:
 | planId | ref Plan | |
 | name | text | |
 | transferAccountId | ref Account? | set for the transfer payee that stands for an account |
+| hidden | bool | YNAB's `hidden` (API v1.93) |
 
 ### Transaction
 
@@ -101,8 +106,8 @@ Conventions:
 | memo | text? | |
 | cleared | enum `uncleared` \| `cleared` \| `reconciled` | |
 | approved | bool | |
+| debtTransactionType | enum? `payment` \| `refund` \| `fee` \| `interest` \| `escrow` \| `balanceAdjustment` \| `credit` \| `charge` | loan accounts only (YNAB API `debt_transaction_type`) |
 | flagColor | enum? `red` \| `orange` \| `yellow` \| `green` \| `blue` \| `purple` | |
-| flagName | text? | |
 
 ### Subtransaction (a part of a split)
 
@@ -137,7 +142,10 @@ Conventions:
 | toCategoryId | ref Category? | null = Ready to Assign |
 | amount | Money | > 0 |
 | movedAt | timestamp | |
-| source | enum: `manual_assign`, `manual_movement`, `category_deletion`, `migration`, `auto_assign_underfunded`, `auto_assign_goal_target`, `auto_assign_due_date`, `auto_assign_upcoming`, `auto_assign_assigned_last_month`, `auto_assign_spent_last_month`, `auto_assign_paid_last_month`, `auto_assign_average_assigned`, `auto_assign_average_spent`, `auto_assign_average_paid`, `auto_assign_set_to_zero`, `auto_assign_remove_surplus`, `auto_assign_reset` | why the money moved (docs/ynab-reference.md YR-14). In this feature, `assign` writes `manual_assign` and `moveMoney` writes `manual_movement`; the rest arrive only through migration, which keeps YNAB's `source`, or `migration` if the API does not expose it (research R7) |
+| note | text? | YNAB's movement `note` |
+| groupId | ref MoneyMovementGroup? | |
+| performedBy | text? | person id, or `ynab:<userId>` for migrated movements |
+| source | enum: `manual_assign`, `manual_movement`, `category_deletion`, `migration`, `auto_assign_underfunded`, `auto_assign_goal_target`, `auto_assign_due_date`, `auto_assign_upcoming`, `auto_assign_assigned_last_month`, `auto_assign_spent_last_month`, `auto_assign_paid_last_month`, `auto_assign_average_assigned`, `auto_assign_average_spent`, `auto_assign_average_paid`, `auto_assign_set_to_zero`, `auto_assign_remove_surplus`, `auto_assign_reset` | why the money moved (docs/ynab-reference.md YR-14). In this feature, `assign` writes `manual_assign` and `moveMoney` writes `manual_movement`; the rest arrive only through migration, which keeps YNAB's `source`, or `migration` for migrated movements, because the public API (v1.95.0) does not expose `source` (research R7) |
 
 Every change of assigned money made in this app writes a MoneyMovement row as its history:
 `assign` writes one between Ready to Assign and the category (`manual_assign`), and
@@ -149,6 +157,25 @@ A decrease writes a movement from the category to Ready to Assign. An `assign` i
 mirrors YNAB, where moving money changes the Assigned column. The migration sets Assignments
 from YNAB's months and records YNAB's movements with `recordMoneyMovement`, which writes only
 the history row, so nothing is counted twice.
+
+### MoneyMovementGroup (one user action that moved money in several rows)
+
+| Field | Type | Rules |
+|---|---|---|
+| id | uuid | YNAB's id for migrated groups |
+| planId | ref Plan | |
+| month | YearMonth | |
+| note | text? | |
+| createdAt | timestamp | |
+| performedBy | text? | as MoneyMovement.performedBy |
+
+### MonthNote
+
+| Field | Type | Rules |
+|---|---|---|
+| planId | ref Plan | key with month |
+| month | YearMonth | |
+| note | text | non-empty; an empty note removes the row |
 
 ### Operation (audit and idempotency, FR-020 and FR-021)
 
@@ -177,7 +204,7 @@ same transaction: a failed or interrupted run leaves `serverKnowledge` unchanged
 ## Link Types
 
 Plan → {Account, CategoryGroup, Category, Payee, Transaction, Assignment, MoneyMovement,
-PlanMember} (cascade on plan deletion) · CategoryGroup → Category · Account ↔ Category
+MoneyMovementGroup, MonthNote, PlanMember} (cascade on plan deletion) · CategoryGroup → Category · Account ↔ Category
 (credit card payment, paired loan) · Transaction → Account, Payee, Category · Transaction ↔
 Transaction (transfer pair) · Transaction → Subtransaction · Payee → Account (transfer payee)
 

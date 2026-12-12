@@ -64,16 +64,18 @@ exception: US1 needs only T007–T012 (see Dependencies).
       Cases (`fields.test.ts`): each builder accepts a valid value and rejects an invalid one; `f.money` rejects a non-safe-integer; `f.ref` records its target type; an optional field accepts absence
 - [ ] T012 Declare the Object Types and Link Types in `packages/domain/src/ontology/objects.ts`, field for field from data-model.md:
       - `Person.id`, `Person.displayName`
-      - `Plan.id`, `Plan.name`, `currency`, `currencyDecimals`, `timeZone`, `firstMonth`, `ownerId`
+      - `Plan.id`, `Plan.name`, `currency`, `currencyDecimals`, `currencyFormat`, `dateFormat`, `flagNames`, `timeZone`, `firstMonth`, `ownerId`
       - `PlanMember.planId`, `personId`
-      - `Account.id`, `Account.planId`, `Account.name`, `type`, `onBudget`, `closed`, `note`, `loanDetails`
+      - `Account.id`, `Account.planId`, `Account.name`, `type`, `onBudget`, `closed`, `note`, `lastReconciledAt`, `loanDetails`
       - `CategoryGroup.id`, `CategoryGroup.planId`, `CategoryGroup.name`, `kind`, `hidden`, `sortOrder`
       - `Category.id`, `Category.planId`, `Category.groupId`, `Category.name`, `kind`, `linkedAccountId`, `hidden`, `sortOrder`, `note`
-      - `Payee.id`, `Payee.planId`, `Payee.name`, `Payee.transferAccountId`
-      - `Transaction.id`, `Transaction.planId`, `Transaction.accountId`, `date`, `amount`, `payeeId`, `categoryId`, `transferAccountId`, `transferTransactionId`, `cleared`, `approved`, `flagColor`, `flagName`, `memo`
+      - `Payee.id`, `Payee.planId`, `Payee.name`, `Payee.transferAccountId`, `Payee.hidden`
+      - `Transaction.id`, `Transaction.planId`, `Transaction.accountId`, `date`, `amount`, `payeeId`, `categoryId`, `transferAccountId`, `transferTransactionId`, `cleared`, `approved`, `flagColor`, `debtTransactionType`, `memo`
       - `Subtransaction.id`, `Subtransaction.transactionId`, `amount`, `categoryId`, `transferAccountId`, `transferTransactionId`, `payeeId`, `memo`
       - `Assignment.planId`, `Assignment.categoryId`, `month`, `amount`
-      - `MoneyMovement.id`, `MoneyMovement.planId`, `MoneyMovement.month`, `fromCategoryId`, `toCategoryId`, `amount`, `movedAt`, `source`
+      - `MoneyMovement.id`, `MoneyMovement.planId`, `MoneyMovement.month`, `fromCategoryId`, `toCategoryId`, `amount`, `movedAt`, `source`, `note`, `groupId`, `performedBy`
+      - `MoneyMovementGroup.id`, `MoneyMovementGroup.planId`, `month`, `note`, `createdAt`, `performedBy`
+      - `MonthNote.planId`, `MonthNote.month`, `MonthNote.note`
       - `Operation.id`, `Operation.planId`, `action`, `actor`, `input`, `changes`, `appliedAt`
       - `MigrationSource.planId`, `MigrationSource.ynabPlanId`, `serverKnowledge`, `lastRunAt`
 
@@ -143,7 +145,7 @@ facts.
 - [ ] T029 [US4] Implement the category group, category and payee Actions (create, update, delete) in `packages/domain/src/actions/categories.ts` and `packages/domain/src/actions/payees.ts`
       Cases (`categories.test.ts`, `payees.test.ts`): `EC:names`, a name with emoji and trailing space is kept byte for byte; FR-004 / US4-AS3, a category in another plan is `ref.crossPlan`; `deleteCategory` removes its MoneyMovement rows; `delete.referenced` while an assignment or transaction refers to it; `EC:category moved between groups`, history follows it
 - [ ] T030 [US4] Implement `recordTransaction` for single-category transactions in `packages/domain/src/actions/transactions.ts`, per data-model.md `Transaction.date`, `Transaction.amount`, `Transaction.cleared`, `Transaction.flagColor`
-      Cases (`transactions.test.ts`): US4-AS1, off-step amount gives `amount.precision`; US1-AS5 / FR-014, a date after the plan's today gives `date.future`; `amount.unsafe` beyond ±(2^53−1); `ref.missing` for an unknown account; FR-017, payee, memo, cleared, approved, flag colour and name are kept
+      Cases (`transactions.test.ts`): US4-AS1, off-step amount gives `amount.precision`; US1-AS5 / FR-014, a date after the plan's today gives `date.future`; `amount.unsafe` beyond ±(2^53−1); `ref.missing` for an unknown account; FR-017, payee, memo, cleared, approved, flag colour and debt type are kept; a debt type on a non-loan account is refused
 - [ ] T031 [US4] Implement transfers (pair creation, category rule, loan paired category) in `packages/domain/src/actions/transactions.ts`, per data-model.md `Transaction.transferTransactionId`
       Cases (`transfers.test.ts`): FR-015, a transfer creates its linked pair; US4-AS4, a category on a budget↔budget transfer gives `transfer.category`; US1-AS12, budget→tracking without a category gives `transfer.category`; `loan.pairedCategory` when a paired loan category is used for anything else
 - [ ] T032 [US4] Implement splits in `packages/domain/src/actions/transactions.ts`, per data-model.md `Subtransaction.amount` and `Subtransaction.transferTransactionId`
@@ -152,6 +154,8 @@ facts.
       Cases (`transactions.test.ts`): updating one side of a transfer keeps its pair in step; deleting a split's parent deletes its parts' pairs; deleting a transfer deletes its pair
 - [ ] T034 [US4] Implement `assign`, `moveMoney` and `recordMoneyMovement` in `packages/domain/src/actions/assignments.ts`, per data-model.md `Assignment.amount` and `MoneyMovement.amount`
       Cases (`assignments.test.ts`): `assign` writes a `manual_assign` MoneyMovement for the difference (data-model.md `MoneyMovement.source`); an `assign` to the current amount writes none; a decrease writes one from the category to Ready to Assign; an `assign` by a `migration:ynab:*` actor writes none; assigning 0 removes the row and an absent row reads 0; US1-AS7, a move changes both assignments and writes one MoneyMovement; `recordMoneyMovement` writes only history; `category.system` for Uncategorized and Ready to Assign inflow targets
+- [ ] T034b [US4] Implement `updatePlanSettings`, `setMonthNote` and `recordMoneyMovementGroup` in `packages/domain/src/actions/plan.ts` and `packages/domain/src/actions/assignments.ts`, per data-model.md `Plan.flagNames`, `Plan.currencyFormat`, `MonthNote.note` and `MoneyMovementGroup.id`
+      Cases (`plan.test.ts`, `assignments.test.ts`): FR-017a; FR-002, `updatePlanSettings` cannot change `currency` or `currencyDecimals`; a flag name is set per colour; an empty month note removes the row
 - [ ] T035 [US4] Wire every Action through `applyAction` and cover refusal end to end in `packages/store/src/actions.integration.test.ts`
       Cases (PGlite): SC-008, every refusal above leaves 0 facts changed and writes no Operation; US4-AS5, a duplicate operation id is applied once
 - [ ] T036 Close US4 with review
@@ -183,7 +187,7 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
 - [ ] T040 [US2] Implement the YNAB client (full plan read, delta reads from `last_knowledge_of_server`, months, money movements, currency format) over the `ynab` 5.1.0 SDK in `packages/ynab-migration/src/ynab-client.ts`; the token is read from `local-data/.env` only
       Cases (`ynab-client.test.ts`, synthetic recorded responses): a delta request sends the stored knowledge; a 429 surfaces its retry time (exit 2 path); FR-027, only GET requests are issued and the token never appears in errors or logs
 - [ ] T041 [US2] Map YNAB entities to Actions for a first migration in `packages/ynab-migration/src/map.ts`: account types, internal categories, transfers, splits, flags, approval, loan details, `budgeted` → `assign` (0 skipped; writes no movement), money movements → `recordMoneyMovement` with YNAB's `source`, `recordMigrationRun` last (data-model.md `MigrationSource.serverKnowledge`); the actor is `migration:ynab:<personId>` (data-model.md `Operation.actor`)
-      Cases (`map.test.ts`, synthetic plan): FR-022; US2-AS1 shape, every synthetic entity becomes exactly one Action of the right kind; YNAB ids are kept as ids; a migrated plan ends with exactly YNAB's movements and no extra `manual_assign` rows; names with emoji, accents and any dash survive byte for byte (`EC:names`); a fresh-start plan migrates with its starting balances and no earlier history (`EC:fresh start`); `currencyDecimals` comes from `currency_format.decimal_digits`; scheduled transactions are not migrated (Clarifications 2026-12-12)
+      Cases (`map.test.ts`, synthetic plan): FR-022; US2-AS1 shape, every synthetic entity becomes exactly one Action of the right kind; YNAB ids are kept as ids; a migrated plan ends with exactly YNAB's movements and no extra `manual_assign` rows; names with emoji, accents and any dash survive byte for byte (`EC:names`); a fresh-start plan migrates with its starting balances and no earlier history (`EC:fresh start`); `currencyDecimals`, `currencyFormat` and `dateFormat` come from the plan settings; flag names are rebuilt from transactions and two names for one colour refuse the run (YR-28); month notes, last reconciliation times, hidden payees, debt types and movement groups, notes and performers are carried (FR-017a); migrated movements take source `migration` (YR-29); scheduled transactions are not migrated (Clarifications 2026-12-12)
 - [ ] T042 [US2] Diff a later YNAB state against stored facts in `packages/ynab-migration/src/map.ts`: updates first, then deletions in the order transactions, categories, groups, payees, accounts
       Cases (`diff.test.ts`): FR-023; US2-AS3 / SC-004, an unchanged plan yields 0 Actions; US2-AS4, one added, one edited and one deleted transaction yield exactly those Actions; `EC:category deleted in YNAB`, recategorising updates come before `deleteCategory`; `budgeted: 0` equals no row (data-model.md `Assignment.amount`)
 - [ ] T043 [US2] Implement the `migrate` command in `packages/ynab-migration/src/cli.ts`: one `applyBatch`, JSON summary, exit codes 0/1/2

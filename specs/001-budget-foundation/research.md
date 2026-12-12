@@ -165,8 +165,19 @@ support articles. The approach and its alternatives come from the brainstorm of 
   reconciliation is judged only if a delta from that knowledge is empty, which means YNAB
   recorded no change since the export (SC-001 to SC-003). It also saves the plan's
   `currency_format` as `currency-format.json` for parsing the CSV amounts.
-- **Pending check**: whether the public API's money movements carry `source` (ynab_info
-  documents it on the internal sync table). If not, migrated movements take `migration`.
+- **Checked 2026-12-12 against the public OpenAPI spec v1.95.0**
+  (`https://api.ynab.com/papi/open_api_spec.yaml`):
+  - Money movements carry `month` (one month), `note`, `money_movement_group_id` and
+    `performed_by_user_id`, but **no `source`**. Migrated movements take `migration`.
+  - Transactions carry `flag_color`, `flag_name` and `debt_transaction_type`.
+  - Accounts carry `last_reconciled_at`.
+  - Months carry `note`.
+  - Payees carry `hidden`.
+  - Plans carry `currency_format` and `date_format`.
+  - `overspending_handling` is not exposed.
+- **Flag names**: the migration rebuilds the plan's `flagNames` from the transactions'
+  (colour, name) pairs. Two different names for one colour refuse the run (exit 1), because
+  that would contradict the plan-setting model (YR-28).
 - **Reference plans** (`list_plans`, 2026-12-12):
   - the shared plan (0195c5b2…). The 2026-12-12 export came from it, but the plan keeps
     changing, so judging it needs a fresh export and snapshot.

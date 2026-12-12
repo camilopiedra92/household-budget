@@ -61,6 +61,10 @@ Status values:
 | YR-23 | Scheduled transactions, `upcoming_transactions` | A 1,119/1,119, docs/03 §11 | — | deferred to scheduled transactions | — |
 | YR-24 | Debt amortisation (payoff simulator) | B, docs/03 §11ter | out of scope in 001 (FR-005) | deferred | — |
 | YR-25 | Days of Buffering | D: absent from the client | — | not built | — |
+| YR-26 | A money movement can cross months (from/to month) | internal sync table, docs/02 §7 and docs/05 §4.2 | public API v1.95.0 exposes one `month`; our MoneyMovement has one month | follow the public API for migration; cross-month moves revisited when moving from future months is built | 001 |
+| YR-27 | Per category-month `overspending_handling` (`AffectsBuffer` or not) | docs/02 §4; only `AffectsBuffer` observed | not exposed by the public API; not modelled | assume it always affects Ready to Assign; reopen if a plan's figures contradict it | 001 |
+| YR-28 | Flag names are a plan setting (`flag_settings`), one per colour | docs/02 §5 | public API puts `flag_name` on each transaction | adopted as a plan setting (Plan.flagNames), rebuilt from transactions on migration; conflicting names refuse the run | 001 |
+| YR-29 | Money movement `source` (16 values) | docs/02 §7 | not in the public API v1.95.0 | ours carry their source; migrated movements take `migration` | 001 |
 
 ## Open conflicts
 
