@@ -348,7 +348,7 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -50_000]);
   });
 
-  it("counts a date's spending before its payment: Ready to Assign untouched (YR-35, L-52)", () => {
+  it("counts a date's spending before its payment: the payment adds nothing to Ready to Assign (YR-35, L-52)", () => {
     const r = read(
       transfer(
         plan().assign("X", "2026-12", 100_000).transaction("A", "2026-12-05", -100_000, "X"),

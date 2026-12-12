@@ -129,7 +129,15 @@ each cited scenario.
       Cases: R8 invariant as written there (payment categories excluded, availableToBudget), for generated plans; SC-007, 6,000 transactions over 48 months, 13 accounts and 100 categories: median of 20 runs after one warm-up under 1 s (tag `bench`)
 - [x] T026b [US1] Add a local-only parity check of the engine against the independent analysis's dataset (`~/Development/ynab_info/evidence/data/`, docs/ynab-reference.md). Node I/O lives in `packages/ynab-migration/scripts/parity-ynab-info.ts`, the pure payload→facts mapper in `packages/ynab-migration/src/parity/map.ts`, and the comparison in `packages/ynab-migration/src/parity/compare.ts`. The mapper keeps only facts and drops `cash_amount`, `credit_amount` and every derived field (constitution II), so the check is not circular. The script compares cells (assigned, activity, available, cash/credit overspending), monthly Ready to Assign, payment-category activity and account balances. Output goes only to the terminal or `local-data/`, and the script never runs in CI (constitution VII). A mismatch is either fixed in the engine with a regression case, or recorded in docs/ynab-reference.md as the rule plus a synthetic reproduction, with no real names or amounts
       Cases (`parity/map.test.ts`, synthetic payload in the same shape): the mapper turns a two-month synthetic payload into facts whose engine figures equal the payload's derived values; derived fields in the payload never reach the facts; a seeded mismatch is reported with both values
-- [ ] T027 Close US1 with review
+- [x] T027 Close US1 with review
+      Outcome 2026-12-12, two fix rounds, each re-checked by a fresh context:
+      F1 HIGH (split-part transfers on cards were refused) fixed in 5fc33d5, Lab L-50 and L-51;
+      F2 (same-date order) observed as L-52, cited, and pinned by a test in 294634a; F5 to F7
+      fixed in d4b0230 (money helpers in parity, spec C-2 and the empty plan's months, AS7
+      asserts available) and C-2's condition carried into the spec in 294634a. Closed without
+      code: F3 (L-41 stays open in YR-10), F4 (needs the private dataset; not verifiable here),
+      the invariants' payments-beyond-debt term (its order is observed by L-52; the generator
+      has no splits).
 
 ---
 
@@ -199,7 +207,19 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
       Cases (`reconcile.test.ts`, synthetic export): FR-025; US2-AS6, a seeded difference is listed with both values; a key matching two categories is a difference; Register rows after the export date are excluded; a non-empty delta exits 3; an unparsable amount is a difference, not skipped
 - [x] T046 [US2] Run the real migration locally (never in CI) per quickstart.md steps 2–5 for both reference plans (US2-AS1 and US2-AS2). Record the outcome (or "untested") of C-1, C-2, C-3, C-4, H3b, H6, the positive-card-balance case and the debt-account inflow in docs/ynab-reference.md, updating each row's status. Record the pending checks in research R7: `deleted: true`, `to_be_budgeted`, and whether the API exposes MoneyMovement `source`. Record any hypothesis corrected, with the export, month and category that decided it (SC-005). Expected: SC-001, SC-002, SC-003 and SC-004 with 0 differences, and SC-006 under 2 minutes. Real output stays in `local-data/`
       Outcome 2026-12-12: both plans reconcile with 0 differences against their fresh exports (SC-001 to SC-003); a re-run changes 0 facts (SC-004); the archived plan migrates into an empty database in 6.5 s (SC-006). Cases and R7 checks recorded in docs/ynab-reference.md and research R7.
-- [ ] T047 Close US2 with review
+- [x] T047 Close US2 with review
+      Outcome 2026-12-12, two fix rounds, each re-checked by a fresh context:
+      F1 HIGH (a transfer becoming ordinary or moving account left its old side) fixed in
+      a3744ce; round 2 made it independent of the delta's order (a8721f4). F2 MEDIUM (a card
+      in a delta without its category refused the run) fixed in 6dec7f6; round 2 syncs a delta
+      carrying only the payment category (a8721f4). F3 LOW (an intermittent exit 1) traced to
+      uncaught transport failures, fixed in 32ba11c and 56bc114. Closed LOW after round 2, no
+      wrong result observed: a payment category moved into a user group also gets a redundant
+      hidden update (the run is refused by the move either way); a delta carrying only a
+      deleted payment category hides it instead of ignoring it (YNAB is not known to send
+      that); a non-2xx JSON body that is not YNAB's still escapes the transport as a raw object.
+      Raised for T050's review, outside these fixes: two new transfer sides in one delta with
+      different memos both take the second memo (the domain Action).
 
 ---
 

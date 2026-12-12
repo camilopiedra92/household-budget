@@ -206,7 +206,8 @@ reason and that the plan's facts are unchanged.
   goes negative
   ([When Your Credit Card Payment Category is Red](https://support.ynab.com/en_us/when-your-credit-card-payment-category-is-red-a-guide-SJDSr3Q1i)).
   The part that payments from cash made reduces next month's Ready to Assign like cash
-  overspending; the part that refunds took back resets without it; a payment beyond the
+  overspending; the part that refunds took back resets without it (where both made it,
+  payments count first: ours, unobserved); a payment beyond the
   card's debt also reaches this month's Ready to Assign (docs/ynab-reference.md C-2, settled
   by Lab L-38, L-39 and L-45 on 2026-12-12).
   A card with a positive balance shows that balance as it is, and later spending on it is
