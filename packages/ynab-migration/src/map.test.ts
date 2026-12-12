@@ -566,6 +566,32 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     ]);
   });
 
+  it("carries a card payment category's hidden flag, set and cleared on later runs (observed 2026-12-12)", () => {
+    // YNAB had the payment categories of both closed cards hidden.
+    const { p, movements } = richPlan();
+    const hide = (hidden: boolean) =>
+      ({
+        ...p,
+        categories: (p.categories ?? []).map((c) => (c.id === id(22) ? { ...c, hidden } : c)),
+      }) as PlanDetail;
+    const first = planToSteps(read(hide(true), { moneyMovements: movements }), options);
+    const state = applySteps(first, actor, "2026-12-12");
+    expect(state.categories.find((c) => c.id === id(22))).toMatchObject({ hidden: true });
+    const run = ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 7, ranAt: now }];
+    expect(
+      planToSteps(read(hide(true), { moneyMovements: movements }), options, state).map((s) => [
+        s.action.name,
+        s.input,
+      ]),
+    ).toEqual([run]);
+    expect(
+      planToSteps(read(hide(false), { moneyMovements: movements }), options, state).map((s) => [
+        s.action.name,
+        s.input,
+      ]),
+    ).toEqual([["updateCategory", { categoryId: id(22), hidden: false }], run]);
+  });
+
   it("deletes a transfer YNAB deleted with one step: its other side goes with it", () => {
     const steps = planToSteps(
       deltaOf([

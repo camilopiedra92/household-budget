@@ -188,6 +188,17 @@ export function planToSteps(
           accountInput(a, paymentCategoryOf(a, live(categories), paymentGroupId)),
         ),
       ),
+    // createAccount makes a card's payment category visible; YNAB may have it hidden (both
+    // closed cards' were, observed 2026-12-12).
+    ...live(accounts).flatMap((a) => {
+      const payment = paymentCategoryOf(a, live(categories), paymentGroupId);
+      const hidden = categories.find((c) => c.id === payment?.categoryId)?.hidden;
+      if (payment === null || hidden === undefined) return [];
+      const prior = known.categories.get(payment.categoryId)?.hidden ?? false;
+      return hidden === prior
+        ? []
+        : [step(updateCategory, { categoryId: payment.categoryId, hidden })];
+    }),
     ...live(payees)
       .filter((p) => {
         const k = known.payees.get(p.id);
