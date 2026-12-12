@@ -37,6 +37,7 @@ English text for logs; screens localise them by `code`.
 | `transfer.category`           | a category is set on a budget↔budget transfer, or missing on a budget↔tracking/loan transfer; checked per split part                               |
 | `loan.pairedCategory`         | a paired loan category is used for anything but that loan                                                                                          |
 | `membership.notOwner`         | someone other than the owner changes membership                                                                                                    |
+| `actor.migrationOnly`         | `recordMoneyMovement` or `recordMoneyMovementGroup` is issued by anyone but a `migration:ynab:*` actor (decided by the owner on 2026-12-12)        |
 
 ## Actions in this feature
 

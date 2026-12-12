@@ -240,4 +240,20 @@ describe("recordMoneyMovement (migration)", () => {
       ],
     });
   });
+
+  it("is refused to anyone but the migration (actor.migrationOnly): history records only what happened", () => {
+    const input = {
+      movementId: movement,
+      month: "2026-12",
+      fromCategoryId: null,
+      toCategoryId: food,
+      amount: 5_000,
+      movedAt,
+      source: "manual_assign",
+    };
+    expect(runAction(recordMoneyMovement, at(facts()), input)).toMatchObject({
+      ok: false,
+      error: { code: "actor.migrationOnly" },
+    });
+  });
 });

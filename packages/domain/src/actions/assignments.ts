@@ -233,7 +233,8 @@ const historyInput = z.object({
 type HistoryInput = z.infer<typeof historyInput>;
 
 /**
- * Records one of YNAB's own movements as history only: the migration sets assignments
+ * Records one of YNAB's own movements as history only, and only for a migration, so the
+ * history holds nothing that did not happen: the migration sets assignments
  * separately, so nothing is counted twice (data-model MoneyMovement). A deleted category
  * is a valid side: its history outlives it (research R10).
  */
@@ -241,6 +242,12 @@ export const recordMoneyMovement = defineAction<PlanState, HistoryInput>({
   name: "recordMoneyMovement",
   input: historyInput,
   preconditions: (state, input) => {
+    if (!isMigration(state.actor)) {
+      return {
+        code: "actor.migrationOnly",
+        message: "only a migration records past movements as history",
+      };
+    }
     for (const side of [input.fromCategoryId, input.toCategoryId]) {
       const missing =
         side === null ? null : checkRef(state.categories, side, state.plan.id, "category");
