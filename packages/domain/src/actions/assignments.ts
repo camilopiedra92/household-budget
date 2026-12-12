@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { money } from "../money/money.ts";
+import { money, neg, sub } from "../money/money.ts";
 import { fitsStep } from "../money/precision.ts";
 import { f } from "../ontology/fields.ts";
 import { moneyMovementSources, type PlanState, type RowOf } from "../ontology/objects.ts";
@@ -144,14 +144,15 @@ export const assign = defineAction<PlanState, AssignInput>({
     const change = setAssignment(state, input.categoryId, input.month, input.amount);
     if (change === null) return [];
     if (isMigration(state.actor)) return [change];
-    const prior = assignedIn(state, input.categoryId, input.month)?.amount ?? 0;
-    const delta = input.amount - prior;
+    const prior = assignedIn(state, input.categoryId, input.month)?.amount ?? money(0);
+    // Safe: the preconditions checked this difference in BigInt.
+    const delta = sub(money(input.amount), prior, `category ${input.categoryId}`);
     const movement = movementRow(state, {
       id: input.movementId,
       month: input.month,
       fromCategoryId: delta > 0 ? null : input.categoryId,
       toCategoryId: delta > 0 ? input.categoryId : null,
-      amount: Math.abs(delta),
+      amount: delta > 0 ? delta : neg(delta),
       movedAt: input.movedAt,
       source: "manual_assign",
       performedBy: state.actor,

@@ -54,6 +54,14 @@ describe("recordTransaction (FR-014, FR-017, US4)", () => {
       ok: false,
       error: { code: "amount.precision" },
     });
+    // The 0-decimal half: 10.50 does not fit a plan with whole units (US4-AS1).
+    const whole = state();
+    const wholeUnits = { ...whole, plan: { ...whole.plan, currencyDecimals: 0 } };
+    expect(runAction(recordTransaction, wholeUnits, tx({ amount: -10_500 }))).toMatchObject({
+      ok: false,
+      error: { code: "amount.precision" },
+    });
+    expect(runAction(recordTransaction, wholeUnits, tx({ amount: -10_000 })).ok).toBe(true);
   });
 
   it("refuses an amount outside the safe range (amount.unsafe)", () => {
