@@ -138,12 +138,12 @@ describe("a transfer side's debt type on creation (YR-38, lab L-54, L-55d)", () 
   // A mortgage as the personal loan: in is payment, out is charge (lab session 7, 2026-12-12).
   it("follows the same rule in a mortgage", () => {
     const into = run(["record", transfer({ transferAccountId: mortgage, categoryId: food })]);
-    expect(debtTypes(into)[pair]).toEqual([mortgage, "payment"]);
+    expect(debtTypes(into)).toEqual({ [tx]: [checking, null], [pair]: [mortgage, "payment"] });
     const out = run([
       "record",
       transfer({ accountId: mortgage, amount: -6_000, transferAccountId: checking }),
     ]);
-    expect(debtTypes(out)[tx]).toEqual([mortgage, "charge"]);
+    expect(debtTypes(out)).toEqual({ [tx]: [mortgage, "charge"], [pair]: [checking, null] });
   });
 
   it("is none on a transfer into a credit card (none in 211 real card transfers)", () => {
