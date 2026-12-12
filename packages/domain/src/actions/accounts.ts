@@ -126,6 +126,7 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
           kind: "creditCardPayment",
           linkedAccountId: input.accountId,
           note: null,
+          deleted: false,
         },
       });
     }

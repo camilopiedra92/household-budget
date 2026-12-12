@@ -14,9 +14,9 @@ async function seedFacts(
     [id(1), planId],
   );
   await client.query(
-    `insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind) values
-       ($1, $3, $2, 'Inflow: Ready to Assign', false, 0, 'readyToAssignInflow'),
-       ($4, $3, $2, 'Uncategorized', false, 1, 'uncategorized')`,
+    `insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, deleted) values
+       ($1, $3, $2, 'Inflow: Ready to Assign', false, 0, 'readyToAssignInflow', false),
+       ($4, $3, $2, 'Uncategorized', false, 1, 'uncategorized', false)`,
     [id(2), id(1), planId, id(3)],
   );
   await client.query(

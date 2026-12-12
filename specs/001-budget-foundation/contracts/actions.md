@@ -21,21 +21,22 @@ later screens, sync, the public API, and in this feature the migration.
 A refused Action stores nothing (FR-019). The error codes are stable strings. Messages are
 English text for logs; screens localise them by `code`.
 
-| Code                  | When                                                                                                                                               |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `amount.precision`    | the amount is not a multiple of the plan's step                                                                                                    |
-| `amount.unsafe`       | the amount is outside ±(2^53−1) milliunits                                                                                                         |
-| `split.parts`         | a split has fewer than two parts                                                                                                                   |
-| `category.system`     | `assign` or `moveMoney` targets the Uncategorized or Ready to Assign inflow category, or a system or payment category or group is deleted directly |
-| `name.taken`          | an open account in the plan already has that name (data-model Account.name)                                                                        |
-| `delete.referenced`   | a deletion would leave another fact pointing at the deleted entity                                                                                 |
-| `split.sum`           | the parts do not add up to the transaction amount                                                                                                  |
-| `date.future`         | the date is after the plan's today                                                                                                                 |
-| `ref.crossPlan`       | a referenced entity belongs to another plan                                                                                                        |
-| `ref.missing`         | a referenced entity does not exist                                                                                                                 |
-| `transfer.category`   | a category is set on a budget↔budget transfer, or missing on a budget↔tracking/loan transfer; checked per split part                               |
-| `loan.pairedCategory` | a paired loan category is used for anything but that loan                                                                                          |
-| `membership.notOwner` | someone other than the owner changes membership                                                                                                    |
+| Code                          | When                                                                                                                                               |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `amount.precision`            | the amount is not a multiple of the plan's step                                                                                                    |
+| `amount.unsafe`               | the amount is outside ±(2^53−1) milliunits                                                                                                         |
+| `split.parts`                 | a split has fewer than two parts                                                                                                                   |
+| `category.system`             | `assign` or `moveMoney` targets the Uncategorized or Ready to Assign inflow category, or a system or payment category or group is deleted directly |
+| `name.taken`                  | an open account in the plan already has that name (data-model Account.name)                                                                        |
+| `delete.reassignmentRequired` | a category with transactions is deleted without a replacement                                                                                      |
+| `delete.referenced`           | a deletion would leave another fact pointing at the deleted entity                                                                                 |
+| `split.sum`                   | the parts do not add up to the transaction amount                                                                                                  |
+| `date.future`                 | the date is after the plan's today                                                                                                                 |
+| `ref.crossPlan`               | a referenced entity belongs to another plan                                                                                                        |
+| `ref.missing`                 | a referenced entity does not exist                                                                                                                 |
+| `transfer.category`           | a category is set on a budget↔budget transfer, or missing on a budget↔tracking/loan transfer; checked per split part                               |
+| `loan.pairedCategory`         | a paired loan category is used for anything but that loan                                                                                          |
+| `membership.notOwner`         | someone other than the owner changes membership                                                                                                    |
 
 ## Actions in this feature
 

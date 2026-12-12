@@ -80,6 +80,7 @@ Conventions:
 
 | linkedAccountId | ref Account? | required iff kind = `creditCardPayment` (one per credit card or line of credit, FR-006), or set when paired to a loan (FR-005) |
 | note | text? | |
+| deleted | bool | a deleted category stays as a tombstone so money-movement history keeps pointing at it (YR-30); it holds no transactions or assignments, and the engine leaves it out |
 
 Recognising kinds on migration: the public API marks system groups and categories with `internal: true`. Ready to Assign inflow and Uncategorized are the internal categories with those roles. Payment categories sit in the Credit Card Payments group; which account each belongs to is not an explicit API field, and how to link them reliably is lab check L-11 (research R13). A split parent has category "Split" in the API and a null `categoryId` here.
 

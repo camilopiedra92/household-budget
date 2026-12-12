@@ -15,6 +15,13 @@
       "when": 1797079816204,
       "tag": "0001_deferrable_transfer_pairs",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797081786191,
+      "tag": "0002_category_tombstone",
+      "breakpoints": true
     }
   ]
 }

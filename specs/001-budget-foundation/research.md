@@ -379,6 +379,12 @@ assigned(m)`, where `overSpent(m−1)` is the (negative) sum of the previous mon
 
 ## R10. Deleting facts
 
+- **Amended 2026-12-12 for categories**: a deleted category is kept as a tombstone
+  (`Category.deleted`), because its `category_deletion` money movements, and YNAB's migrated
+  movement history, must keep pointing at it; every other fact is still removed. YNAB
+  behaviour: [Adding, Removing and Customizing Categories](https://support.ynab.com/en_us/adding-removing-and-customizing-categories-a-guide-HJFO5j909)
+  (docs/ynab-reference.md YR-30).
+
 - **Decision**: a deleted fact is removed from its table. The `operation` log keeps what was
   deleted, by whom, and when.
 - **Rationale**: derived figures need no tombstones. The log is the audit trail (FR-021).

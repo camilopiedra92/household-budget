@@ -96,7 +96,7 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
 
   // The Ready to Assign inflow category holds no available amount: its amounts feed Ready to
   // Assign (FR-009, research R8 H1).
-  const cells = facts.categories.filter((c) => c.kind !== "readyToAssignInflow");
+  const cells = facts.categories.filter((c) => c.kind !== "readyToAssignInflow" && !c.deleted);
   const previous = new Map<string, Money>();
   const results: MonthResult[] = [];
   let availableToBudget = ZERO;

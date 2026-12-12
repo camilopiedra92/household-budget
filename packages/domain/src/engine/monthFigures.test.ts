@@ -70,4 +70,13 @@ describe("month figures: range and rollover (H1, research R8)", () => {
     };
     expect(cell(monthFigures(hidden, today), "2026-02", "old")?.available).toBe(20_000);
   });
+
+  it("leaves a deleted category's tombstone out of the figures (YR-30)", () => {
+    const facts = planFacts().categoryNamed("gone").build();
+    const tombstoned = {
+      ...facts,
+      categories: facts.categories.map((c) => (c.id === "gone" ? { ...c, deleted: true } : c)),
+    };
+    expect(cell(monthFigures(tombstoned, today), "2026-03", "gone")).toBeUndefined();
+  });
 });

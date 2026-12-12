@@ -90,6 +90,7 @@ export class FactsBuilder {
       kind,
       linkedAccountId: null,
       note: null,
+      deleted: false,
     };
   }
 

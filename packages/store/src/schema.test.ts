@@ -59,14 +59,14 @@ describe("tables derived from the ontology (constitution II and III)", () => {
       insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month)
         values ('${plan}', 'Home', '${person}', 'COP', 2, '{}', 'DD/MM/YYYY', '{}', 'America/Bogota', '2026-01');
       insert into category_groups (id, plan_id, name, hidden, sort_order, kind) values ('${group}', '${plan}', 'Internal', false, 0, 'internal');
-      insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind)
-        values ('0195c5a0-0000-7000-8000-000000000004', '${plan}', '${group}', 'Inflow: Ready to Assign', false, 0, 'readyToAssignInflow');
+      insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, deleted)
+        values ('0195c5a0-0000-7000-8000-000000000004', '${plan}', '${group}', 'Inflow: Ready to Assign', false, 0, 'readyToAssignInflow', false);
     `);
     // A second Ready to Assign inflow category in the same plan.
     await expect(
       client.query(
-        `insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind)
-         values ('0195c5a0-0000-7000-8000-000000000005', '${plan}', '${group}', 'Again', false, 1, 'readyToAssignInflow')`,
+        `insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, deleted)
+         values ('0195c5a0-0000-7000-8000-000000000005', '${plan}', '${group}', 'Again', false, 1, 'readyToAssignInflow', false)`,
       ),
     ).rejects.toThrow(/unique/i);
     // A value outside an enumeration.

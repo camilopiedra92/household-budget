@@ -14,6 +14,7 @@ export const errorCodes = [
   "delete.referenced",
   "category.system",
   "name.taken",
+  "delete.reassignmentRequired",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 

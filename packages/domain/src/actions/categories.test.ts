@@ -88,18 +88,28 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     });
   });
 
-  it("deletes a category with its money movements, and refuses while an assignment or transaction refers to it", () => {
+  it("moves a deleted category's transactions and assigned money to its replacement (support: deleting categories)", () => {
+    const target = uuid(20);
+    const facts = planFacts()
+      .account(uuid(21), "checking")
+      .categoryNamed(food)
+      .categoryNamed(target)
+      .assign(food, "2026-02", 30_000)
+      .assign(target, "2026-02", 5_000)
+      .assign(food, "2026-03", 10_000)
+      .transaction(uuid(21), "2026-02-10", -20_000, food, { id: uuid(22) })
+      .build();
     const state = {
-      ...base(),
+      ...stateOf(facts),
       moneyMovements: [
         {
           id: uuid(7),
           planId: "plan",
-          month: yearMonth("2026-03"),
+          month: yearMonth("2026-02"),
           fromCategoryId: null,
           toCategoryId: food,
-          amount: money(10),
-          movedAt: "2026-03-01T00:00:00.000Z",
+          amount: money(30_000),
+          movedAt: "2026-02-01T00:00:00.000Z",
           note: null,
           groupId: null,
           performedBy: null,
@@ -107,21 +117,82 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
         },
       ],
     };
-    const result = runAction(deleteCategory, state, { categoryId: food });
-    expect(result.ok && result.changes.map((c) => `${c.op} ${c.type}`)).toEqual([
-      "delete MoneyMovement",
-      "delete Category",
+    const result = runAction(deleteCategory, state, {
+      categoryId: food,
+      reassignTo: target,
+      movementIds: [uuid(30), uuid(31)],
+      movedAt: "2026-03-12T10:00:00.000Z",
+    });
+    if (!result.ok) throw new Error(result.error.message);
+    const summary = result.changes.map((c) =>
+      c.op === "delete"
+        ? `delete ${c.type}`
+        : `${c.op} ${c.type} ${JSON.stringify(c.row["categoryId"] ?? c.row["toCategoryId"] ?? "")}`,
+    );
+    expect(summary).toEqual([
+      `update Transaction "${target}"`,
+      `update Assignment "${target}"`,
+      `insert Assignment "${target}"`,
+      "delete Assignment",
+      "delete Assignment",
+      `insert MoneyMovement "${target}"`,
+      `insert MoneyMovement "${target}"`,
+      `update Category ""`,
     ]);
-    const assigned = stateOf(planFacts().categoryNamed(food).assign(food, "2026-03", 1000).build());
-    expect(runAction(deleteCategory, assigned, { categoryId: food })).toMatchObject({
+    const merged = result.changes.find((c) => c.op === "update" && c.type === "Assignment");
+    expect(merged).toMatchObject({ row: { month: "2026-02", amount: 35_000 } });
+    expect(
+      result.changes.filter((c) => c.op === "insert" && c.type === "MoneyMovement"),
+    ).toMatchObject([
+      { row: { source: "category_deletion", fromCategoryId: food, amount: 30_000 } },
+      { row: { source: "category_deletion", fromCategoryId: food, amount: 10_000 } },
+    ]);
+  });
+
+  it("requires a replacement when the category has transactions", () => {
+    const facts = planFacts()
+      .account(uuid(21), "checking")
+      .categoryNamed(food)
+      .transaction(uuid(21), "2026-02-10", -20_000, food)
+      .build();
+    expect(
+      runAction(deleteCategory, stateOf(facts), {
+        categoryId: food,
+        movementIds: [],
+        movedAt: "2026-03-12T10:00:00.000Z",
+      }),
+    ).toMatchObject({
       ok: false,
-      error: { code: "delete.referenced" },
+      error: { code: "delete.reassignmentRequired" },
+    });
+  });
+
+  it("returns a category's assigned money to Ready to Assign when it has no transactions", () => {
+    const facts = planFacts().categoryNamed(food).assign(food, "2026-03", 10_000).build();
+    const result = runAction(deleteCategory, stateOf(facts), {
+      categoryId: food,
+      movementIds: [uuid(30)],
+      movedAt: "2026-03-12T10:00:00.000Z",
+    });
+    expect(result.ok && result.changes.map((c) => `${c.op} ${c.type}`)).toEqual([
+      "delete Assignment",
+      "insert MoneyMovement",
+      "update Category",
+    ]);
+    expect(result.ok && result.changes[1]).toMatchObject({
+      row: { fromCategoryId: food, toCategoryId: null, source: "category_deletion" },
     });
   });
 
   it("refuses to delete a system category or a non-empty group", () => {
     const state = base();
-    expect(runAction(deleteCategory, state, { categoryId: "rta" })).toMatchObject({ ok: false });
+    expect(
+      runAction(deleteCategory, state, {
+        categoryId: "rta",
+        movementIds: [],
+        movedAt: "2026-03-12T10:00:00.000Z",
+      }),
+    ).toMatchObject({ ok: false });
     const withChild = {
       ...state,
       categories: state.categories.map((c) => (c.id === food ? { ...c, groupId: group } : c)),

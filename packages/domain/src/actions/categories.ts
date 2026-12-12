@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { add, neg } from "../money/money.ts";
 import { f } from "../ontology/fields.ts";
 import type { PlanState } from "../ontology/objects.ts";
 import { defineAction, type FactChange } from "./define.ts";
@@ -104,6 +105,7 @@ export const createCategory = defineAction<PlanState, z.infer<typeof categoryInp
         kind: "standard",
         linkedAccountId: null,
         note: input.note ?? null,
+        deleted: false,
       },
     },
   ],
@@ -142,9 +144,23 @@ export const updateCategory = defineAction<PlanState, z.infer<typeof categoryUpd
   },
 });
 
-const categoryDelete = z.object({ categoryId: f.id().schema });
+const categoryDelete = z.object({
+  categoryId: f.id().schema,
+  /** Required when the category has transactions (support: deleting categories). */
+  reassignTo: f.id().schema.optional(),
+  /** Ids for the `category_deletion` movements, one per month with assigned money. */
+  movementIds: z.array(f.id().schema),
+  movedAt: f.timestamp().schema,
+});
 
-/** Deletes a standard category and its money-movement history; refused while facts refer to it. */
+/**
+ * Deletes a standard category as YNAB does
+ * (https://support.ynab.com/en_us/adding-removing-and-customizing-categories-a-guide-HJFO5j909,
+ * docs/ynab-reference.md YR-30): with transactions, they and the assigned money move to the
+ * replacement; without, the assigned money returns to Ready to Assign. Each moved month is
+ * recorded as a `category_deletion` movement, and the category stays as a tombstone so that
+ * history keeps pointing at it.
+ */
 export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDelete>>({
   name: "deleteCategory",
   input: categoryDelete,
@@ -152,6 +168,8 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
     const missing = checkRef(state.categories, input.categoryId, state.plan.id, "category");
     if (missing) return missing;
     const category = state.categories.find((c) => c.id === input.categoryId);
+    if (category?.deleted === true)
+      return { code: "ref.missing", message: "the category is already deleted" };
     if (category?.kind !== "standard") {
       return {
         code: "category.system",
@@ -159,20 +177,102 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
       };
     }
     const id = input.categoryId;
-    const referenced =
-      state.assignments.some((a) => a.categoryId === id && a.amount !== 0) ||
+    const hasTransactions =
       state.transactions.some((t) => t.categoryId === id) ||
       state.subtransactions.some((s) => s.categoryId === id);
-    return referenced
-      ? { code: "delete.referenced", message: `category ${id} is still referred to` }
+    if (hasTransactions && input.reassignTo === undefined) {
+      return {
+        code: "delete.reassignmentRequired",
+        message: "choose a category to take its transactions and money",
+      };
+    }
+    if (input.reassignTo !== undefined) {
+      const bad = checkRef(state.categories, input.reassignTo, state.plan.id, "category");
+      if (bad) return bad;
+      const target = state.categories.find((c) => c.id === input.reassignTo);
+      if (target?.kind !== "standard" || target.deleted || target.id === id) {
+        return {
+          code: "input.invalid",
+          message: "the replacement must be another standard category",
+        };
+      }
+    }
+    const needed = state.assignments.filter((a) => a.categoryId === id && a.amount !== 0).length;
+    return input.movementIds.length < needed
+      ? { code: "input.invalid", message: `${String(needed)} movement ids are needed` }
       : null;
   },
-  apply: (state, input): FactChange[] => [
-    ...state.moneyMovements
-      .filter((m) => m.fromCategoryId === input.categoryId || m.toCategoryId === input.categoryId)
-      .map((m): FactChange => ({ op: "delete", type: "MoneyMovement", key: { id: m.id } })),
-    { op: "delete", type: "Category", key: { id: input.categoryId } },
-  ],
+  apply: (state, input): FactChange[] => {
+    const id = input.categoryId;
+    const target = input.reassignTo ?? null;
+    const changes: FactChange[] = [];
+    if (target !== null) {
+      for (const t of state.transactions) {
+        if (t.categoryId === id)
+          changes.push({ op: "update", type: "Transaction", row: { ...t, categoryId: target } });
+      }
+      for (const part of state.subtransactions) {
+        if (part.categoryId === id)
+          changes.push({
+            op: "update",
+            type: "Subtransaction",
+            row: { ...part, categoryId: target },
+          });
+      }
+    }
+    const moved = state.assignments.filter((a) => a.categoryId === id && a.amount !== 0);
+    if (target !== null) {
+      for (const a of moved) {
+        const existing = state.assignments.find(
+          (x) => x.categoryId === target && x.month === a.month,
+        );
+        changes.push(
+          existing === undefined
+            ? { op: "insert", type: "Assignment", row: { ...a, categoryId: target } }
+            : {
+                op: "update",
+                type: "Assignment",
+                row: { ...existing, amount: add(existing.amount, a.amount, `category ${target}`) },
+              },
+        );
+      }
+    }
+    for (const a of state.assignments.filter((x) => x.categoryId === id)) {
+      changes.push({
+        op: "delete",
+        type: "Assignment",
+        key: { planId: a.planId, categoryId: id, month: a.month },
+      });
+    }
+    for (const [index, a] of moved.entries()) {
+      const positive = a.amount > 0;
+      changes.push({
+        op: "insert",
+        type: "MoneyMovement",
+        row: {
+          id: input.movementIds[index],
+          planId: state.plan.id,
+          month: a.month,
+          fromCategoryId: positive ? id : target,
+          toCategoryId: positive ? target : id,
+          amount: positive ? a.amount : neg(a.amount),
+          movedAt: input.movedAt,
+          note: null,
+          groupId: null,
+          performedBy: null,
+          source: "category_deletion",
+        },
+      });
+    }
+    const category = state.categories.find((c) => c.id === id);
+    if (category === undefined) throw new Error("checked by the preconditions");
+    changes.push({
+      op: "update",
+      type: "Category",
+      row: { ...category, deleted: true, hidden: true },
+    });
+    return changes;
+  },
 });
 
 /** The input's listed fields that were given, so an update changes only what was sent. */

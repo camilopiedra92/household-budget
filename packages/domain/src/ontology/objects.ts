@@ -164,6 +164,11 @@ export const objectTypes = {
       kind: f.enum(["standard", "readyToAssignInflow", "uncategorized", "creditCardPayment"]),
       linkedAccountId: optional(f.ref("Account")),
       note: optional(f.text()),
+      /**
+       * A deleted category is kept as a tombstone so its money-movement history stays intact,
+       * as YNAB does (docs/ynab-reference.md YR-30); it holds no transactions or assignments.
+       */
+      deleted: f.bool(),
     },
     {
       unique: [
