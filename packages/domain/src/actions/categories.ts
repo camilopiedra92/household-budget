@@ -83,8 +83,11 @@ export const deleteCategoryGroup = defineAction<PlanState, z.infer<typeof groupD
  * (Lab L-18, observed 2026-12-12), so this is a write rule, not a data invariant.
  */
 function categoryNameTaken(state: PlanState, groupId: string, name: string, except?: string) {
+  // YNAB compares ignoring case but keeps and compares surrounding spaces (Lab L-18).
+  // toLowerCase, not toLocaleLowerCase: the engine has no locale, and the result must not vary by device.
+  const key = name.toLowerCase();
   return state.categories.some(
-    (c) => !c.deleted && c.groupId === groupId && c.name === name && c.id !== except,
+    (c) => !c.deleted && c.groupId === groupId && c.name.toLowerCase() === key && c.id !== except,
   )
     ? {
         code: "name.taken" as const,

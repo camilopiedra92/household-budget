@@ -376,4 +376,33 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
       runAction(updateCategory, withBoth, { categoryId: moved, groupId: group, name: "Same" }).ok,
     ).toBe(true);
   });
+
+  it("compares names ignoring case but not surrounding spaces, and stores them as typed (Lab L-18)", () => {
+    const state = base();
+    const named = {
+      ...state,
+      categories: state.categories.map((c) =>
+        c.id === food ? { ...c, groupId: group, name: "Mercado" } : c,
+      ),
+    };
+    expect(
+      runAction(createCategory, named, {
+        categoryId: uuid(48),
+        groupId: group,
+        name: "mercado",
+        sortOrder: 0,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "name.taken" } });
+    expect(
+      runAction(createCategory, named, {
+        categoryId: uuid(49),
+        groupId: group,
+        name: "  Mercado  ",
+        sortOrder: 0,
+      }),
+    ).toMatchObject({
+      ok: true,
+      changes: [{ op: "insert", type: "Category", row: { name: "  Mercado  " } }],
+    });
+  });
 });
