@@ -705,6 +705,60 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     });
   });
 
+  // YNAB's order within a delta is not documented, so none may matter (re-check of T047).
+  it("moves a transfer to another account whatever the order of the delta", () => {
+    const moved = tx(52, 30, -50_000, {
+      transfer_account_id: id(32),
+      payee_id: id(132),
+      transfer_transaction_id: id(58),
+      category_id: id(23),
+    });
+    const old = tx(53, 31, 50_000, {
+      transfer_account_id: id(30),
+      payee_id: id(130),
+      transfer_transaction_id: id(52),
+      deleted: true,
+    });
+    const added = tx(58, 32, 50_000, {
+      transfer_account_id: id(30),
+      payee_id: id(130),
+      transfer_transaction_id: id(52),
+    });
+    for (const order of [
+      [added, old, moved],
+      [old, added, moved],
+    ]) {
+      const after = applySteps(
+        planToSteps(deltaOf(order), options, migrated()),
+        actor,
+        "2026-12-12",
+        migrated(),
+      );
+      expect(after.transactions.map((t) => t.id)).not.toContain(id(53));
+      expect(after.transactions.find((t) => t.id === id(58))).toMatchObject({
+        accountId: id(32),
+        transferTransactionId: id(52),
+      });
+    }
+  });
+
+  it("hides a card's payment category when the delta carries only that category", () => {
+    const { p } = richPlan();
+    const card = (p.accounts ?? []).find((a) => a.id === id(31));
+    const payment = (p.categories ?? []).find((c) => c.name === card?.name);
+    const delta = read(
+      { id: id(2), categories: [{ ...payment, hidden: true }] } as unknown as PlanDetail,
+      { serverKnowledge: 8 },
+    );
+    const after = applySteps(
+      planToSteps(delta, options, migrated()),
+      actor,
+      "2026-12-12",
+      migrated(),
+    );
+    expect(after.categories.find((c) => c.id === payment?.id)?.hidden).toBe(true);
+  });
+
   it("takes a known card's payment category from the stored link when the delta carries the card but not the category", () => {
     const { p } = richPlan();
     const card = (p.accounts ?? []).find((a) => a.id === id(31));

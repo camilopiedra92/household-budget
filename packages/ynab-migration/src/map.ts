@@ -175,7 +175,13 @@ export function planToSteps(
     plan.transactions ?? [],
     plan.subtransactions ?? [],
     known,
-    new Map(accounts.map((a) => [a.id, a.transfer_payee_id ?? null])),
+    // A delta carries only the accounts that changed; the stored plan knows the rest.
+    new Map([
+      ...[...known.payees.values()].flatMap((p) =>
+        p.transferAccountId == null ? [] : [[p.transferAccountId, p.id] as const],
+      ),
+      ...accounts.map((a) => [a.id, a.transfer_payee_id ?? null] as const),
+    ]),
   );
 
   return [
@@ -191,13 +197,23 @@ export function planToSteps(
       ),
     // createAccount makes a card's payment category visible; YNAB may have it hidden (both
     // closed cards' were, observed 2026-12-12). A stored card keeps its stored link: a delta
-    // carries only the categories that changed, so matching by name would find none.
-    ...live(accounts).flatMap((a) => {
-      const paymentId =
-        [...known.categories.values()].find((c) => c.linkedAccountId === a.id)?.id ??
-        paymentCategoryOf(a, live(categories), paymentGroupId)?.categoryId;
+    // carries only what changed, the card, its payment category, or both.
+    ...[
+      ...new Set([
+        ...live(accounts).flatMap((a) => {
+          const id =
+            [...known.categories.values()].find(
+              (c) => c.kind === "creditCardPayment" && c.linkedAccountId === a.id,
+            )?.id ?? paymentCategoryOf(a, live(categories), paymentGroupId)?.categoryId;
+          return id === undefined ? [] : [id];
+        }),
+        ...categories
+          .filter((c) => known.categories.get(c.id)?.kind === "creditCardPayment")
+          .map((c) => c.id),
+      ]),
+    ].flatMap((paymentId) => {
       const hidden = categories.find((c) => c.id === paymentId)?.hidden;
-      if (paymentId === undefined || hidden === undefined) return [];
+      if (hidden === undefined) return [];
       const prior = known.categories.get(paymentId)?.hidden ?? false;
       return hidden === prior ? [] : [step(updateCategory, { categoryId: paymentId, hidden })];
     }),
@@ -593,7 +609,13 @@ function transactionSteps(
   // updateTransaction removes a transfer's old other side when the transfer becomes ordinary
   // or moves to another account; YNAB's delta also sends that side deleted.
   const gone = new Set<string>();
-  for (const t of current) {
+  // Stored transactions first: an edited transfer then claims its new other side, whatever
+  // the order YNAB sent them in (it is not documented).
+  const storedFirst = [
+    ...current.filter((t) => known.transactions.has(t.id)),
+    ...current.filter((t) => !known.transactions.has(t.id)),
+  ];
+  for (const t of storedFirst) {
     if (created.has(t.id)) continue;
     const pair =
       t.transfer_transaction_id == null ? undefined : byId.get(t.transfer_transaction_id);
