@@ -179,6 +179,61 @@ describe("a transfer side's debt type on creation (YR-38, lab L-54, L-55d)", () 
   });
 });
 
+// Every loan type alike, both tracking types never (lab session 8, 2026-12-12, API: student,
+// medical and other debt, an asset and a liability, as the personal loan and mortgage before).
+describe.each([
+  ...(
+    ["mortgage", "autoLoan", "studentLoan", "personalLoan", "medicalDebt", "otherDebt"] as const
+  ).map((type) => [type, ["payment", "charge", "charge", "credit", "credit"]] as const),
+  ...(["otherAsset", "otherLiability"] as const).map(
+    (type) => [type, [null, null, null, null, null]] as const,
+  ),
+])("the debt types of a %s (YR-38)", (type, expected) => {
+  const other = uuid(7);
+  const state = () => {
+    const facts = planFacts()
+      .account(checking, "checking")
+      .account(other, type)
+      .categoryNamed(food)
+      .build();
+    const payee = (n: number, account: string) => ({
+      id: uuid(n),
+      planId: "plan",
+      name: `Transfer : ${account}`,
+      transferAccountId: account,
+      hidden: false,
+    });
+    return stateOf({ ...facts, payees: [payee(21, checking), payee(27, other)] }, "2026-12-12");
+  };
+  const recorded = (input: Record<string, unknown>, id: string) => {
+    const out = runAction(recordTransaction, state(), {
+      transactionId: tx,
+      date: "2026-12-10",
+      categoryId: null,
+      cleared: "cleared",
+      approved: true,
+      ...input,
+    });
+    if (!out.ok) throw new Error(out.error.message);
+    return applyChanges(state(), out.changes).transactions.find((t) => t.id === id)
+      ?.debtTransactionType;
+  };
+
+  it("follows the rule on a transfer in and out and on ordinary entries out, in and zero", () => {
+    const transfer = { transferTransactionId: pair, categoryId: food };
+    expect([
+      recorded(
+        { accountId: checking, amount: -2_000, transferAccountId: other, ...transfer },
+        pair,
+      ),
+      recorded({ accountId: other, amount: -3_000, transferAccountId: checking, ...transfer }, tx),
+      recorded({ accountId: other, amount: -1_000 }, tx),
+      recorded({ accountId: other, amount: 1_000 }, tx),
+      recorded({ accountId: other, amount: 0 }, tx),
+    ]).toEqual(expected);
+  });
+});
+
 describe("an ordinary loan entry's debt type (YR-38)", () => {
   // YNAB's API stored charge on every outflow and credit on every inflow or zero in a loan,
   // whatever type it was given (lab session 8, 2026-12-12; the web app's fee and credit agree).
@@ -237,6 +292,47 @@ describe("a debt type given on an entry (YR-38)", () => {
       ["update", { transactionId: pair, debtTransactionType: "payment", memo: "x" }],
     );
     expect(debtTypes(state)[pair]).toEqual([loan, "payment"]);
+  });
+
+  // Review of a474f35 (F1): a resent stored value is no type given, so a move still writes
+  // the rule's, on an entry and on a split part's pair.
+  it("does not hold the stored value against a move when an edit resends it", () => {
+    const entry = {
+      transactionId: tx,
+      accountId: loan,
+      date: "2026-12-10",
+      amount: -4_000,
+      categoryId: null,
+      cleared: "cleared",
+      approved: true,
+    };
+    const flipped = run(
+      ["record", entry],
+      ["update", { transactionId: tx, amount: 4_000, debtTransactionType: "charge" }],
+    );
+    expect(debtTypes(flipped)[tx]).toEqual([loan, "credit"]);
+    const parts = [
+      { subtransactionId: uuid(31), amount: -30_000, categoryId: food },
+      {
+        subtransactionId: uuid(32),
+        amount: -20_000,
+        transferAccountId: tracking,
+        transferTransactionId: pair,
+        categoryId: food,
+      },
+    ];
+    const split = {
+      ...transfer(),
+      transferAccountId: undefined,
+      transferTransactionId: undefined,
+      categoryId: undefined,
+      subtransactions: parts,
+    };
+    const moved = run(
+      ["record", split],
+      ["update", { transactionId: pair, accountId: loan, debtTransactionType: null }],
+    );
+    expect(debtTypes(moved)[pair]).toEqual([loan, "payment"]);
   });
 });
 

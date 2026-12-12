@@ -139,6 +139,10 @@ describe("recordTransaction (FR-014, FR-017, US4)", () => {
     expect(
       runAction(recordTransaction, migration, tx({ debtTransactionType: "interest" })),
     ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    // Review of a474f35 (F2): a type on a non-loan account is invalid input from anyone.
+    expect(
+      runAction(recordTransaction, state(), tx({ debtTransactionType: "interest" })),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
   });
 
   it("refuses a category on a tracking or loan account's own transaction", () => {

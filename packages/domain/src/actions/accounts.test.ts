@@ -172,7 +172,7 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
 
   // YNAB renames the account's transfer payee with it: "Transfer : <new name>" (lab session 8,
   // 2026-12-12, web app rename read through the API's payees).
-  it("renames the account's transfer payee with it (YR-36)", () => {
+  it("renames the account's transfer payee with it (YR-34)", () => {
     const account = uuid(15);
     const facts = planFacts().account(account, "otherAsset").build();
     const payee = {

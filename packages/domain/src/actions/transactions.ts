@@ -370,7 +370,6 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
   return [parent, ...pairs, ...rows];
 }
 
-/** Records a transaction: one category, a transfer and its pair, or a split (FR-014 to FR-017). */
 /**
  * A debt type given on an entry: YNAB writes it from the entry and its API ignores one given
  * (YR-38, lab session 8), so only the migration gives one, YNAB's stored value. An edit may
@@ -385,11 +384,12 @@ function checkGivenDebtType(
   return migrationOnly("gives an entry's debt type: it follows the entry (YR-38)");
 }
 
+/** Records a transaction: one category, a transfer and its pair, or a split (FR-014 to FR-017). */
 export const recordTransaction = defineAction<PlanState, TransactionInput>({
   name: "recordTransaction",
   input: transactionInput,
   preconditions: (state, input) =>
-    checkGivenDebtType(state, input.debtTransactionType) ?? checkTransaction(state, input),
+    checkTransaction(state, input) ?? checkGivenDebtType(state, input.debtTransactionType),
   apply: transactionChanges,
 });
 
@@ -688,18 +688,31 @@ function movedPartPair(
   return { split, input: { ...current, subtransactions } };
 }
 
+/**
+ * The edit as the rules see it: a type only the migration gives (checkGivenDebtType), so one
+ * resent by anyone else, at its stored value, is no type given and a move still writes the
+ * rule's (review of a474f35, F1).
+ */
+function asGiven(state: PlanState, patch: TransactionPatch): TransactionPatch {
+  if (isMigration(state.actor) || patch.debtTransactionType === undefined) return patch;
+  const rest = { ...patch };
+  delete rest.debtTransactionType;
+  return rest;
+}
+
 /** Edits a transaction, its parts and its pairs together (FR-015, FR-016, FR-017). */
 export const updateTransaction = defineAction<PlanState, TransactionPatch>({
   name: "updateTransaction",
   input: transactionPatch,
-  preconditions: (state, patch) => {
-    const stored = state.transactions.find((t) => t.id === patch.transactionId);
-    const givenType = checkGivenDebtType(
-      state,
-      patch.debtTransactionType,
-      stored?.debtTransactionType,
-    );
+  preconditions: (state, input) => {
+    // A missing entry reports itself below; a type given on one is judged against its own.
+    const stored = state.transactions.find((t) => t.id === input.transactionId);
+    const givenType =
+      stored === undefined
+        ? null
+        : checkGivenDebtType(state, input.debtTransactionType, stored.debtTransactionType);
     if (givenType) return givenType;
+    const patch = asGiven(state, input);
     if (isSplitPartPair(state, patch.transactionId)) {
       const pair = state.transactions.find((t) => t.id === patch.transactionId) as unknown as Row;
       if (patch.accountId !== undefined && patch.accountId !== pair["accountId"]) {
@@ -737,7 +750,8 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
     if ("code" in tx) return tx;
     return checkTransaction(state, merged(state, tx, patch));
   },
-  apply: (state, patch) => {
+  apply: (state, input) => {
+    const patch = asGiven(state, input);
     if (isSplitPartPair(state, patch.transactionId)) {
       const { accountId, ...own } = patch;
       const pair = state.transactions.find((t) => t.id === patch.transactionId);
