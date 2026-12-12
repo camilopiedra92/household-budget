@@ -147,6 +147,34 @@ describe("updateTransaction", () => {
     });
   });
 
+  // Approving or unapproving either side of a whole transfer does both, in the web app and the
+  // API; a split part's pair keeps its own (lab YR-32, YR-33, 2026-12-12, session 7).
+  it("shares approved with a whole transfer's pair, not with a split part's pair (YR-32, YR-33)", () => {
+    expect(runAction(updateTransaction, state(), { transactionId: a, approved: false })).toEqual({
+      ok: true,
+      changes: [
+        { op: "update", type: "Transaction", row: { id: a, approved: false } },
+        { op: "update", type: "Transaction", row: { id: b, approved: false } },
+      ],
+    });
+    expect(
+      runAction(updateTransaction, state(), { transactionId: parent, approved: false }),
+    ).toEqual({
+      ok: true,
+      changes: [{ op: "update", type: "Transaction", row: { id: parent, approved: false } }],
+    });
+  });
+
+  // The migration writes each side as YNAB holds it, approved included.
+  it("writes approved on this side only when asked to (YR-32)", () => {
+    expect(
+      runAction(updateTransaction, state(), { transactionId: a, approved: false, sideOnly: true }),
+    ).toEqual({
+      ok: true,
+      changes: [{ op: "update", type: "Transaction", row: { id: a, approved: false } }],
+    });
+  });
+
   // YNAB stores memo and flag per side: an API edit of one side's flag leaves the other's
   // (lab L-53, 2026-12-12), and a real plan holds pairs whose flags differ. The migration
   // writes each side as YNAB holds it.

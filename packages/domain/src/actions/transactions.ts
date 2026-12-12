@@ -248,8 +248,8 @@ function debtTypeOf(state: PlanState, accountId: string, amount: number) {
 
 /**
  * The whole transaction in the other account that pairs a transfer or a transfer part. It
- * starts uncleared and approved; a whole transfer's pair shares its flag, a part's pair starts
- * with none (register YR-32, YR-33, lab 2026-12-12).
+ * starts uncleared, with the entry's approved; a whole transfer's pair shares its flag, a part's
+ * pair starts with none (register YR-32, YR-33, lab 2026-12-12).
  */
 function pairRow(
   state: PlanState,
@@ -278,7 +278,7 @@ function pairRow(
       transferTransactionId: input.transactionId,
       memo: leg.memo,
       cleared: "uncleared",
-      approved: true,
+      approved: input.approved,
       debtTransactionType: debtTypeOf(state, leg.otherId, -leg.amount),
       flagColor: leg.flagColor,
     },
@@ -489,12 +489,13 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
 }
 
 /**
- * What each side of a transfer keeps as its own on an edit. Memo and flag are shared: an edit
- * on either side shows on both (lab YR-32, 2026-12-12); cleared is each side's own, observed
- * the same day. Approved is assumed to be its own, not observed. Debt type is each side's own
- * too, kept unless the edit moves the side (see diff).
+ * What each side of a transfer keeps as its own on an edit. Memo, flag and approved are shared:
+ * an edit on either side shows on both (lab YR-32, 2026-12-12; approved in session 7, through
+ * the web app and the API); cleared is each side's own. A split part's pair keeps its approved
+ * too (YR-33, session 7). Debt type is each side's own, kept unless the edit moves the side
+ * (see diff).
  */
-const pairOwnFields = ["cleared", "approved"] as const;
+const pairOwnFields = ["cleared"] as const;
 
 /** A transfer side YNAB writes a new debt type on: its account, sign or destination changed. */
 const sideMoved = (prior: Row, row: Readonly<Record<string, unknown>>) =>
@@ -552,11 +553,15 @@ function diff(
     if (change.type === "Transaction" && row["transferAccountId"] !== null && !given) {
       if (!sideMoved(prior, row)) row["debtTransactionType"] = prior["debtTransactionType"];
     }
-    // A split part's pair keeps its flag; the part has none to share (lab YR-33, 2026-12-12).
-    if (ofPart) row["flagColor"] = prior["flagColor"];
+    // A split part's pair keeps its flag and approved; the part has none to share (lab YR-33).
+    if (ofPart) {
+      row["flagColor"] = prior["flagColor"];
+      row["approved"] = prior["approved"];
+    }
     if (sideOnly && isPair) {
       row["memo"] = prior["memo"];
       row["flagColor"] = prior["flagColor"];
+      row["approved"] = prior["approved"];
     }
     const changed = Object.entries(row).filter(([key, value]) => prior[key] !== value);
     if (changed.length > 0)
@@ -580,7 +585,7 @@ const partPairFields = new Set([
 
 /**
  * An edit of a split part's pair, as YNAB allows it (lab YR-33, 2026-12-12): its memo, shared
- * with the part, and its own cleared and flag. Approved is assumed to be its own, not observed.
+ * with the part, and its own cleared, flag and approved (session 7: approving the split leaves it).
  */
 function partPairEdit(state: PlanState, patch: TransactionPatch): FactChange[] {
   const pair = state.transactions.find((t) => t.id === patch.transactionId);
