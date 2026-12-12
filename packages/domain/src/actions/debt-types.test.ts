@@ -286,6 +286,14 @@ describe("a debt type given on an entry (YR-38)", () => {
     ).toMatchObject({ ok: false, error: { code: "actor.migrationOnly" } });
   });
 
+  // Re-check of 5f5660a (F2): outside a loan it is invalid input from anyone, on an edit too.
+  it("is invalid input on an entry outside a loan, before it is the migration's", () => {
+    const state = run(["record", transfer()]);
+    expect(
+      runAction(updateTransaction, state, { transactionId: tx, debtTransactionType: "interest" }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+  });
+
   it("is accepted when an edit resends the stored value, as a whole row does", () => {
     const state = run(
       ["record", transfer()],
