@@ -55,3 +55,37 @@ export function addMonths(month: YearMonth, count: number): YearMonth {
 export function monthsBetween(from: YearMonth, to: YearMonth): number {
   return index(to) - index(from);
 }
+
+/** The date `count` months later (or earlier), its day clamped to that month's last day. */
+export function addMonthsToDate(date: IsoDate, count: number): IsoDate {
+  const month = addMonths(monthOf(date), count);
+  const year = Number(month.slice(0, 4));
+  const day = Math.min(Number(date.slice(8, 10)), daysIn(year, Number(month.slice(5, 7))));
+  return `${month}-${pad(day, 2)}` as IsoDate;
+}
+
+/** Days from 1970-01-01 to a civil date (Howard Hinnant's days_from_civil), no Date object. */
+function daysFromCivil(year: number, month: number, day: number): number {
+  const y = month <= 2 ? year - 1 : year;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+/**
+ * How many days of a month fall on a weekday (0 = Sunday … 6 = Saturday): a weekly target
+ * needs its amount once per such day (research R3).
+ */
+export function weekdayCount(month: YearMonth, weekday: number): number {
+  if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
+    throw new RangeError(`weekday must be 0–6, got ${String(weekday)}`);
+  }
+  const year = Number(month.slice(0, 4));
+  const monthNumber = Number(month.slice(5, 7));
+  // 1970-01-01 was a Thursday (4).
+  const firstWeekday = (((daysFromCivil(year, monthNumber, 1) + 4) % 7) + 7) % 7;
+  const offset = (weekday - firstWeekday + 7) % 7;
+  return Math.floor((daysIn(year, monthNumber) - 1 - offset) / 7) + 1;
+}

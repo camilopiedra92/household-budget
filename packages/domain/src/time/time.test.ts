@@ -1,5 +1,15 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { addMonths, InvalidDate, isoDate, monthOf, monthsBetween, yearMonth } from "./time.ts";
+import {
+  addMonths,
+  addMonthsToDate,
+  InvalidDate,
+  isoDate,
+  monthOf,
+  monthsBetween,
+  weekdayCount,
+  yearMonth,
+} from "./time.ts";
 
 describe("IsoDate and YearMonth (research R3)", () => {
   it("adds months across a year boundary", () => {
@@ -31,5 +41,42 @@ describe("IsoDate and YearMonth (research R3)", () => {
   it("counts the months between two months", () => {
     expect(monthsBetween(yearMonth("2026-03"), yearMonth("2027-01"))).toBe(10);
     expect(monthsBetween(yearMonth("2027-01"), yearMonth("2026-03"))).toBe(-10);
+  });
+});
+
+describe("date helpers for schedules and targets (feature 002, research R3 and R5)", () => {
+  it("adds months to a date, the day clamped to the month's end", () => {
+    expect(addMonthsToDate(isoDate("2027-01-31"), 1)).toBe("2027-02-28");
+    expect(addMonthsToDate(isoDate("2028-01-31"), 1)).toBe("2028-02-29");
+    expect(addMonthsToDate(isoDate("2027-01-31"), 2)).toBe("2027-03-31");
+    expect(addMonthsToDate(isoDate("2027-03-31"), -1)).toBe("2027-02-28");
+    expect(addMonthsToDate(isoDate("2026-12-15"), 1)).toBe("2027-01-15");
+  });
+
+  it("counts a weekday's days in a month (0 = Sunday … 6 = Saturday)", () => {
+    // December 2026 starts on a Tuesday: five Tuesdays, Wednesdays and Thursdays, four Mondays.
+    expect(weekdayCount(yearMonth("2026-12"), 1)).toBe(4);
+    expect(weekdayCount(yearMonth("2026-12"), 2)).toBe(5);
+    expect(weekdayCount(yearMonth("2026-12"), 4)).toBe(5);
+    expect(weekdayCount(yearMonth("2026-12"), 5)).toBe(4);
+    // February 2027 has 28 days: four of every weekday.
+    for (let day = 0; day < 7; day += 1) expect(weekdayCount(yearMonth("2027-02"), day)).toBe(4);
+    // March 2027 starts on a Monday: five Mondays.
+    expect(weekdayCount(yearMonth("2027-03"), 1)).toBe(5);
+    expect(() => weekdayCount(yearMonth("2027-03"), 7)).toThrow(RangeError);
+  });
+
+  it("gives every weekday four or five days, summing to the month's length", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1900 * 12, max: 2200 * 12 }), (index) => {
+        const month = yearMonth(
+          `${String(Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, "0")}`,
+        );
+        const counts = [0, 1, 2, 3, 4, 5, 6].map((day) => weekdayCount(month, day));
+        const length = counts.reduce((a, b) => a + b, 0);
+        expect(counts.every((c) => c === 4 || c === 5)).toBe(true);
+        expect(length >= 28 && length <= 31).toBe(true);
+      }),
+    );
   });
 });
