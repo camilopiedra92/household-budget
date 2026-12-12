@@ -10,6 +10,7 @@ import {
   type PlanState,
   type RowOf,
 } from "../ontology/objects.ts";
+import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
@@ -236,17 +237,19 @@ const onBudget = (state: PlanState, accountId: string) =>
   state.accounts.some((a) => a.id === accountId && isOnBudget(a.type));
 
 /**
- * The debt type YNAB writes on a transfer side, from its account and sign: money into a loan is
- * a payment, money out of one a charge, and no other account carries one. It writes it on
- * creation and again when an edit moves the side (register YR-38, lab L-54 and L-55).
+ * The debt type YNAB writes on an entry in a loan, from its sign and whether it is a transfer:
+ * money out is a charge; money in is a payment on a transfer side and a credit on an ordinary
+ * entry. No other account carries one. It writes it on creation and again when an edit moves
+ * the entry (register YR-38, lab L-54, L-55 and session 8).
  */
-function debtTypeOf(state: PlanState, accountId: string, amount: number) {
+function debtTypeOf(state: PlanState, accountId: string, amount: number, transfer: boolean) {
   const isLoan = state.accounts.some(
     (a) => a.id === accountId && loanAccountTypes.includes(a.type),
   );
-  // A zero amount has no sign to follow: none (ours, not observed).
-  if (!isLoan || amount === 0) return null;
-  return amount > 0 ? ("payment" as const) : ("charge" as const);
+  if (!isLoan) return null;
+  // Zero counts as money in, on either kind of entry (lab session 8).
+  if (amount < 0) return "charge" as const;
+  return transfer ? ("payment" as const) : ("credit" as const);
 }
 
 /**
@@ -282,7 +285,7 @@ function pairRow(
       memo: leg.memo,
       cleared: "uncleared",
       approved: input.approved,
-      debtTransactionType: debtTypeOf(state, leg.otherId, -leg.amount),
+      debtTransactionType: debtTypeOf(state, leg.otherId, -leg.amount, true),
       flagColor: leg.flagColor,
     },
   };
@@ -312,9 +315,9 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
       approved: input.approved,
       // A type given on the entry wins, none included: the migration gives YNAB's.
       debtTransactionType:
-        otherId !== null && input.debtTransactionType === undefined
-          ? debtTypeOf(state, input.accountId, input.amount)
-          : (input.debtTransactionType ?? null),
+        input.debtTransactionType === undefined
+          ? debtTypeOf(state, input.accountId, input.amount, otherId !== null)
+          : input.debtTransactionType,
       flagColor: input.flagColor ?? null,
     },
   };
@@ -368,10 +371,25 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
 }
 
 /** Records a transaction: one category, a transfer and its pair, or a split (FR-014 to FR-017). */
+/**
+ * A debt type given on an entry: YNAB writes it from the entry and its API ignores one given
+ * (YR-38, lab session 8), so only the migration gives one, YNAB's stored value. An edit may
+ * resend the stored value, as a whole row does. Ours refuses rather than drop it (kept ours).
+ */
+function checkGivenDebtType(
+  state: PlanState,
+  given: string | null | undefined,
+  stored?: string | null,
+): ActionError | null {
+  if (given === undefined || isMigration(state.actor) || given === stored) return null;
+  return migrationOnly("gives an entry's debt type: it follows the entry (YR-38)");
+}
+
 export const recordTransaction = defineAction<PlanState, TransactionInput>({
   name: "recordTransaction",
   input: transactionInput,
-  preconditions: checkTransaction,
+  preconditions: (state, input) =>
+    checkGivenDebtType(state, input.debtTransactionType) ?? checkTransaction(state, input),
   apply: transactionChanges,
 });
 
@@ -427,11 +445,8 @@ function currentInput(state: PlanState, tx: TransactionRow): TransactionInput {
     cleared: tx.cleared,
     approved: tx.approved,
     flagColor: tx.flagColor,
-    // A transfer side's type follows the side (diff keeps it while the side stays put); any
-    // other entry keeps the one it was given.
-    ...(isTransfer || tx.debtTransactionType === null
-      ? {}
-      : { debtTransactionType: tx.debtTransactionType }),
+    // No debt type: the rule writes one, and diff keeps the stored one while the entry stays
+    // put (YR-38).
     ...(parts.length === 0
       ? {}
       : {
@@ -480,11 +495,6 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
   if (patch.transferAccountId === null && patch.transferTransactionId === undefined) {
     next.transferTransactionId = null;
   }
-  // A transfer side takes the rule's debt type (YR-38): one an entry held before it became a
-  // transfer is not given by this edit.
-  if (next.transferAccountId != null && patch.debtTransactionType === undefined) {
-    delete next.debtTransactionType;
-  }
   // A side whose transfer ends keeps its own category, not the one its input borrows from the
   // budget side: YNAB's API ends a loan side's transfer with none given (YR-38, session 7).
   if (
@@ -493,18 +503,6 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
     patch.categoryId === undefined
   ) {
     next.categoryId = tx.categoryId;
-  }
-  // A side whose transfer ends keeps its stored type while it stays in its account: YNAB's API
-  // kept `payment` on a loan side made ordinary (YR-38, lab session 7, 2026-12-12). One the
-  // same edit moves carries none, as any entry it does not give one.
-  if (
-    tx.transferAccountId !== null &&
-    next.transferAccountId == null &&
-    next.accountId === tx.accountId &&
-    patch.debtTransactionType === undefined &&
-    tx.debtTransactionType !== null
-  ) {
-    next.debtTransactionType = tx.debtTransactionType;
   }
   if (subtransactions === undefined) return next;
   if (subtransactions.length > 0) return { ...next, subtransactions };
@@ -521,11 +519,15 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
  */
 const pairOwnFields = ["cleared"] as const;
 
-/** A transfer side YNAB writes a new debt type on: its account, sign or destination changed. */
+/**
+ * An entry YNAB writes a new debt type on (YR-38): its account changed, money now goes the
+ * other way (zero counts as in), or it transfers to a new account. Ending a transfer alone is
+ * no move: the loan side made ordinary kept `payment` (lab sessions 7 and 8).
+ */
 const sideMoved = (prior: Row, row: Readonly<Record<string, unknown>>) =>
   prior["accountId"] !== row["accountId"] ||
-  prior["transferAccountId"] !== row["transferAccountId"] ||
-  Math.sign(Number(prior["amount"])) !== Math.sign(Number(row["amount"]));
+  Number(prior["amount"]) < 0 !== Number(row["amount"]) < 0 ||
+  (row["transferAccountId"] !== null && prior["transferAccountId"] !== row["transferAccountId"]);
 
 /**
  * Turns the rows a transaction owns before and after an edit into the fewest changes:
@@ -571,11 +573,11 @@ function diff(
     );
     const row: Record<string, unknown> = { ...change.row };
     if (isPair) for (const field of pairOwnFields) row[field] = prior[field];
-    // A transfer side keeps its stored debt type, none included, until an edit moves it or
-    // gives the entry one (lab L-55, YR-38).
+    // An entry keeps its stored debt type, none included, until an edit moves it or gives
+    // it one (lab L-55, sessions 7 and 8, YR-38).
     const given = debtTypeGiven && id === before.id;
-    if (change.type === "Transaction" && row["transferAccountId"] !== null && !given) {
-      if (!sideMoved(prior, row)) row["debtTransactionType"] = prior["debtTransactionType"];
+    if (change.type === "Transaction" && !given && !sideMoved(prior, row)) {
+      row["debtTransactionType"] = prior["debtTransactionType"];
     }
     // A split part's pair keeps its flag and approved; the part has none to share (lab YR-33).
     if (ofPart) {
@@ -691,6 +693,13 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
   name: "updateTransaction",
   input: transactionPatch,
   preconditions: (state, patch) => {
+    const stored = state.transactions.find((t) => t.id === patch.transactionId);
+    const givenType = checkGivenDebtType(
+      state,
+      patch.debtTransactionType,
+      stored?.debtTransactionType,
+    );
+    if (givenType) return givenType;
     if (isSplitPartPair(state, patch.transactionId)) {
       const pair = state.transactions.find((t) => t.id === patch.transactionId) as unknown as Row;
       if (patch.accountId !== undefined && patch.accountId !== pair["accountId"]) {

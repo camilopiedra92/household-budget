@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import type { PlanFacts } from "../ontology/objects.ts";
+import { migrationActor } from "./actor.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { runAction, type FactChange } from "./define.ts";
 import { deleteTransaction, recordTransaction, updateTransaction } from "./transactions.ts";
@@ -35,7 +36,7 @@ function withChanges(facts: PlanFacts, changes: readonly FactChange[]): PlanFact
   return next;
 }
 
-function state() {
+function state(actor = "person-1") {
   const base = planFacts()
     .account(checking, "checking")
     .account(savings, "savings")
@@ -113,7 +114,7 @@ function state() {
           : t,
     ),
   };
-  return stateOf(facts, "2026-12-12");
+  return stateOf(facts, "2026-12-12", actor);
 }
 
 describe("updateTransaction", () => {
@@ -435,7 +436,7 @@ describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () =>
   // account the pair ends up in.
   it("takes a debt type given with a move into a loan, and the move is one change per row", () => {
     expect(
-      runAction(updateTransaction, state(), {
+      runAction(updateTransaction, state(migrationActor("person-1")), {
         transactionId: partPair,
         accountId: loan,
         debtTransactionType: "interest",
@@ -456,7 +457,9 @@ describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () =>
             id: uuid(32),
             transferAccountId: loan,
             payeeId: uuid(25),
-            categoryId: state().categories.find((c) => c.kind === "uncategorized")?.id,
+            categoryId: state(migrationActor("person-1")).categories.find(
+              (c) => c.kind === "uncategorized",
+            )?.id,
             memo: "Loan",
           },
         },
@@ -465,12 +468,12 @@ describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () =>
   });
 
   it("refuses a debt type given with a move out of a loan (YR-38)", () => {
-    const moved = runAction(updateTransaction, state(), {
+    const moved = runAction(updateTransaction, state(migrationActor("person-1")), {
       transactionId: partPair,
       accountId: loan,
     });
     if (!moved.ok) throw new Error(moved.error.message);
-    const inLoan = applyChanges(state(), moved.changes);
+    const inLoan = applyChanges(state(migrationActor("person-1")), moved.changes);
     expect(
       runAction(updateTransaction, inLoan, {
         transactionId: partPair,
@@ -488,13 +491,15 @@ describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () =>
   it("writes a debt type given with a move that equals the pair's old one, none included", () => {
     const pairRow = (st: ReturnType<typeof state>) =>
       st.transactions.find((t) => t.id === partPair);
-    const moveNone = runAction(updateTransaction, state(), {
+    const moveNone = runAction(updateTransaction, state(migrationActor("person-1")), {
       transactionId: partPair,
       accountId: loan,
       debtTransactionType: null,
     });
     if (!moveNone.ok) throw new Error(moveNone.error.message);
-    expect(pairRow(applyChanges(state(), moveNone.changes))).toMatchObject({
+    expect(
+      pairRow(applyChanges(state(migrationActor("person-1")), moveNone.changes)),
+    ).toMatchObject({
       accountId: loan,
       debtTransactionType: null,
     });

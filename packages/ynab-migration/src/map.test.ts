@@ -809,6 +809,29 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     ]);
   });
 
+  // An ordinary loan entry's type follows its sign too (YR-38, lab session 8), so an edit that
+  // flips it makes the Action write the rule's; YNAB's stored value must still win.
+  it("keeps YNAB's debt type on an ordinary loan entry whose sign flips (YR-38)", () => {
+    const { p, movements } = richPlan();
+    const plan = (sign: number) =>
+      read(
+        {
+          ...p,
+          transactions: [
+            ...(p.transactions ?? []),
+            tx(88, 32, -5_000 * sign, { debt_transaction_type: "interest" }),
+          ],
+        } as PlanDetail,
+        { moneyMovements: movements },
+      );
+    const first = applySteps(planToSteps(plan(1), options), actor, "2026-12-12");
+    const second = applySteps(planToSteps(plan(-1), options, first), actor, "2026-12-12", first);
+    expect(second.transactions.find((t) => t.id === id(88))?.debtTransactionType).toBe("interest");
+    expect(planToSteps(plan(-1), options, second).map((s) => s.action.name)).toEqual([
+      "recordMigrationRun",
+    ]);
+  });
+
   it("carries a card payment category's hidden flag, set and cleared on later runs (observed 2026-12-12)", () => {
     // YNAB had the payment categories of both closed cards hidden.
     const { p, movements } = richPlan();
