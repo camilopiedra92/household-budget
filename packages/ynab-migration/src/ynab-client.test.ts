@@ -1,0 +1,99 @@
+import { RateLimited } from "@ynab-v2/ynab-api";
+import { describe, expect, it, vi } from "vitest";
+import { createYnabReader, readMigrationConfig } from "./ynab-client.ts";
+
+/** Synthetic values only (constitution VII). */
+const token = "migration-test-token-00000000000000000000000";
+const plan = "0195c5a0-0000-7000-8000-000000000001";
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", ...headers },
+  });
+
+const urlOf = (input: Parameters<typeof globalThis.fetch>[0]): string =>
+  typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
+/** A YNAB that answers every read with an empty, valid body, recording each request. */
+function recordingYnab() {
+  const requests: { method: string; url: string }[] = [];
+  const fetch = vi.fn<typeof globalThis.fetch>((input, init) => {
+    const url = urlOf(input);
+    requests.push({ method: init?.method ?? "GET", url });
+    if (url.includes("/money_movement_groups")) {
+      return Promise.resolve(
+        json(200, { data: { money_movement_groups: [], server_knowledge: 7 } }),
+      );
+    }
+    if (url.includes("/money_movements")) {
+      return Promise.resolve(json(200, { data: { money_movements: [], server_knowledge: 7 } }));
+    }
+    return Promise.resolve(
+      json(200, { data: { plan: { id: plan, name: "Home" }, server_knowledge: 7 } }),
+    );
+  });
+  return { fetch, requests };
+}
+
+describe("YNAB reader (T040, FR-027)", () => {
+  it("reads the whole plan first, then sends the stored knowledge for a delta", async () => {
+    const { fetch, requests } = recordingYnab();
+    const reader = createYnabReader({ token, fetch });
+    expect(await reader.plan(plan)).toMatchObject({ serverKnowledge: 7, plan: { id: plan } });
+    await reader.plan(plan, 42);
+    expect(
+      requests.map((r) => new URL(r.url).searchParams.get("last_knowledge_of_server")),
+    ).toEqual([null, "42"]);
+  });
+
+  it("surfaces the retry time of a 429", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(
+        json(429, { error: { id: "429", name: "too_many_requests" } }, { "retry-after": "120" }),
+      ),
+    );
+    const error = await createYnabReader({ token, fetch })
+      .plan(plan)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RateLimited);
+    expect((error as RateLimited).retryAfterSeconds).toBe(120);
+  });
+
+  it("issues only GET requests (FR-027)", async () => {
+    const { fetch, requests } = recordingYnab();
+    const reader = createYnabReader({ token, fetch });
+    await reader.plan(plan);
+    await reader.plan(plan, 1);
+    await reader.moneyMovements(plan);
+    await reader.moneyMovementGroups(plan);
+    expect(requests).toHaveLength(4);
+    expect(new Set(requests.map((r) => r.method))).toEqual(new Set(["GET"]));
+  });
+
+  it("never puts the token in an error, from YNAB or from the network (FR-027)", async () => {
+    const refused = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(json(401, { error: { id: "401", name: "unauthorized", detail: "bad" } })),
+    );
+    const offline = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.reject(new TypeError("fetch failed")),
+    );
+    for (const fetch of [refused, offline]) {
+      const error = await createYnabReader({ token, fetch })
+        .plan(plan)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      const { cause } = error as Error;
+      for (const seen of [error, cause]) {
+        if (typeof seen === "object" && seen !== null) {
+          expect(JSON.stringify(seen, Object.getOwnPropertyNames(seen))).not.toContain(token);
+        }
+      }
+    }
+  });
+
+  it("reads the token from the environment and names it when missing, never its value", () => {
+    expect(() => readMigrationConfig({})).toThrow(/YNAB_ACCESS_TOKEN/);
+    expect(readMigrationConfig({ YNAB_ACCESS_TOKEN: token })).toEqual({ token });
+  });
+});

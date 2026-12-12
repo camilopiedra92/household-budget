@@ -90,6 +90,12 @@ importers:
       '@ynab-v2/domain':
         specifier: workspace:*
         version: link:../domain
+      '@ynab-v2/ynab-api':
+        specifier: workspace:*
+        version: link:../ynab-api
+      ynab:
+        specifier: ~5.1.0
+        version: 5.1.0
       zod:
         specifier: ~4.6.7
         version: 4.6.7

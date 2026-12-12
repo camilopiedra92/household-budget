@@ -7,6 +7,8 @@
   },
   "dependencies": {
     "@ynab-v2/domain": "workspace:*",
+    "@ynab-v2/ynab-api": "workspace:*",
+    "ynab": "~5.1.0",
     "zod": "~4.6.7"
   },
   "scripts": {
