@@ -90,8 +90,10 @@ outcome YNAB's documentation gives for the same situation.
     credit card refund of 20 is categorised to Dining, **Then** Dining shows -30, all of it
     cash overspending (none is credit overspending), and next month's Ready to Assign is 30
     lower. Source: [Handling Overspending](https://support.ynab.com/en_us/overspending-in-ynab-a-guide-ryWoxEyi)
-    (cash counts first). Whether a refund lowers cash overspending is open until the oracle
-    comparison that settles it is recorded under research R8, H2.
+    (cash counts first). **Provisional**: YNAB's client formula, as measured by the
+    independent analysis (research R12-C1), would give 50 cash overspending here. The oracle
+    comparison recorded under research R8, H2 settles it, and this scenario's figures follow
+    it.
 
 ---
 
@@ -190,8 +192,10 @@ reason and that the plan's facts are unchanged.
 - A credit card with a starting balance owed: the debt exists, but the payment category
   starts with nothing in it.
 - A payment to a credit card beyond its payment category's available: the payment category
-  goes negative, which is cash overspending
+  goes negative
   ([When Your Credit Card Payment Category is Red](https://support.ynab.com/en_us/when-your-credit-card-payment-category-is-red-a-guide-SJDSr3Q1i)).
+  Whether that reduces next month's Ready to Assign is open (research R12-C2). The primary
+  hypothesis is that it does not, and the oracle decides.
   A card with a positive balance shows that balance as it is, and later spending on it is
   funded by the normal rule (FR-011); anything beyond this is decided by the oracle.
 - An inflow assigned to a regular category instead of Ready to Assign: it raises that
@@ -276,7 +280,9 @@ reason and that the plan's facts are unchanged.
   Uncategorized category follows the edge case above. The exact computations are research
   R8, H1 to H6.
 - **FR-010**: For any month, the plan MUST give Ready to Assign as YNAB defines it,
-  including money assigned to future months and overspending carried in from earlier months.
+  including money assigned to future months, overspending carried in from earlier months,
+  and inflows to Ready to Assign that land on a credit card or line of credit ("inflow from a
+  debt account"). The computation is research R8, H5.
 - **FR-011**: Spending on a credit card from a category with money available MUST move the
   funded part to that card's payment category; refunds MUST move it back; payments to the
   card MUST reduce the payment category. The funded part is the card's net spending in the
@@ -415,5 +421,8 @@ reason and that the plan's facts are unchanged.
   what the YNAB app shows has not been observed yet; it is checked once for the current and
   one past month of each reference plan before SC-003 is judged, and the check is recorded in
   research R7.
+- The owner's independent reverse engineering of YNAB (`~/Development/ynab_info`) is a strong
+  reference for rule detail, not an authority; research R8 sets its place in the order of
+  evidence and R12 records where it agrees and disagrees.
 - Where the support documentation lags behind the app, YNAB's current behaviour, as shown by
   its own figures for the reference plans, is what this app reproduces.

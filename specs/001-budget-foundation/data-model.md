@@ -137,9 +137,12 @@ Conventions:
 | toCategoryId | ref Category? | null = Ready to Assign |
 | amount | Money | > 0 |
 | movedAt | timestamp | |
+| source | enum `manual_assign` \| `manual_movement` \| `category_deletion` \| `migration` \| YNAB's auto-assign sources | why the money moved (research R12); migrated movements keep YNAB's `source` |
 
-A move made in this app (`moveMoney`) changes the two Assignment rows of its month and
-writes a MoneyMovement row as its history. The history row never enters a figure; this
+Every change of assigned money made in this app writes a MoneyMovement row as its history:
+`assign` writes one between Ready to Assign and the category (`manual_assign`), and
+`moveMoney` changes the two Assignment rows and writes one (`manual_movement`), as YNAB does
+(research R12). The history row never enters a figure; this
 mirrors YNAB, where moving money changes the Assigned column. The migration sets Assignments
 from YNAB's months and records YNAB's movements with `recordMoneyMovement`, which writes only
 the history row, so nothing is counted twice.

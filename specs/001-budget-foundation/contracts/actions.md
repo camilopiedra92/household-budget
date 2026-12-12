@@ -50,8 +50,8 @@ English text for logs; screens localise them by `code`.
 | `recordTransaction` | transaction fields, subtransactions? | Transaction (and its transfer pair) |
 | `updateTransaction` | id plus changed fields | Transaction (pair kept in step) |
 | `deleteTransaction` | id | removes the transaction and its pair |
-| `assign` | categoryId, month, amount | Assignment set to the amount |
-| `moveMoney` | month, from?, to?, amount | two Assignment changes plus a MoneyMovement |
+| `assign` | categoryId, month, amount | Assignment set to the amount, plus a MoneyMovement for the difference (`manual_assign`) |
+| `moveMoney` | month, from?, to?, amount | two Assignment changes plus a MoneyMovement (`manual_movement`) |
 | `recordMoneyMovement` | id, month, from?, to?, amount, movedAt | the MoneyMovement history row only (migration) |
 | `deleteCategory` / `deleteCategoryGroup` / `deletePayee` / `deleteAccount` | id | removes the entity; `deleteAccount` also removes its own transfer payee and, for a credit card or line of credit, its payment category, removing that category's MoneyMovement rows as `deleteCategory` does. Refused with `delete.referenced` only while another fact (a transaction, a split part, an assignment) refers to any of them |
 | `recordMigrationRun` | ynabPlanId, serverKnowledge | MigrationSource; last Action of a migration batch |

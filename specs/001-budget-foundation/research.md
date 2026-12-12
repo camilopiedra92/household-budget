@@ -174,6 +174,16 @@ support articles. The approach and its alternatives come from the brainstorm of 
 
 ## R8. Engine algorithm (hypotheses verified by the oracles)
 
+**Order of evidence** for every rule, highest first:
+
+1. YNAB's own computed figures for our reference plans (the exports and snapshots).
+2. The level-A formulas of the independent analysis `~/Development/ynab_info` (R12).
+3. support.ynab.com.
+4. That analysis's level-B and level-C rules.
+
+No source is taken as absolute truth: a lower source wins only where the higher ones are
+silent, and every rule still faces the oracle.
+
 Each rule below is written as a test from its YNAB article first, then checked against both
 oracles. Where a hypothesis fails the oracle, the oracle wins: the hypothesis is corrected
 here before the code changes, and the correction records the export, month and category
@@ -211,33 +221,54 @@ The rules:
 
   If cashOverspending > 0, the category is shown as cash-overspent. Only cashOverspending
   reduces the next month's Ready to Assign (Handling Overspending: "a blend of overspending
-  types will show as red"). That article does not split the amounts, so the oracle decides
-  the split.
+  types will show as red").
+  - ynab_info (R12, level A, 373/373 cells) gives the same split as YNAB's client code:
+    `a = carry + assigned`, `unbudgetedCash = min(a + cash, 0)`,
+    `unbudgetedCredit = min(−(a + cash), credit, 0) + max(a + cash, 0)`.
+  - **Open (R12-C1)**: for a same-month card refund (spec scenario 15), that formula gives
+    cash overspending 50, where our `min(…)` cap gives 30. Its 373 cells may hold no such
+    case. The oracle decides; until then scenario 15's expected values are provisional.
 - **H3. Credit card funding**: `fundable(c,m) = max(0, carry + assigned + cashActivity)`.
   For a card k with netCredit < 0 (net spending), the funded part is
   `min(-netCredit, the part of fundable still unallocated)`, and it is added to k's payment
   category. For a card with netCredit > 0 (a net refund), k's payment category goes down by
   netCredit.
   - **H3b, several cards in one category-month**: the article is silent. The first
-    candidate funds cards in the date order of their first transaction that month, then
-    by account id. The per-card payment-category figures in both exports decide it.
+    candidate, from ynab_info (R12, level A), funds each card in proportion to its share of
+    the category's credit outflows that month: `funded(k) = (creditOutflows + uncovered) ×
+    credit(k) / creditOutflows`. It is applied with `allocate` (R2) so the cards' parts sum
+    exactly. ynab_info's reference engine uses floats here, so how YNAB rounds the shares is
+    unverified, and the per-card payment-category figures in both exports decide it.
 - **H4. Payment category activity**: the funded amounts (H3), plus every amount categorised
   directly to the payment category, plus payments. A payment is a transfer from a budget
-  account into the card, which is negative for the category. A negative available is cash
-  overspending
+  account into the card, which is negative for the category
   ([When Your Credit Card Payment Category is Red](https://support.ynab.com/en_us/when-your-credit-card-payment-category-is-red-a-guide-SJDSr3Q1i)).
-- **H5. Ready to Assign**: `cum(m)` is built from three parts:
-  - plus the signed sum of every amount (whole transaction or split part) categorised to
-    the Ready to Assign inflow category, dated on or before the last day of m;
-  - minus the total assigned in all months ≤ m;
-  - minus cashOverspending summed over all months < m.
+  - **Open (R12-C2)**: ynab_info (level A, 11/11 months) excludes payment categories from
+    `overSpent`, so a negative payment-category available does **not** reduce next month's
+    Ready to Assign. The support article only says "fix it by moving money". The primary
+    hypothesis is now ynab_info's; the oracle decides.
+- **H5. Ready to Assign** (from ynab_info, R12, level A, 11/11 months; it replaces the
+  earlier min-over-future-months candidate). It is built in three steps:
+  - `income(m)` = the inflows categorised to the Ready to Assign inflow category in m. The
+    portion on credit card and line-of-credit accounts is "inflow from a debt account"
+    (`additional_to_be_budgeted`).
+  - `availableToBudget(m) = availableToBudget(m−1) + overSpent(m−1) + income(m) −
+    assigned(m)`, where `overSpent(m−1)` is the (negative) sum of the previous month's cash
+    overspending.
+  - `fundedInFuture(m) = 0` if `availableToBudget(m) ≤ 0` or `assignedAfter(m) ≤ 0`, else
+    `min(availableToBudget(m), assignedAfter(m))`. Ready to Assign shown =
+    `availableToBudget(m) − fundedInFuture(m)`.
 
-  The value shown for m is `cum(m)` if that is negative. Otherwise it is
-  `max(0, min of cum(m') for every m' ≥ m in the range)`. This rule applies to every month,
-  past ones included, and SC-003 checks it against `to_be_budgeted` for every month
+  This applies to every month, past ones included, and SC-003 checks it against
+  `to_be_budgeted`
   ([When Ready to Assign is Negative](https://support.ynab.com/en_us/when-ready-to-assign-is-negative-an-overview-HylZA0zCc)).
+  - **Open (R12-C3)**: ynab_info counts only positive amounts, and only on whole
+    transactions (`aggregate.py:101`): split parts categorised to Ready to Assign, and
+    negative amounts categorised to it, are not counted there. Our candidate counts both,
+    signed. The oracle decides, and a plan holding neither leaves it untested.
 - **H6. Uncategorised**: amounts with no category (and not a transfer between two budget
-  accounts) are activity of the Uncategorized category. Its available follows H1 with no
+  accounts) are activity of the Uncategorized category, by `amount` and not split into cash
+  and credit (agrees with ynab_info R12, level A). Its available follows H1 with no
   assignments (carry + activity), and a negative available there is cash overspending.
   The first candidate if the oracle disagrees: available equals that month's activity alone. A transfer to a tracking or loan account counts under the category it
   carries, like any outflow. No article details this. The oracle decides it, and it is
@@ -284,3 +315,41 @@ The rules:
     `Math.random` or `crypto`.
 - **Pending the owner's go**: the repository has no remote yet. Creating the GitHub repository
   is an outward-facing step, taken at the feature's PR.
+
+## R12. Cross-check with the independent YNAB analysis (`~/Development/ynab_info`)
+
+- **What it is**: the owner's reverse engineering of app.ynab.com (client
+  `26.185.4-hotfix`, API `2026-01-01`), done in December 2026. It has:
+  - a Python engine that reproduces 12,152 / 12,152 server-computed values of one plan;
+  - a rules register graded by evidence: A measured, B read in client code, C semantic only,
+    D proven absent.
+- **How it is used here**: a strong reference, **never absolute truth** (owner, 2026-12-12).
+  Its level-A rules become our primary hypotheses where support.ynab.com is silent or
+  vaguer. Every rule still faces our oracle (R8), and a disagreement is recorded here, not
+  silently resolved.
+- **A third oracle**: its `evidence/data/` holds a full sync dataset with YNAB's own derived
+  figures (cells, months, payment categories, accounts) for one plan. It is real data, local
+  only (gitignored there, constitution VII). Our engine is checked against it locally before
+  the migration exists (tasks T026b).
+
+| Rule | Ours (before) | ynab_info | Status |
+|---|---|---|---|
+| Rollover `max(prev,0)+assigned+activity` | H1 | level A 373/373 | **agree** |
+| Cash first, then credit | H2 | level A 373/373 | agree; refund case **open C1** |
+| Funded credit to payment category | H3 | level A 373/373 | agree |
+| Several cards in one category-month | date order (candidate) | proportional share | **adopted** ynab_info (H3b); rounding unverified |
+| Payment-category activity = funded − payments | H4 | level A 373/373 | agree |
+| Negative payment category reduces next Ready to Assign | yes (cash overspending) | no: excluded from `overSpent` | **open C2**; primary hypothesis now ynab_info |
+| Ready to Assign | min over future months | `availableToBudget − fundedInFuture` | **adopted** ynab_info (H5) |
+| Inflow to Ready to Assign on a debt account | not modelled | `additional_to_be_budgeted` | **adopted** (H5) |
+| Ready to Assign income from split parts / negative amounts | counted, signed | not counted | **open C3** (ynab_info may be incomplete) |
+| Uncategorised by amount | H6 | level A | agree |
+| Transfers touch no category | FR-015 | level A | agree |
+| Splits counted by part, cash/credit by the parent's account | FR-016 | level A | agree |
+| Account balances: cleared includes reconciled | FR-012 | level A 304/304 | agree |
+| Every assignment change recorded as a money movement with a `source` | only `moveMoney` | `manual_assign`, `manual_movement`, `category_deletion`, 13 auto-assign sources | **adopted** (data-model MoneyMovement.source) |
+| Deletion | row removed, Operation keeps it (R10) | `is_tombstone` | **kept ours**: PowerSync propagates deletes and the Operation log is the audit trail; their lesson 1.4 recommends tombstones for merge, which our sync does not need |
+| Derived figures computed on device and server, server authoritative | R1 | same (server persists derivatives) | agree on authority; we **do not persist** derivatives (constitution II), as their lesson 3.1 also recommends |
+| Plan vs plan version (fresh start, duplicate) | not modelled | `budget_id` + `budget_version_id` | deferred: a later feature (fresh start) |
+| Schema versioning for old clients | not modelled | `schema_version` + knowledge | deferred to feature 002 (sync), where it is decided from day one |
+| Averages, Age of Money, targets, auto-assign | out of scope | level A formulas | carried to the targets and reports features |
