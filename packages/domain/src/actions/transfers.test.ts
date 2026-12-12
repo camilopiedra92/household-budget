@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
-import { runAction } from "./define.ts";
+import { runAction, type ActionResult } from "./define.ts";
 import { recordTransaction } from "./transactions.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -207,5 +207,92 @@ describe("a loan's paired category (Loan Accounts article)", () => {
         transfer({ transferAccountId: brokerage, categoryId: housing }),
       ),
     ).toMatchObject({ ok: false, error: { code: "loan.pairedCategory" } });
+  });
+});
+
+// A transfer that pays into a loan is a payment: YNAB gives the loan side "payment", on a whole
+// transfer and on a split part's pair (lab L-54; both real plans: 6 of 6 transfers into a loan).
+// Cards never carry one (211 transfers in the real plans); a loan's outflow is not observed.
+describe("a transfer into a loan is a payment (YR-38, lab L-54)", () => {
+  const debtOf = (result: ActionResult, id: string): unknown => {
+    if (!result.ok) return "refused";
+    for (const c of result.changes)
+      if (c.op !== "delete" && c.row["id"] === id) return c.row["debtTransactionType"];
+    return "absent";
+  };
+
+  it("gives the loan side of a whole transfer the type payment", () => {
+    const result = runAction(
+      recordTransaction,
+      state(),
+      transfer({ transferAccountId: mortgage, categoryId: housing }),
+    );
+    expect([debtOf(result, tx), debtOf(result, pair)]).toEqual([null, "payment"]);
+  });
+
+  it("gives it to the loan side when the entry starts there", () => {
+    const result = runAction(
+      recordTransaction,
+      state(),
+      transfer({
+        accountId: mortgage,
+        amount: 50_000,
+        transferAccountId: checking,
+        categoryId: housing,
+      }),
+    );
+    expect([debtOf(result, tx), debtOf(result, pair)]).toEqual(["payment", null]);
+  });
+
+  it("gives it to the pair of a split part into a loan", () => {
+    const result = runAction(recordTransaction, state(), {
+      transactionId: tx,
+      accountId: checking,
+      date: "2026-12-10",
+      amount: -50_000,
+      cleared: "uncleared",
+      approved: true,
+      subtransactions: [
+        { subtransactionId: uuid(31), amount: -30_000, categoryId: food },
+        {
+          subtransactionId: uuid(32),
+          amount: -20_000,
+          categoryId: housing,
+          transferAccountId: mortgage,
+          transferTransactionId: uuid(41),
+        },
+      ],
+    });
+    expect(debtOf(result, uuid(41))).toBe("payment");
+  });
+
+  it("keeps a type given on the entry, none included", () => {
+    const result = runAction(
+      recordTransaction,
+      state(),
+      transfer({
+        accountId: mortgage,
+        amount: 50_000,
+        transferAccountId: checking,
+        categoryId: housing,
+        debtTransactionType: null,
+      }),
+    );
+    expect(debtOf(result, tx)).toBeNull();
+  });
+
+  it("gives none to a loan's outflow or to a transfer between other accounts", () => {
+    const out = runAction(
+      recordTransaction,
+      state(),
+      transfer({
+        accountId: mortgage,
+        amount: -50_000,
+        transferAccountId: checking,
+        categoryId: housing,
+      }),
+    );
+    const between = runAction(recordTransaction, state(), transfer());
+    expect([debtOf(out, tx), debtOf(out, pair), debtOf(between, pair)]).toEqual([null, null, null]);
   });
 });

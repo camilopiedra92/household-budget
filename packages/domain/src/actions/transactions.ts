@@ -227,6 +227,16 @@ const onBudget = (state: PlanState, accountId: string) =>
   state.accounts.some((a) => a.id === accountId && isOnBudget(a.type));
 
 /**
+ * A transfer side that pays into a loan is a payment: YNAB writes "payment" on it, on a whole
+ * transfer and on a split part's pair (register YR-38, lab L-54). A loan's outflow by transfer
+ * is not observed and gets none, as does every other account (cards never carry one).
+ */
+const transferDebtType = (state: PlanState, accountId: string, amount: number) =>
+  amount > 0 && state.accounts.some((a) => a.id === accountId && loanAccountTypes.includes(a.type))
+    ? ("payment" as const)
+    : null;
+
+/**
  * The whole transaction in the other account that pairs a transfer or a transfer part. It
  * starts uncleared and approved; a whole transfer's pair shares its flag, a part's pair starts
  * with none (register YR-32, YR-33, lab 2026-12-12).
@@ -259,7 +269,7 @@ function pairRow(
       memo: leg.memo,
       cleared: "uncleared",
       approved: true,
-      debtTransactionType: null,
+      debtTransactionType: transferDebtType(state, leg.otherId, -leg.amount),
       flagColor: leg.flagColor,
     },
   };
@@ -287,7 +297,13 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
       memo: input.memo ?? null,
       cleared: input.cleared,
       approved: input.approved,
-      debtTransactionType: input.debtTransactionType ?? null,
+      // A type given on the entry wins, none included (the migration gives YNAB's).
+      debtTransactionType:
+        input.debtTransactionType !== undefined
+          ? input.debtTransactionType
+          : otherId === null
+            ? null
+            : transferDebtType(state, input.accountId, input.amount),
       flagColor: input.flagColor ?? null,
     },
   };
@@ -458,8 +474,8 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
 /**
  * What each side of a transfer keeps as its own on an edit. Memo and flag are shared: an edit
  * on either side shows on both (lab YR-32, 2026-12-12); cleared is each side's own, observed
- * the same day. Debt type is each side's own: YNAB gives a transfer into a loan "payment" on
- * the loan side only (lab L-54, 2026-12-12). Approved is assumed to be, not observed.
+ * the same day. Debt type is each side's own as YNAB writes it (only the loan side of a payment
+ * carries one, lab L-54, YR-38); an edit of it, and approved, are assumed, not observed.
  */
 const pairOwnFields = ["cleared", "approved", "debtTransactionType"] as const;
 
@@ -521,8 +537,7 @@ function diff(
 
 /**
  * What may change on a split part's pair; the rest changes through its split (YR-33). Its debt
- * type is its own, as on a whole transfer's side (pairOwnFields): a split part into a loan
- * entered in the web app gives its pair "payment" (lab L-54, 2026-12-12).
+ * type is its own, as on a whole transfer's side (pairOwnFields, YR-38).
  */
 const partPairFields = new Set([
   "transactionId",

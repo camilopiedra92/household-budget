@@ -183,6 +183,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           memo: "pan",
           cleared: "reconciled",
           approved: false,
+          debtTransactionType: null,
           flagColor: "red",
         },
       ],
@@ -272,6 +273,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           transferTransactionId: id(61),
           cleared: "uncleared",
           approved: true,
+          debtTransactionType: null,
         },
       ],
       [
@@ -281,6 +283,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           memo: "cuota",
           cleared: "cleared",
           approved: false,
+          debtTransactionType: null,
           flagColor: null,
           sideOnly: true,
         },
@@ -318,6 +321,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           amount: -300_000,
           cleared: "cleared",
           approved: true,
+          debtTransactionType: null,
           subtransactions: [
             { subtransactionId: id(72), amount: -200_000, categoryId: id(23), memo: "mercado" },
             {
@@ -336,6 +340,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           memo: null,
           cleared: "uncleared",
           approved: true,
+          debtTransactionType: null,
           flagColor: null,
           sideOnly: true,
         },
@@ -693,6 +698,36 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     const full = read(withPart, { moneyMovements: movements });
     const state = applySteps(planToSteps(full, options), actor, "2026-12-12");
     expect(state.transactions.find((t) => t.id === id(81))?.debtTransactionType).toBe("payment");
+    expect(planToSteps(full, options, state).map((s) => s.action.name)).toEqual([
+      "recordMigrationRun",
+    ]);
+  });
+
+  // YNAB's API leaves none on the pair of a part it creates into a loan (lab L-54), where our
+  // entry would write "payment": the migration keeps YNAB's none, on every run.
+  it("keeps no debt type on a loan side where YNAB holds none", () => {
+    const { p, movements } = richPlan();
+    const withPart = {
+      ...p,
+      transactions: [
+        ...(p.transactions ?? []),
+        tx(80, 30, -100_000),
+        tx(81, 32, 40_000, { payee_id: id(130), debt_transaction_type: null }),
+      ],
+      subtransactions: [
+        ...(p.subtransactions ?? []),
+        part(82, 80, -60_000, { category_id: id(23) }),
+        part(83, 80, -40_000, {
+          transfer_account_id: id(32),
+          payee_id: id(132),
+          transfer_transaction_id: id(81),
+          category_id: id(23),
+        }),
+      ],
+    } as PlanDetail;
+    const full = read(withPart, { moneyMovements: movements });
+    const state = applySteps(planToSteps(full, options), actor, "2026-12-12");
+    expect(state.transactions.find((t) => t.id === id(81))?.debtTransactionType).toBeNull();
     expect(planToSteps(full, options, state).map((s) => s.action.name)).toEqual([
       "recordMigrationRun",
     ]);

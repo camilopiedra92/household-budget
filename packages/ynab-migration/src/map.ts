@@ -663,7 +663,8 @@ function transactionSteps(
           cleared: t.cleared,
           approved: t.approved,
           ...given("flagColor", flagOf(t.flag_color)),
-          ...given("debtTransactionType", t.debt_transaction_type),
+          // YNAB's, none included: an entry into a loan otherwise defaults to payment (L-54).
+          debtTransactionType: t.debt_transaction_type ?? null,
           ...(split.length === 0 ? {} : { subtransactions }),
         }),
       );
@@ -751,7 +752,8 @@ function transactionSteps(
           cleared: t.cleared,
           approved: t.approved,
           flagColor: own.flagColor,
-          ...given("debtTransactionType", t.debt_transaction_type),
+          // YNAB's, none included: an entry into a loan otherwise defaults to payment (L-54).
+          debtTransactionType: t.debt_transaction_type ?? null,
         };
         return [step(updateTransaction, { transactionId: t.id, ...fields, ...sideOnly })];
       }

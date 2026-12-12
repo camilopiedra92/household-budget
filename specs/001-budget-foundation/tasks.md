@@ -239,7 +239,7 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
       plans migrate into an empty database, re-run with no change, and reconcile with 0
       differences in figures and facts; 363 tests pass.
       Owner's list: empty. Its one item, a split part's pair keeping its own debt type, was
-      observed in the Lab on 2026-12-12 with a loan account created for it (L-54, YR-33).
+      observed in the Lab on 2026-12-12 with a loan account created for it (L-54, YR-38); the creation path now writes it too.
 
 ---
 
