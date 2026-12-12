@@ -391,6 +391,34 @@ export const scenarios: readonly Scenario[] = [
       { label: "M available", kind: "category", category: "M", month: "this", field: "balance" },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
+    // Observed 2026-12-12, lab session 2, two agreeing readings.
+    expected: {
+      "Card B payment available": 0,
+      "Card B payment activity": -40_000,
+      "M available": 40_000,
+      "next Ready to Assign delta": -40_000,
+    },
+  },
+  {
+    id: "L-23",
+    question: "C-10: on one date, is the running balance taken in entry order or inflows first?",
+    categories: ["P", "S"],
+    steps: [
+      // Card A starts at 0; the spending is entered before the refund, both dated today.
+      { kind: "transaction", account: "cardA", amount: -80_000, category: "S" },
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P" },
+    ],
+    readings: [
+      { label: "S available", kind: "category", category: "S", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
     expected: "pending",
   },
 ];
