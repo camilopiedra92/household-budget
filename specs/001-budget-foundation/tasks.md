@@ -52,7 +52,7 @@ uses.
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete, with one
 exception: US1 needs only T007–T012 (see Dependencies).
 
-- [ ] T007 Implement `Money` (branded safe-integer milliunits; `add`, `sub`, `neg`, `sum`, `MoneyOverflow` naming its context) in `packages/domain/src/money/money.ts`
+- [x] T007 Implement `Money` (branded safe-integer milliunits; `add`, `sub`, `neg`, `sum`, `MoneyOverflow` naming its context) in `packages/domain/src/money/money.ts`
       Cases (`money.test.ts`): FR-008; R2 an addition beyond ±(2^53−1) throws `MoneyOverflow`; `EC:edge amounts` 10^13 milliunits sums exactly; constitution I, a non-integer input is rejected at entry
 - [ ] T008 Implement `allocate(total, weights)` with largest-remainder allocation in `packages/domain/src/money/allocate.ts`
       Cases (`allocate.test.ts`): R2 property, the parts always sum to the total; with total and weights up to 10^13 milliunits, every part equals the largest-remainder share computed with bigint intermediates (products reach about 10^26, far beyond 2^53); ties resolve deterministically by index; a negative total allocates with the same guarantee
