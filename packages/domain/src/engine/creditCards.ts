@@ -230,7 +230,7 @@ export class CardLedger {
    *   beyond it (L-7, L-61), credit and debt in one transfer each by its own rule (L-60).
    * - From off budget into a card: a payment from cash up to the debt (L-35), nothing beyond
    *   it (L-63). Out of a card to off budget is not one of these: it is spending under its
-   *   category, Uncategorized when none is given (YR-10, L-34, L-62).
+   *   category, Uncategorized when YNAB lists none (YR-10, L-34, L-62; see activity.ts).
    */
   private transfer(
     card: string,

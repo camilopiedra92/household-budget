@@ -19,9 +19,10 @@ export interface CategoryFlow {
  * - a transaction or part with a category counts under it, a categorised transfer to a
  *   tracking or loan account included (Lab L-9);
  * - a transfer without a category between budget accounts reaches no category;
- * - one with an off-budget account counts under Uncategorized on the budget side, as YNAB
- *   files it, a card's included (L-34, L-35, L-40, L-41, L-62, L-63; rerun 2026-12-12 with the
- *   lab runner's payee-memory guard).
+ * - one with an off-budget account and no category counts under Uncategorized on the budget
+ *   side, a card's included: an Action refuses one (`transfer.category`), so it comes only from YNAB,
+ *   whose API lists Uncategorized as no category (L-34, L-35, L-40, L-41, L-62, L-63, sent
+ *   under Uncategorized and rerun 2026-12-12 with the lab runner's payee-memory guard).
  * - an amount with no category and no transfer counts under the plan's Uncategorized
  *   category (H6, YR-11).
  */
