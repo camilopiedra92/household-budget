@@ -1,0 +1,76 @@
+# YNAB reference register
+
+This file tracks, rule by rule, what we know about how real YNAB behaves and how sure we are.
+Every feature reads it before writing a rule that mirrors YNAB, and adds to it. Constitution
+principle VI sets the order of evidence; this file records how each rule stands against it.
+
+## Sources
+
+1. **YNAB's own figures for our plans.** Exports and snapshots (`local-data/`), and the
+   YNAB-computed values in the independent analysis's dataset. They outrank everything else.
+2. **support.ynab.com**: what a rule is, as YNAB documents it.
+3. **The independent analysis** `~/Development/ynab_info`: the owner's reverse engineering of
+   app.ynab.com (client `26.185.4-hotfix`, API `2026-01-01`, December 2026). It holds:
+   - a rules register graded by evidence: A measured against server values, B read in client
+     code, C semantic only, D proven absent;
+   - a Python engine claiming 12,152/12,152 parity on one plan.
+
+   Its level-A rules are the primary hypothesis where support.ynab.com is silent or vaguer.
+   They are never absolute truth: its engine takes YNAB's own cash/credit amounts as input
+   for whole transactions, and covers only the cases its one plan contains.
+
+Its `evidence/data/` and `evidence/har/` hold real personal data. They are read locally, and
+nothing from them (names, amounts, ids) is copied into this repository. That folder's
+`.gitignore` excludes them, but `~/Development/ynab_info` is not a git repository yet
+(checked 2026-12-12).
+
+## Register
+
+Status values:
+
+- **agree**: we and the analysis match;
+- **adopted**: we took the analysis's rule;
+- **open C-n**: a conflict the oracle must settle;
+- **kept ours**: a deliberate difference, with its reason;
+- **deferred**: belongs to a later feature.
+
+| Id | Rule | Analysis (level, where) | Ours | Status | Feature |
+|---|---|---|---|---|---|
+| YR-1 | Rollover: `available = max(prev,0) + assigned + activity` | A 373/373, docs/03 §2 | research 001 H1 | agree | 001 |
+| YR-2 | Cash spending covered before credit; `unbudgetedCash = min(carry+assigned+cash, 0)` | A 373/373, docs/03 §3 | H2 | agree; refund case **open C-1** | 001 |
+| YR-3 | Funded credit spending moves to the card's payment category | A 373/373, docs/03 §5.2 | H3 | agree for net spending; net refund **open C-4** | 001 |
+| YR-4 | Several cards in one category-month: shared in proportion to each card's credit spending | A, docs/03 §5.2 (float share in `engine.py:184-190`) | H3b via `allocate` | adopted; rounding unverified | 001 |
+| YR-5 | Payment-category activity = funded − payments | A 373/373 | H4 | agree | 001 |
+| YR-6 | `overSpent` excludes payment categories | A 11/11, docs/03 §3 | H4 | **open C-2**; primary hypothesis: the analysis | 001 |
+| YR-7 | Ready to Assign: `availableToBudget(m) = prev + overSpent(m−1) + income(m) − assigned(m)`, where income includes inflow from debt accounts (`additional_to_be_budgeted`); shown = `availableToBudget − fundedInFuture` | A 11/11, docs/03 §4 | H5 | adopted | 001 |
+| YR-8 | Inflow to Ready to Assign on a debt account (`additional_to_be_budgeted`) | A, docs/03 §4 | H5 | adopted | 001 |
+| YR-9 | Income from split parts and negative amounts categorised to Ready to Assign | not counted (`aggregate.py:101`) | counted, signed | **open C-3** | 001 |
+| YR-10 | Transfers touch no category | A, docs/03 §5.1 | FR-015 | agree | 001 |
+| YR-11 | Splits counted by part; uncategorised by amount | A, docs/03 §5.1 | FR-016, H6 | agree for split parts; for whole transactions the analysis uses YNAB's cash/credit amounts, so our account-type rule (FR-006) is **unverified by it** | 001 |
+| YR-12 | Account balances: cleared includes reconciled; rolling balance cumulative | A 304/304, docs/03 §11bis | FR-012 | agree | 001 |
+| YR-13 | Ready to Assign shown in its 5-line breakdown | A, docs/03 §4 | not modelled | deferred to the screens feature | — |
+| YR-14 | Every assignment change recorded as a money movement with a `source` (16 values) | A, docs/03 §7 and §10 | data-model 001 MoneyMovement.source | adopted | 001 |
+| YR-15 | Deletion by tombstone (`is_tombstone`) | docs/03 §0, docs/07 §1.4 | row removed; Operation log keeps prior state | kept ours: our sync propagates deletes, and the log is the audit trail | 001 |
+| YR-16 | Derived figures persisted by the server | docs/09 | never stored (constitution II) | kept ours; the analysis itself recommends it (docs/07 §3.1) | 001 |
+| YR-17 | Plan vs plan version (`budget_id` + `budget_version_id`) for fresh start and duplicates | docs/07 §1.2 | not modelled | deferred to a fresh-start feature | — |
+| YR-18 | Schema versioning for old clients (`schema_version` + knowledge) | docs/04, docs/07 §2.3 | not modelled | deferred to sync (002), decided there from day one | 002 |
+| YR-19 | Targets: 5 types, 11 cadences, `goal_*` formulas | A 165/165 each, docs/03 §6 | — | deferred to targets | — |
+| YR-20 | Auto-assign: 13 algorithms | A by `source`, docs/03 §7 | — | deferred to targets | — |
+| YR-21 | Averages (window from first use, half-away-from-zero rounding) | A 351/351, docs/03 §8 | — | deferred to reports | — |
+| YR-22 | Age of Money (FIFO, > 10 outflows, transfers included) | A 11/11, docs/03 §9 | — | deferred to reports | — |
+| YR-23 | Scheduled transactions, `upcoming_transactions` | A 1,119/1,119, docs/03 §11 | — | deferred to scheduled transactions | — |
+| YR-24 | Debt amortisation (payoff simulator) | B, docs/03 §11ter | out of scope in 001 (FR-005) | deferred | — |
+| YR-25 | Days of Buffering | D: absent from the client | — | not built | — |
+
+## Open conflicts
+
+Each conflict lists the primary hypothesis our tests use, and what settles it. Once settled,
+the row's status changes and the evidence (export, month, category, or a synthetic
+reproduction; never real names or amounts) is written here.
+
+| Id | Question | Primary hypothesis | Settled by |
+|---|---|---|---|
+| C-1 | Same-month card refund in a cash-overspent category: is cash overspending 30 or 50? | 30 (no money created; the R8 invariant holds only for 30) | 001 T026b / T046 |
+| C-2 | Does a negative payment-category available lower next month's Ready to Assign? | no (the analysis, level A) | 001 T026b / T046 |
+| C-3 | Do split parts and negative amounts categorised to Ready to Assign count as income? | yes, signed | 001 T046 (the analysis's dataset may hold none) |
+| C-4 | Does a net refund on a card lower that card's payment category by the refund? | yes (support: "refunds move it back") | 001 T026b / T046 |

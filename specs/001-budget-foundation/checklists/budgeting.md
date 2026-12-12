@@ -14,11 +14,11 @@ privacy, before `/speckit-tasks`.
 
 - [x] CHK001 Is the rollover rule for positive available stated for every category kind, including credit card payment categories? [Completeness, Spec §FR-009]
 - [x] CHK002 Is the rule for how much of a credit-card purchase is "funded" stated precisely enough to compute it, including when the category already holds cash spending that month? [Completeness, Spec §FR-011, Research §R8 H2–H3]
-- [x] CHK003 Is the funding allocation defined when one category is spent on several credit cards in the same month? [Gap, Research §R8 H3]
+- [x] CHK003 Is the funding allocation defined when one category is spent on several credit cards in the same month? [Gap, Research §R8 H3] — re-reviewed and met 2026-12-12
 - [x] CHK004 Is the effect on the payment category defined for spending categorised directly to a credit card payment category? [Gap, Research §R8 H4]
 - [x] CHK005 Is the effect of uncategorised transactions on Ready to Assign and on category figures specified? [Gap, Spec §Edge Cases, Research §R8 H6]
 - [x] CHK006 Is the Ready to Assign shown for past months specified? [Gap, Spec §FR-010, Research §R8 H5]
-- [x] CHK007 Is the definition of Ready to Assign complete for inflows categorised to Ready to Assign inside splits? [Completeness, Spec §FR-010, Spec §FR-016]
+- [x] CHK007 Is the definition of Ready to Assign complete for inflows categorised to Ready to Assign inside splits? [Completeness, Spec §FR-010, Spec §FR-016] — re-reviewed and met 2026-12-12
 - [x] CHK008 Are the account balance figures (cleared, uncleared, total) defined for tracking and loan accounts as well as budget accounts? [Completeness, Spec §FR-012]
 - [x] CHK009 Are loan-account behaviours beyond storage specified, such as interest and escrow, or explicitly excluded? [Gap, Spec §FR-005]
 - [x] CHK010 Is the set of YNAB entities the migration must bring across enumerated, including money movements, flags with names, approval, and closed accounts? [Completeness, Spec §FR-022]
@@ -27,7 +27,7 @@ privacy, before `/speckit-tasks`.
 
 ## Requirement Clarity
 
-- [x] CHK013 Is "cash spending counts first" defined as an exact computation, rather than only as an example? [Clarity, Spec §US1 scenario 13]
+- [x] CHK013 Is "cash spending counts first" defined as an exact computation, rather than only as an example? [Clarity, Spec §US1 scenario 13] — re-reviewed and met 2026-12-12
 - [x] CHK014 Is "future-most month" defined unambiguously, as the latest month with any assignment or the latest month YNAB exposes? [Ambiguity, Spec §US1 scenario 14]
 - [x] CHK015 Is the "plan's today" defined at day boundaries, for instance a transaction recorded at 23:30 Bogotá time that is already the next day in UTC? [Clarity, Spec §FR-014]
 - [x] CHK016 Is "fits the currency's precision" defined numerically per decimal count (COP, USD, 3-decimal currencies)? [Clarity, Spec §US4 scenario 1, Data Model §Plan]
@@ -37,7 +37,7 @@ privacy, before `/speckit-tasks`.
 ## Requirement Consistency
 
 - [x] CHK019 Is the original input's "future-dated transactions that count only from their date" reconciled with FR-014, which refuses future dates, so that no stale statement remains? [Conflict, Spec §Input, Spec §FR-014]
-- [x] CHK020 Are Money Movement semantics consistent between the spec, where it is a fact (FR-007), and the data model, where it is history that never enters a figure? [Consistency, Spec §FR-007, Data Model §MoneyMovement]
+- [x] CHK020 Are Money Movement semantics consistent between the spec, where it is a fact (FR-007), and the data model, where it is history that never enters a figure? [Consistency, Spec §FR-007, Data Model §MoneyMovement] — re-reviewed and met 2026-12-12
 - [x] CHK021 Is the rule that a 0 assignment is removed consistent with "only facts stored" and with idempotent re-migration? [Consistency, Data Model §Assignment, Spec §FR-023]
 - [x] CHK022 Do the transfer rules in FR-015, the Edge Cases and the contract's error codes agree for split parts that are transfers? [Consistency, Spec §FR-015, Contracts §actions]
 - [x] CHK023 Is the time zone of migrated plans (an assumption) consistent with how the oracle exports date their rows? [Consistency, Spec §Assumptions]

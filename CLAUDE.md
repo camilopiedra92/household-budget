@@ -7,13 +7,12 @@ under `specs/`.
 
 ## References
 
-- YNAB's behaviour: support.ynab.com first for what a rule is; YNAB's own figures for our
-  plans (exports, snapshots) decide.
-- `~/Development/ynab_info`: the owner's independent reverse engineering of YNAB (client
-  code formulas, a Python engine at 12,152/12,152 parity on one plan, a rules register graded
-  A–D). Consult it for every budgeting rule, but never treat it as absolute truth. Its place
-  in the order of evidence and every known disagreement are in
-  `specs/001-budget-foundation/research.md` (R8, R12). Its `evidence/data` and `evidence/har`
-  hold real personal data: read locally, never copy into this repo.
+- How real YNAB behaves: [docs/ynab-reference.md](docs/ynab-reference.md) is the register of
+  every rule we mirror, its sources and its status (agree, adopted, open conflict, kept ours).
+  Read it before writing a YNAB rule, and add to it after. Constitution VI sets the order of
+  evidence.
+- `~/Development/ynab_info` is the owner's independent reverse engineering of YNAB: consult it
+  for every budgeting rule, never as absolute truth. Its `evidence/data` and `evidence/har`
+  hold real personal data; read them locally and never copy anything from them into this repo.
 
 @.specify/memory/constitution.md

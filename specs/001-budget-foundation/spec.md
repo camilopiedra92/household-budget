@@ -91,9 +91,9 @@ outcome YNAB's documentation gives for the same situation.
     cash overspending (none is credit overspending), and next month's Ready to Assign is 30
     lower. Source: [Handling Overspending](https://support.ynab.com/en_us/overspending-in-ynab-a-guide-ryWoxEyi)
     (cash counts first). **Provisional**: YNAB's client formula, as measured by the
-    independent analysis (research R12-C1), would give 50 cash overspending here. The oracle
+    independent analysis (docs/ynab-reference.md C-1), would give 50 cash overspending here. The oracle
     comparison recorded under research R8, H2 settles it, and this scenario's figures follow
-    it.
+    it. Until then, tests use 30.
 
 ---
 
@@ -194,7 +194,7 @@ reason and that the plan's facts are unchanged.
 - A payment to a credit card beyond its payment category's available: the payment category
   goes negative
   ([When Your Credit Card Payment Category is Red](https://support.ynab.com/en_us/when-your-credit-card-payment-category-is-red-a-guide-SJDSr3Q1i)).
-  Whether that reduces next month's Ready to Assign is open (research R12-C2). The primary
+  Whether that reduces next month's Ready to Assign is open (docs/ynab-reference.md C-2). The primary
   hypothesis is that it does not, and the oracle decides.
   A card with a positive balance shows that balance as it is, and later spending on it is
   funded by the normal rule (FR-011); anything beyond this is decided by the oracle.
@@ -207,8 +207,8 @@ reason and that the plan's facts are unchanged.
 - More assigned than is available (Ready to Assign negative): the negative figure is shown,
   not clamped.
 - Assignments in future months: they reduce what is left to assign now. Assigning more than
-  the plan holds shows as a negative Ready to Assign in every month from the first month whose
-  running total goes negative (research R8, H5).
+  the plan holds shows as a negative Ready to Assign in every month whose available-to-budget
+  total is negative (research R8, H5).
 - A month with no transactions or assignments: categories carry their balances forward.
 - Hidden categories and categories that no longer receive money: their history still counts.
 - A category deleted in YNAB: YNAB has already moved its transactions to the category the
@@ -275,7 +275,9 @@ reason and that the plan's facts are unchanged.
   available amounts, following YNAB's documented rules: positive available rolls over; cash
   overspending resets to zero the following month and reduces that month's Ready to Assign;
   credit overspending does not reduce Ready to Assign and remains as debt on the card. These
-  rules apply to standard and credit card payment categories. The Ready to Assign inflow
+  rules apply to standard categories, and the rollover rule also applies to credit card
+  payment categories. Whether a negative payment-category available reduces Ready to Assign
+  is open (docs/ynab-reference.md C-2; primary hypothesis: it does not). The Ready to Assign inflow
   category has no available amount, because its amounts feed Ready to Assign (FR-010). The
   Uncategorized category follows the edge case above. The exact computations are research
   R8, H1 to H6.
@@ -287,8 +289,8 @@ reason and that the plan's facts are unchanged.
   funded part to that card's payment category; refunds MUST move it back; payments to the
   card MUST reduce the payment category. The funded part is the card's net spending in the
   category that month, capped by what the category holds after its cash spending (research
-  R8, H3). When one category is spent on several cards in one month, the order in which the
-  cards are funded is hypothesis H3b, decided by each card's payment-category figures in
+  R8, H3). When one category is spent on several cards in one month, how the funded part is
+  shared among the cards is hypothesis H3b, decided by each card's payment-category figures in
   both exports.
 - **FR-012**: For any date and every account type, the plan MUST give: cleared balance = the
   sum of transactions marked cleared or reconciled dated on or before that date; uncleared
@@ -363,7 +365,9 @@ reason and that the plan's facts are unchanged.
 - **Split Part**: one portion of a transaction, with its own category or transfer, amount
   and memo.
 - **Assignment**: the amount assigned to a category for a month.
-- **Money Move**: an amount moved from one category to another within a month.
+- **Money Move**: the history of an amount moved between Ready to Assign and a category, or
+  between two categories, within a month, with its source (history only; never part of a
+  figure).
 - **Operation Record**: the record of one applied change: what, by whom, when, and its
   identity.
 - **Derived figures** (computed, never stored): category assigned, activity and available
@@ -401,8 +405,9 @@ reason and that the plan's facts are unchanged.
 - The household's YNAB account still holds both plans (the active 2026 fresh start and the
   older plan behind the 2026-02-09 export, which YNAB keeps after a fresh start), and the
   household can give the migration access to them.
-- YNAB's support documentation (support.ynab.com) is the authority on rule behaviour. Where
-  it is silent, YNAB's own figures for the reference plans decide.
+- Rule behaviour is decided by constitution VI's order of evidence: YNAB's own figures for our
+  plans, then support.ynab.com, then the independent analysis's level-A rules as primary
+  hypothesis; docs/ynab-reference.md records each rule's standing.
 - The plan export files (Plan.csv and Register.csv) are the reference figures. They are kept
   on the household's machine, outside the project.
 - People exist in this feature only as identities that own plans and are members of them.

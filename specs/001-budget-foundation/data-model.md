@@ -137,12 +137,15 @@ Conventions:
 | toCategoryId | ref Category? | null = Ready to Assign |
 | amount | Money | > 0 |
 | movedAt | timestamp | |
-| source | enum `manual_assign` \| `manual_movement` \| `category_deletion` \| `migration` \| YNAB's auto-assign sources | why the money moved (research R12); migrated movements keep YNAB's `source` |
+| source | enum: `manual_assign`, `manual_movement`, `category_deletion`, `migration`, `auto_assign_underfunded`, `auto_assign_goal_target`, `auto_assign_due_date`, `auto_assign_upcoming`, `auto_assign_assigned_last_month`, `auto_assign_spent_last_month`, `auto_assign_paid_last_month`, `auto_assign_average_assigned`, `auto_assign_average_spent`, `auto_assign_average_paid`, `auto_assign_set_to_zero`, `auto_assign_remove_surplus`, `auto_assign_reset` | why the money moved (docs/ynab-reference.md YR-14). In this feature, `assign` writes `manual_assign` and `moveMoney` writes `manual_movement`; the rest arrive only through migration, which keeps YNAB's `source`, or `migration` if the API does not expose it (research R7) |
 
 Every change of assigned money made in this app writes a MoneyMovement row as its history:
 `assign` writes one between Ready to Assign and the category (`manual_assign`), and
 `moveMoney` changes the two Assignment rows and writes one (`manual_movement`), as YNAB does
-(research R12). The history row never enters a figure; this
+(docs/ynab-reference.md YR-14). An `assign` that leaves the amount unchanged writes nothing.
+A decrease writes a movement from the category to Ready to Assign. An `assign` issued by a
+`migration:ynab:*` actor writes no movement, because YNAB's own movements are recorded with
+`recordMoneyMovement`, so history is never duplicated. The history row never enters a figure; this
 mirrors YNAB, where moving money changes the Assigned column. The migration sets Assignments
 from YNAB's months and records YNAB's movements with `recordMoneyMovement`, which writes only
 the history row, so nothing is counted twice.

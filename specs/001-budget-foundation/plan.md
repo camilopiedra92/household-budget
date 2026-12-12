@@ -66,10 +66,10 @@ migration CLI)
 | I. Exact Money | branded `Money` safe-integer milliunits, `allocate` with largest remainder, property tests (R2) | Pass |
 | II. Facts Stored, Balances Derived | the tables hold only facts ([data-model.md](data-model.md)); `monthFigures` and `accountBalances` are Functions | Pass |
 | III. One Ontology, One Write Path | field builders carry both the validator and the column spec; the store derives tables; the migration issues Actions (R5, [contracts/actions.md](contracts/actions.md)) | Pass. The sync and OpenAPI derivations wait for their first callers (002, 003) |
-| IV. One Pure Engine | `packages/domain` is lint-enforced free of I/O; today is passed in; each rule cites its article (R8) | Pass |
+| IV. One Pure Engine | `packages/domain` is lint-enforced free of I/O; today is passed in; each rule cites its article, or its docs/ynab-reference.md row where no article covers it (constitution IV as amended in v1.1.0) | Pass |
 | V. Local-First, No Data Loss | operation ids for idempotency, one transaction per Action or batch (R9); device durability and point-in-time recovery arrive with 002 | Pass for this scope |
 | VI. Test-First From YNAB | rule tests from the spec's cited scenarios; reconciliation against both exports and API months (R7, R8) | Pass |
-| VII. Private Data Never Committed | `local-data/` gitignored; synthetic fixtures; gitleaks in CI (R11) | Pass |
+| VII. Private Data Never Committed | `local-data/` gitignored; synthetic fixtures; gitleaks in CI (R11); T026b reads the independent analysis's dataset locally, from outside the repo, and its output is never committed | Pass |
 | VIII. English, Localised UI | everything in English; Action error codes are stable keys for later localisation; no UI in this feature | Pass |
 | IX. No Workarounds | strict TS 6.0.3 with type-aware lint, so there is no split compiler (R4) | Pass |
 
