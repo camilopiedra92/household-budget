@@ -1863,4 +1863,34 @@ export const scenarios: readonly Scenario[] = [
       "next Ready to Assign delta": 0,
     },
   },
+  {
+    id: "L-78",
+    question:
+      "C-2, review of the refund rule: on a card that begins the date 20 in credit, unfunded spending of 30 and a refund of 50 on that date",
+    categories: ["R", "S", "Q"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: 20_000, category: "R", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -30_000, category: "S", day: 6 },
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "Q", day: 6 },
+    ],
+    readings: [
+      { label: "S available", kind: "category", category: "S", month: "this", field: "balance" },
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 7. Inspector: S cash 20, credit 10.
+    expected: {
+      "S available": -30_000,
+      "Card A payment available": -10_000,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": -30_000,
+    },
+  },
 ];

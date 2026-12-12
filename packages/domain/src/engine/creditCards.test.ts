@@ -411,6 +411,18 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([50_000, 0]);
   });
 
+  it("a card that begins the date in credit: that credit is cash, the date's new debt credit (C-2, L-78)", () => {
+    const r = read(
+      plan()
+        .transaction("A", "2026-12-01", 20_000, "R")
+        .transaction("A", "2026-12-06", -30_000, "S")
+        .transaction("A", "2026-12-06", 50_000, "Q"),
+    );
+    expect([r.available("S"), r.cash("S"), r.credit("S")]).toEqual([-30_000, 20_000, 10_000]);
+    expect(r.paymentAvailable("A")).toBe(-10_000);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -30_000]);
+  });
+
   // A transfer part of a split on a card counts as the whole transfer it would be (L-50, L-51,
   // observed 2026-12-12). The engine ignored such parts before.
   it("counts a cash advance made as a split part like the whole transfer (YR-10, L-50)", () => {
