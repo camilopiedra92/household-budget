@@ -83,7 +83,7 @@ Conventions:
 | note | text? | |
 | deleted | bool | a deleted category stays as a tombstone so money-movement history keeps pointing at it (YR-30); it holds no transactions or assignments, and the engine leaves it out |
 
-Recognising kinds on migration: the public API marks system groups and categories with `internal: true`. Ready to Assign inflow and Uncategorized are the internal categories with those roles. Payment categories sit in the Credit Card Payments group; which account each belongs to is not an explicit API field, and how to link them reliably is lab check L-11 (research R13). A split parent has category "Split" in the API and a null `categoryId` here.
+Recognising kinds on migration: the public API marks system groups and categories with `internal: true`. Ready to Assign inflow and Uncategorized are the internal categories with those roles. Payment categories sit in the Credit Card Payments group; which account each belongs to is not an explicit API field, and they are linked by group and name, and a deleted payment category whose card YNAB no longer holds is not migrated (register L-11). A split parent has category "Split" in the API and a null `categoryId` here.
 
 ### Payee
 
