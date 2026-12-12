@@ -139,6 +139,8 @@ describe("a broken reference the Action did not check (US3 review F1)", () => {
         actor: ids.person,
         input: {},
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({
+      cause: { code: "23503", constraint: "month_notes_plan_id_fkey" },
+    });
   });
 });
