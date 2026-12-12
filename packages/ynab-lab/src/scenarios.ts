@@ -807,7 +807,12 @@ export const scenarios: readonly Scenario[] = [
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
     // Predicted before the run (2026-12-12, lab session 4): payment available -50, Ready to Assign this month -50 (the 100 assigned, plus the card's 50 credit), next month -100
-    expected: "pending",
+    // Observed 2026-12-12, lab session 4b: as predicted.
+    expected: {
+      "Card B payment available": -50_000,
+      "Ready to Assign delta": -50_000,
+      "next Ready to Assign delta": -100_000,
+    },
   },
   {
     id: "L-39",
@@ -830,7 +835,13 @@ export const scenarios: readonly Scenario[] = [
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
     // Predicted before the run (2026-12-12, lab session 4): X -50, payment available -50, this month 0, next month -50 (a red payment category is cash overspending)
-    expected: "pending",
+    // Observed 2026-12-12, lab session 4b: as predicted.
+    expected: {
+      "X available": -50_000,
+      "Card A payment available": -50_000,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": -50_000,
+    },
   },
   {
     id: "L-40",
@@ -845,7 +856,12 @@ export const scenarios: readonly Scenario[] = [
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
     // Predicted before the run (2026-12-12, lab session 4): Uncategorized +20, Ready to Assign unchanged (as L-35 on a card)
-    expected: "pending",
+    // Observed 2026-12-12, lab session 4b: as predicted.
+    expected: {
+      "Uncategorized available": 20_000,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": 0,
+    },
   },
   {
     id: "L-41",
@@ -860,7 +876,12 @@ export const scenarios: readonly Scenario[] = [
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
     // Predicted before the run (2026-12-12, lab session 4): no prediction: L-34 (from a card's new debt) moved nothing; cash leaving the plan may be Uncategorized -20
-    expected: "pending",
+    // Observed 2026-12-12, lab session 4b: Uncategorized available 0, yet next month's Ready to Assign is 20 lower.
+    expected: {
+      "Uncategorized available": 0,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": -20_000,
+    },
   },
   {
     id: "L-42",
@@ -883,7 +904,13 @@ export const scenarios: readonly Scenario[] = [
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
     // Predicted before the run (2026-12-12, lab session 4): P 50, payment activity 0, Ready to Assign +30 this month and next (the new debt arrives as cash)
-    expected: "pending",
+    // Observed 2026-12-12, lab session 4b: as predicted.
+    expected: {
+      "P available": 50_000,
+      "Card A payment activity": 0,
+      "Ready to Assign delta": 30_000,
+      "next Ready to Assign delta": 30_000,
+    },
   },
   {
     id: "L-43",
@@ -915,7 +942,15 @@ export const scenarios: readonly Scenario[] = [
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
     // Predicted before the run (2026-12-12, lab session 4): Card B payment activity -20, Card A 0, this month 0, next month -20
-    expected: "pending",
+    // Observed 2026-12-12, lab session 4b: as predicted.
+    expected: {
+      "P available": 50_000,
+      "X available": -50_000,
+      "Card A payment activity": 0,
+      "Card B payment activity": -20_000,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": -20_000,
+    },
   },
   {
     id: "L-44",
@@ -934,6 +969,11 @@ export const scenarios: readonly Scenario[] = [
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
     // Predicted before the run (2026-12-12, lab session 4): Ready to Assign +20 this month and next, payment activity 0
-    expected: "pending",
+    // Observed 2026-12-12, lab session 4b: as predicted.
+    expected: {
+      "Card A payment activity": 0,
+      "Ready to Assign delta": 20_000,
+      "next Ready to Assign delta": 20_000,
+    },
   },
 ];
