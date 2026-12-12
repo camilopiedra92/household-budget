@@ -368,7 +368,8 @@ reason and that the plan's facts are unchanged.
   repeated from the same point.
 - **FR-024**: Migration MUST be all-or-nothing: a run that fails leaves the plan as it was.
 - **FR-025**: A reconciliation MUST compare the migrated plan with YNAB's exported figures
-  and account balances, and list every difference with both values. Zero differences is the
+  and account balances, and every transaction and split part with YNAB's read of the plan,
+  field by field, and list every difference with both values. Zero differences is the
   migration's acceptance condition.
 - **FR-026**: Real data MUST stay on the household's own machine and MUST NOT be published
   with the project. That covers the YNAB access token, the exports, saved YNAB responses, the

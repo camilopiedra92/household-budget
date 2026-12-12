@@ -2,8 +2,9 @@ import { isoDate, type PlanFacts } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
 import { applySteps } from "./in-memory-plan.ts";
 import { planToSteps } from "./map.ts";
-import { compareExport, parseCsv, type ExportFiles } from "./reconcile.ts";
-import { id, names, richPlan } from "./ynab-fixtures.ts";
+import type { PlanDetail } from "ynab";
+import { compareExport, compareFacts, parseCsv, type ExportFiles } from "./reconcile.ts";
+import { id, names, part, richPlan, tx } from "./ynab-fixtures.ts";
 
 /**
  * The reconciliation against YNAB's own export (T045, FR-025, contracts/migration-cli.md). The
@@ -195,5 +196,120 @@ describe("comparing a migrated plan with YNAB's export (T045, FR-025)", () => {
         ours: "$1840.00",
       },
     ]);
+  });
+});
+
+/**
+ * Facts against YNAB's own read (research R16): figures alone missed 20 memos and flags and 6
+ * debt types a real migration lost (2026-12-12). Every transaction and split part is compared
+ * field by field with the plan read at the export's server knowledge.
+ */
+describe("compareFacts: every transaction and part against YNAB's read (FR-025, R16)", () => {
+  const ynab = (edit: (p: PlanDetail) => PlanDetail = (p) => p) => edit(richPlan().p);
+  const withTransactions = (
+    p: PlanDetail,
+    f: (t: NonNullable<PlanDetail["transactions"]>) => object[],
+  ) => ({ ...p, transactions: f(p.transactions ?? []) }) as PlanDetail;
+
+  it("finds no difference when every transaction and part is YNAB's", () => {
+    expect(compareFacts(facts(), ynab())).toEqual([]);
+  });
+
+  it("names the transaction and the field YNAB holds otherwise", () => {
+    const read = ynab((p) =>
+      withTransactions(p, (ts) =>
+        ts.map((t) => (t.id === id(53) ? { ...t, flag_color: "blue" } : t)),
+      ),
+    );
+    expect(compareFacts(facts(), read)).toEqual([
+      {
+        month: "2026-11",
+        subject: `transaction ${id(53)}`,
+        figure: "flagColor",
+        ynab: "blue",
+        ours: "none",
+      },
+    ]);
+  });
+
+  it("reports a transaction only YNAB holds, and one YNAB deleted that we still hold", () => {
+    const read = ynab((p) =>
+      withTransactions(p, (ts) => [
+        ...ts.map((t) => (t.id === id(51) ? { ...t, deleted: true } : t)),
+        tx(57, 30, -1_000, { category_id: id(23) }),
+      ]),
+    );
+    expect(compareFacts(facts(), read)).toEqual([
+      {
+        month: "2026-11",
+        subject: `transaction ${id(57)}`,
+        figure: "transaction",
+        ynab: "present",
+        ours: "missing",
+      },
+      {
+        month: "2026-11",
+        subject: `transaction ${id(51)}`,
+        figure: "transaction",
+        ynab: "missing",
+        ours: "present",
+      },
+    ]);
+  });
+
+  it("names a split part whose memo YNAB holds otherwise", () => {
+    const read = {
+      ...ynab(),
+      subtransactions: (ynab().subtransactions ?? []).map((s) =>
+        s.id === id(56) ? { ...s, memo: "otro" } : s,
+      ),
+    } as PlanDetail;
+    expect(compareFacts(facts(), read)).toEqual([
+      {
+        month: "2026-11",
+        subject: `split part ${id(56)}`,
+        figure: "memo",
+        ynab: "otro",
+        ours: "postre",
+      },
+    ]);
+  });
+
+  // YNAB keeps a category on a split's parent (191 in two real plans); the plan gives the parent
+  // none, its parts carry them (FR-016). YNAB links a split part's pair back to nothing (12 in a
+  // real plan); the plan links it, and the part carries YNAB's link (register YR-37).
+  it("does not report the two differences the plan keeps on purpose (YR-37, FR-016)", () => {
+    const withSplitTransfer = (p: PlanDetail) =>
+      ({
+        ...withTransactions(p, (ts) => [
+          ...ts.map((t) => (t.id === id(54) ? { ...t, category_id: id(23) } : t)),
+          tx(81, 31, 40_000, { payee_id: id(130) }),
+          tx(80, 30, -100_000),
+        ]),
+        subtransactions: [
+          ...(p.subtransactions ?? []),
+          part(82, 80, -60_000, { category_id: id(23) }),
+          part(83, 80, -40_000, {
+            transfer_account_id: id(31),
+            payee_id: id(131),
+            transfer_transaction_id: id(81),
+          }),
+        ],
+      }) as PlanDetail;
+    const read = ynab(withSplitTransfer);
+    const ours = applySteps(
+      planToSteps(
+        {
+          plan: read,
+          serverKnowledge: 7,
+          moneyMovements: richPlan().movements,
+          moneyMovementGroups: [],
+        },
+        { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
+      ),
+      `migration:ynab:${id(1)}`,
+      "2026-11-20",
+    );
+    expect(compareFacts(ours, read)).toEqual([]);
   });
 });

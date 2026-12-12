@@ -36,8 +36,9 @@ including `to_be_budgeted`), `server-knowledge.json` and `currency-format.json` 
 - The plan keeps YNAB's id, so one id names both. The plan must have been migrated at the
   export's server knowledge (`<dir>/server-knowledge.json`); otherwise exit `1`, asking for
   `pnpm migrate` first, since a difference could then be a later edit.
-- First makes a delta request from `<dir>/server-knowledge.json`. If YNAB's server knowledge
-  moved since the export, it refuses to judge (exit 3) and asks for a fresh export.
+- First reads the whole plan from YNAB (one request). If YNAB's server knowledge moved since
+  `<dir>/server-knowledge.json`, it refuses to judge (exit 3) and asks for a fresh export;
+  otherwise that read is YNAB's plan at the export.
 - The export date is the one YNAB writes into the Plan.csv file name ("<plan> as of
   YYYY-MM-DD HH-MM - Plan.csv"); the time zone of that stamp is assumed local and not
   verified. The engine computes the plan as of that date.
@@ -58,6 +59,13 @@ including `to_be_budgeted`), `server-knowledge.json` and `currency-format.json` 
   rows dated after the export date (scheduled transactions, per the spec's Clarifications).
   Dates are read in the plan's date format. An account of ours with a balance and no Register
   row is a difference.
+- Compares every transaction and split part with that read, field by field (account, date,
+  amount, payee, category, transfer links, memo, cleared, approved, flag, debt type; a part's
+  parent, amount, payee, category, memo and transfer links), and reports one only side holds.
+  YNAB's ids of transactions entered from a scheduled one are derived as `migrate` derives
+  them. Not reported, as the plan's on purpose: a split parent's category (FR-016) and the
+  links of a split part's pair (register YR-37). A difference prints as
+  `<month>, transaction <id>, <field>, <YNAB's value>, <ours>` (research R16).
 - Compares Ready to Assign per month with `<dir>/months.json`.
 - Output: one line per difference, `month, category|account, figure, ynab, ours`, then
   `<n> differences`.

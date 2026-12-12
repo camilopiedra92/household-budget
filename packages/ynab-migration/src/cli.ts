@@ -15,7 +15,7 @@ import {
 } from "@ynab-v2/store";
 import { RateLimited, YnabApiError } from "@ynab-v2/ynab-api";
 import { MigrationRefused, planToSteps } from "./map.ts";
-import { compareExport, type ExportFiles } from "./reconcile.ts";
+import { compareExport, compareFacts, type ExportFiles } from "./reconcile.ts";
 import type { YnabReader } from "./ynab-client.ts";
 
 /** What the migrate command talks to; tests pass a synthetic YNAB and an in-memory store. */
@@ -195,8 +195,9 @@ class ExportUnreadable extends Error {}
 
 /**
  * Compares a migrated plan with YNAB's export of it (T045, FR-025, contracts/migration-cli.md).
- * It first asks YNAB what changed since the export's server knowledge: if anything did, the
- * export no longer describes the plan and it refuses to judge (exit 3).
+ * It reads the whole plan from YNAB: if its server knowledge moved since the export, the export
+ * no longer describes the plan and it refuses to judge (exit 3). Otherwise that read is YNAB's
+ * plan at the export, and every transaction and part is compared with it (research R16).
  */
 export async function reconcileCommand(
   input: { readonly ynabPlanId: string; readonly exportDir: string },
@@ -204,7 +205,7 @@ export async function reconcileCommand(
 ): Promise<CommandResult> {
   try {
     const files = await readExport(input.exportDir);
-    const { serverKnowledge } = await io.reader.plan(input.ynabPlanId, files.knowledge);
+    const { plan, serverKnowledge } = await io.reader.plan(input.ynabPlanId);
     if (serverKnowledge !== files.knowledge)
       return {
         code: 3,
@@ -220,7 +221,8 @@ export async function reconcileCommand(
         1,
         `migrated at server knowledge ${String(migratedAt)}, the export at ${String(files.knowledge)}: run pnpm migrate, then reconcile`,
       );
-    const differences = compareExport(await loadPlanFacts(io.db, input.ynabPlanId), files);
+    const facts = await loadPlanFacts(io.db, input.ynabPlanId);
+    const differences = [...compareExport(facts, files), ...compareFacts(facts, plan)];
     const lines = differences.map((d) => [d.month, d.subject, d.figure, d.ynab, d.ours].join(", "));
     return {
       code: differences.length === 0 ? 0 : 1,

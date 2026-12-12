@@ -187,7 +187,8 @@ describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
     );
     expect(result.code).toBe(3);
     expect(result.stderr).toMatch(/changed since the export/);
-    expect(ynab.state.asked.at(-1)).toBe(7);
+    // A full read: its server knowledge tells whether YNAB moved since the export (R16).
+    expect(ynab.state.asked.at(-1)).toBeUndefined();
   });
 
   it("refuses to judge a database migrated at another server knowledge than the export", async () => {
@@ -202,6 +203,25 @@ describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
     expect(result.stderr).toMatch(
       /migrated at server knowledge 7, the export at 8: run pnpm migrate/,
     );
+  });
+
+  it("also prints every fact YNAB holds otherwise, read at the export's knowledge (FR-025, R16)", async () => {
+    const { ynab, run, db } = await setup();
+    await run();
+    ynab.state.full = {
+      ...ynab.state.full,
+      transactions: (ynab.state.full.transactions ?? []).map((t) =>
+        t.id === id(53) ? { ...t, flag_color: "blue" } : t,
+      ),
+    };
+    const result = await reconcileCommand(
+      { ynabPlanId: planId, exportDir: await exportFolder(7) },
+      { reader: ynab.reader, db },
+    );
+    expect(result.stdout.split("\n")).toContain(
+      `2026-11, transaction ${id(53)}, flagColor, blue, none`,
+    );
+    expect(ynab.state.asked.at(-1)).toBeUndefined();
   });
 
   it("prints one line per difference and their total, and exits 1 (US2-AS6)", async () => {

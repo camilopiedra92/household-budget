@@ -422,7 +422,7 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
  * (196 of 1,626 in a real plan, observed 2026-12-12), which is not a UUID. Such a transaction
  * keeps an id derived from YNAB's, so every run, pair and split part names it the same way.
  */
-function withUuidTransactionIds(plan: PlanDetail): PlanDetail {
+export function withUuidTransactionIds(plan: PlanDetail): PlanDetail {
   const own = (ynabId: string) =>
     uuidPattern.test(ynabId) ? ynabId : derivedId(`ynab-transaction:${ynabId}`);
   const pair = (ynabId: string | null | undefined) => (ynabId == null ? null : own(ynabId));

@@ -478,3 +478,24 @@ silently, since reconciliation compares figures only.
   - _Record both sides' own fields in `recordTransaction`_: covers a first migration but not a
     delta that changes one side's flag (an API edit), which still needs a per-row edit.
     Rejected.
+
+## R16. The reconciliation compares facts, not only figures
+
+Found at the feature's close (2026-12-12): figures cannot see a lost memo, flag or debt type,
+so 14 flags, 6 memos and 6 debt types a real migration lost reconciled with 0 differences.
+
+- **Decision**: `reconcile` reads the whole plan once (it made one delta request before; the
+  full read's server knowledge decides exit 3 the same way) and compares every transaction
+  and split part with it, field by field (`compareFacts`). Two differences are the plan's on
+  purpose and not reported: a split parent's category (YNAB keeps one on 191 parents in the
+  two real plans; the plan gives it to the parts, FR-016) and the links of a split part's pair
+  (YNAB links 12 of them to nothing; the plan links them, the part carries YNAB's link,
+  YR-33). Checked 2026-12-12: both real plans reconcile with 0 differences; the database from
+  before T051's fixes reports exactly the 26 lost facts.
+- **Alternatives considered**:
+  - _Compare against the export's Register.csv_: it carries no ids, no transfer links, no
+    debt type, and flags by name only; matching rows would be guesswork. Rejected.
+  - _Compare by reusing the migration's mapping_: a mapping bug would then agree with itself.
+    The comparison reads YNAB's fields directly and shares only the id derivation. Rejected.
+  - _A separate command_: the owner runs `reconcile` as the migration's acceptance check;
+    a second command is a step to forget. Rejected.

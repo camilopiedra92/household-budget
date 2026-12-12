@@ -12,6 +12,8 @@ import {
   type Money,
   type PlanFacts,
 } from "@ynab-v2/domain";
+import type { PlanDetail } from "ynab";
+import { withUuidTransactionIds } from "./map.ts";
 
 /** What the reconciliation reads from an export folder (contracts/migration-cli.md). */
 export interface ExportFiles {
@@ -311,6 +313,108 @@ export function compareExport(facts: PlanFacts, files: ExportFiles): Difference[
         ynab: show(ynab),
         ours: ours === undefined ? "not computed" : show(ours),
       });
+  }
+  return differences;
+}
+
+/** A fact as the reconciliation prints it: absent and empty read as none. */
+type Fact = string | number | boolean | null | undefined;
+const shown = (value: Fact) =>
+  value === null || value === undefined || value === "" ? "none" : String(value);
+
+/**
+ * Every transaction and split part of the plan against YNAB's read of it, field by field
+ * (research R16): the figures alone missed memos, flags and debt types a migration lost. Two
+ * differences are the plan's on purpose and not reported: a split's parent carries no category,
+ * its parts do (FR-016), and a split part's pair is linked back to its account and part, where
+ * YNAB links it to nothing; the part carries YNAB's link and is compared (register YR-37).
+ */
+export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference[] {
+  const plan = withUuidTransactionIds(ynabPlan);
+  const parts = (plan.subtransactions ?? []).filter((p) => !p.deleted);
+  const parents = new Set(parts.map((p) => p.transaction_id));
+  const partPairs = new Set(parts.flatMap((p) => p.transfer_transaction_id ?? []));
+  const differences: Difference[] = [];
+  const compare = (
+    month: string,
+    subject: string,
+    pairs: readonly (readonly [string, Fact, Fact])[],
+  ) => {
+    for (const [figure, ynab, ours] of pairs) {
+      if (shown(ynab) !== shown(ours))
+        differences.push({ month, subject, figure, ynab: shown(ynab), ours: shown(ours) });
+    }
+  };
+  const presence = (month: string, subject: string, inYnab: boolean, figure: string) =>
+    differences.push({
+      month,
+      subject,
+      figure,
+      ynab: inYnab ? "present" : "missing",
+      ours: inYnab ? "missing" : "present",
+    });
+
+  const ours = new Map(facts.transactions.map((t) => [t.id, t]));
+  const live = (plan.transactions ?? []).filter((t) => !t.deleted);
+  for (const t of live) {
+    const month = t.date.slice(0, 7);
+    const subject = `transaction ${t.id}`;
+    const o = ours.get(t.id);
+    if (o === undefined) {
+      presence(month, subject, true, "transaction");
+      continue;
+    }
+    compare(month, subject, [
+      ["accountId", t.account_id, o.accountId],
+      ["date", t.date, o.date],
+      ["amount", t.amount, o.amount],
+      ["payeeId", t.payee_id, o.payeeId],
+      ...(parents.has(t.id) ? [] : [["categoryId", t.category_id, o.categoryId] as const]),
+      ...(partPairs.has(t.id)
+        ? []
+        : [
+            ["transferAccountId", t.transfer_account_id, o.transferAccountId] as const,
+            ["transferTransactionId", t.transfer_transaction_id, o.transferTransactionId] as const,
+          ]),
+      ["memo", t.memo, o.memo],
+      ["cleared", t.cleared, o.cleared],
+      ["approved", t.approved, o.approved],
+      ["flagColor", t.flag_color, o.flagColor],
+      ["debtTransactionType", t.debt_transaction_type, o.debtTransactionType],
+    ]);
+  }
+  const inYnab = new Set(live.map((t) => t.id));
+  for (const o of facts.transactions) {
+    if (!inYnab.has(o.id))
+      presence(o.date.slice(0, 7), `transaction ${o.id}`, false, "transaction");
+  }
+
+  const ourParts = new Map(facts.subtransactions.map((p) => [p.id, p]));
+  const monthOf = (transactionId: string) =>
+    ours.get(transactionId)?.date.slice(0, 7) ??
+    live.find((t) => t.id === transactionId)?.date.slice(0, 7) ??
+    "";
+  for (const p of parts) {
+    const subject = `split part ${p.id}`;
+    const o = ourParts.get(p.id);
+    if (o === undefined) {
+      presence(monthOf(p.transaction_id), subject, true, "split part");
+      continue;
+    }
+    compare(monthOf(p.transaction_id), subject, [
+      ["transactionId", p.transaction_id, o.transactionId],
+      ["amount", p.amount, o.amount],
+      ["payeeId", p.payee_id, o.payeeId],
+      ["categoryId", p.category_id, o.categoryId],
+      ["memo", p.memo, o.memo],
+      ["transferAccountId", p.transfer_account_id, o.transferAccountId],
+      ["transferTransactionId", p.transfer_transaction_id, o.transferTransactionId],
+    ]);
+  }
+  const partsInYnab = new Set(parts.map((p) => p.id));
+  for (const o of facts.subtransactions) {
+    if (!partsInYnab.has(o.id))
+      presence(monthOf(o.transactionId), `split part ${o.id}`, false, "split part");
   }
   return differences;
 }
