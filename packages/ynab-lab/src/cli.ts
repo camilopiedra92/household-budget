@@ -28,6 +28,11 @@ for (const scenario of scenarios) {
     pauseMs: 3000,
   });
   console.log(`\n${scenario.id} ${result.status.toUpperCase()}: ${scenario.question}`);
+  if (result.status === "blocked") {
+    failures += 1;
+    console.log(`  ${result.reason}`);
+    continue;
+  }
   if (result.status === "unstable") {
     failures += 1;
     console.log("  first ", result.first);

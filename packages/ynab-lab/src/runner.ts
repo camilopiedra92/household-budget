@@ -95,6 +95,7 @@ export type ScenarioResult =
       readonly readings: Record<string, number>;
       readonly mismatches: readonly { label: string; expected: number; actual: number }[];
     }
+  | { readonly id: string; readonly status: "blocked"; readonly reason: string }
   | {
       readonly id: string;
       readonly status: "unstable";
@@ -140,7 +141,22 @@ export async function runScenario(
     this: thisMonth,
     next: shiftMonth(thisMonth, 1),
   } as const;
-  await cleanPlan(client, options.planId, [months.previous, months.this, months.next]);
+  const firstMonth = await client.firstMonth(options.planId);
+  const usesPrevious =
+    scenario.steps.some((s) => s.month === "previous") ||
+    scenario.readings.some((r) => r.month === "previous");
+  if (usesPrevious && months.previous < firstMonth) {
+    return {
+      id: scenario.id,
+      status: "blocked",
+      reason: `needs ${months.previous}, before the plan's first month ${firstMonth}`,
+    };
+  }
+  await cleanPlan(
+    client,
+    options.planId,
+    [months.previous, months.this, months.next].filter((m) => m >= firstMonth),
+  );
 
   const accounts = await client.accounts(options.planId);
   const accountId = (ref: AccountRef): string => {

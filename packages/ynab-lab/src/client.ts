@@ -3,6 +3,7 @@ import {
   CategoriesApi,
   Configuration,
   MonthsApi,
+  PlansApi,
   TransactionsApi,
   type Middleware,
 } from "ynab";
@@ -94,6 +95,8 @@ export interface LabClient {
   setAssigned(planId: string, month: string, categoryId: string, milliunits: number): Promise<void>;
   /** Requests sent so far; YNAB allows 200 per rolling hour and does not report what is left. */
   requestCount(): number;
+  /** The plan's first month, `YYYY-MM-01`: YNAB answers 404 for any month before it. */
+  firstMonth(planId: string): Promise<string>;
 }
 
 const rateLimit: Middleware = {
@@ -143,6 +146,7 @@ export function createLabClient(config: LabConfig): LabClient {
   const categories = new CategoriesApi(configuration);
   const months = new MonthsApi(configuration);
   const accounts = new AccountsApi(configuration);
+  const plans = new PlansApi(configuration);
 
   const guard = (planId: string): void => {
     if (planId !== config.labPlanId) {
@@ -152,6 +156,13 @@ export function createLabClient(config: LabConfig): LabClient {
 
   return {
     requestCount: () => requests,
+    async firstMonth(planId) {
+      guard(planId);
+      const response = await call(() => plans.getPlans());
+      const first = response.data.plans.find((p) => p.id === planId)?.first_month;
+      if (first === undefined) throw new Error(`YNAB lists no first month for plan ${planId}`);
+      return first;
+    },
     async accounts(planId) {
       guard(planId);
       const response = await call(() => accounts.getAccounts(planId));

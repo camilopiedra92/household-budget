@@ -5,8 +5,12 @@ import { runScenario, type Scenario } from "./runner.ts";
 const lab = "268b2e08-0000-4000-8000-000000000001";
 
 /** An in-memory stand-in for YNAB: it records calls and returns scripted month readings. */
-function fakeClient(readings: MonthReading[]) {
+function fakeClient(readings: MonthReading[], firstMonth = "2026-12-01") {
   const calls: string[] = [];
+  // Like YNAB, which answers 404 for a month before the plan's first (lab 2026-12-12).
+  const exists = (month: string) => {
+    if (month < firstMonth) throw new Error(`404 ${month}`);
+  };
   let transactions = [
     { id: "start", memo: null as string | null },
     { id: "old", memo: "lab:L-0" },
@@ -15,6 +19,7 @@ function fakeClient(readings: MonthReading[]) {
   let readIndex = 0;
   const client: LabClient = {
     requestCount: () => 0,
+    firstMonth: () => Promise.resolve(firstMonth),
     accounts: () =>
       Promise.resolve([
         { id: "acc-checking", name: "Lab Checking", type: "checking", balance: 0 },
@@ -28,6 +33,7 @@ function fakeClient(readings: MonthReading[]) {
     ensureCategory: (_plan, _group, name) =>
       Promise.resolve(name === "L-1 X" ? "cat-x" : `cat-${name}`),
     month: (_plan, month) => {
+      exists(month);
       const reading = readings[readIndex % readings.length];
       readIndex += 1;
       calls.push(`read ${month}`);
@@ -50,16 +56,19 @@ function fakeClient(readings: MonthReading[]) {
       return Promise.resolve();
     },
     setAssigned: (_plan, month, category, amount) => {
+      exists(month);
       calls.push(`assign ${month} ${category} ${String(amount)}`);
       assigned.set(`${month}/${category}`, amount);
       return Promise.resolve();
     },
-    assignedCategories: (_plan, month) =>
-      Promise.resolve(
+    assignedCategories: (_plan, month) => {
+      exists(month);
+      return Promise.resolve(
         [...assigned.entries()]
           .filter(([key, value]) => key.startsWith(month) && value !== 0)
           .map(([key]) => key.split("/")[1] ?? ""),
-      ),
+      );
+    },
   };
   return { client, calls };
 }
@@ -92,6 +101,28 @@ describe("lab scenario runner (T017b)", () => {
     expect(calls.indexOf("delete old")).toBeLessThan(calls.indexOf("create -50000"));
   });
 
+  it("cleans only the months the plan has: none before its first month", async () => {
+    const { client, calls } = fakeClient([month(0, { activity: -50_000, balance: -50_000 })]);
+    await expect(runScenario(client, scenario("pending"), options)).resolves.toMatchObject({
+      status: "pending",
+    });
+    expect(calls).toContain("assign 2026-12-01 cat-x 0");
+  });
+
+  it("reports a scenario that needs a month before the plan's first as blocked, touching nothing", async () => {
+    const { client, calls } = fakeClient([month(0, { activity: 0, balance: 0 })]);
+    const previous: Scenario = {
+      ...scenario("pending"),
+      steps: [{ kind: "assign", category: "X", amount: 40_000, month: "previous" }],
+    };
+    await expect(runScenario(client, previous, options)).resolves.toEqual({
+      id: "L-1",
+      status: "blocked",
+      reason: "needs 2026-11-01, before the plan's first month 2026-12-01",
+    });
+    expect(calls).toEqual([]);
+  });
+
   it("reports disagreeing readings as unstable, not as a verdict", async () => {
     // The first reading still shows the state before YNAB finished recalculating.
     const { client } = fakeClient([
@@ -118,7 +149,10 @@ describe("lab scenario runner (T017b)", () => {
   });
 
   it("dates steps and assignments in the previous month when asked, and reads that month", async () => {
-    const { client, calls } = fakeClient([month(0, { activity: -50_000, balance: -50_000 })]);
+    const { client, calls } = fakeClient(
+      [month(0, { activity: -50_000, balance: -50_000 })],
+      "2026-11-01",
+    );
     const result = await runScenario(
       client,
       {
