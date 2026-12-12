@@ -2,6 +2,7 @@ import * as z from "zod";
 import { add, neg } from "../money/money.ts";
 import { f } from "../ontology/fields.ts";
 import type { PlanState } from "../ontology/objects.ts";
+import { isMigration } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import { checkRef } from "./refs.ts";
 
@@ -270,6 +271,18 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
       };
     }
     const id = input.categoryId;
+    // A migration replays YNAB's own deletion: YNAB already moved the transactions and money
+    // and recorded its movements, which the run brings separately (data-model MoneyMovement).
+    // Whatever still points at the category means the run is inconsistent (FR-023).
+    if (isMigration(state.actor)) {
+      const held =
+        state.transactions.some((t) => t.categoryId === id) ||
+        state.subtransactions.some((s) => s.categoryId === id) ||
+        state.assignments.some((a) => a.categoryId === id);
+      return held
+        ? { code: "delete.referenced", message: `category ${id} still holds facts` }
+        : null;
+    }
     const hasTransactions =
       state.transactions.some((t) => t.categoryId === id) ||
       state.subtransactions.some((s) => s.categoryId === id);
@@ -287,6 +300,13 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
         return {
           code: "input.invalid",
           message: "the replacement must be another standard category",
+        };
+      }
+      // A loan's paired category is used only for payments to that loan (FR-005, review F7).
+      if (target.linkedAccountId !== null) {
+        return {
+          code: "loan.pairedCategory",
+          message: "a loan's paired category cannot take another category's transactions",
         };
       }
     }
@@ -311,6 +331,14 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
   },
   apply: (state, input): FactChange[] => {
     const id = input.categoryId;
+    const category = state.categories.find((c) => c.id === id);
+    if (category === undefined) throw new Error("checked by the preconditions");
+    const tombstone: FactChange = {
+      op: "update",
+      type: "Category",
+      row: { ...category, deleted: true, hidden: true },
+    };
+    if (isMigration(state.actor)) return [tombstone];
     const target = input.reassignTo ?? null;
     const changes: FactChange[] = [];
     if (target !== null) {
@@ -377,13 +405,7 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
         },
       });
     }
-    const category = state.categories.find((c) => c.id === id);
-    if (category === undefined) throw new Error("checked by the preconditions");
-    changes.push({
-      op: "update",
-      type: "Category",
-      row: { ...category, deleted: true, hidden: true },
-    });
+    changes.push(tombstone);
     return changes;
   },
 });

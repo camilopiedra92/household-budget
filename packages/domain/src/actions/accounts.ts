@@ -209,7 +209,10 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
     const referenced =
       state.transactions.some((t) => t.accountId === id || t.transferAccountId === id) ||
       state.subtransactions.some((s) => s.transferAccountId === id) ||
-      state.categories.some((c) => c.kind !== "creditCardPayment" && c.linkedAccountId === id) ||
+      // A deleted paired category is history, not a use: the delete unlinks it (review F7).
+      state.categories.some(
+        (c) => c.kind !== "creditCardPayment" && !c.deleted && c.linkedAccountId === id,
+      ) ||
       (payment !== undefined &&
         (state.assignments.some((a) => a.categoryId === payment.id) ||
           state.transactions.some((t) => t.categoryId === payment.id) ||
@@ -231,6 +234,10 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
         }
       }
       changes.push({ op: "delete", type: "Category", key: { id: payment.id } });
+    }
+    for (const c of state.categories) {
+      if (c.kind !== "creditCardPayment" && c.deleted && c.linkedAccountId === id)
+        changes.push({ op: "update", type: "Category", row: { id: c.id, linkedAccountId: null } });
     }
     for (const payee of state.payees) {
       if (payee.transferAccountId === id)
