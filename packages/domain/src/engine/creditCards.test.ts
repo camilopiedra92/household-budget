@@ -407,6 +407,29 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     ]).toEqual([-50_000, -50_000, -50_000]);
   });
 
+  // Ranked by each whole outflow, not by its unfunded part (L-66) nor by a category's total
+  // (L-67); read in the web app's inspector, 2026-12-12.
+  it("ranks each whole outflow, not its unfunded part nor its category's total (YR-35, L-66, L-67)", () => {
+    const card = (b: FactsBuilder) => transfer(b, "checking", "A", 50_000, "2026-12-01");
+    const l66 = read(
+      card(plan().assign("P", "2026-12", 45_000))
+        .transaction("A", "2026-12-05", -60_000, "P")
+        .transaction("A", "2026-12-05", -40_000, "Q"),
+    );
+    expect([l66.cash("P"), l66.credit("P"), l66.cash("Q"), l66.credit("Q")]).toEqual([
+      5_000, 10_000, 0, 40_000,
+    ]);
+    const l67 = read(
+      card(plan())
+        .transaction("A", "2026-12-05", -30_000, "P")
+        .transaction("A", "2026-12-05", -30_000, "P")
+        .transaction("A", "2026-12-05", -40_000, "Q"),
+    );
+    expect([l67.cash("P"), l67.credit("P"), l67.cash("Q"), l67.credit("Q")]).toEqual([
+      10_000, 50_000, 40_000, 0,
+    ]);
+  });
+
   it("a refund of 40 on a card that owes it returns 40 from the payment category (US1-AS10)", () => {
     const r = read(
       plan()

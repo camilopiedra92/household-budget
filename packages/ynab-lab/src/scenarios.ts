@@ -1518,7 +1518,12 @@ export const scenarios: readonly Scenario[] = [
       { label: "Q available", kind: "category", category: "Q", month: "this", field: "balance" },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, lab session 6. Inspector: P cash 5 and credit 10 (cash spending 50, credit 10), Q credit 40.
+    expected: {
+      "P available": -15_000,
+      "Q available": -40_000,
+      "next Ready to Assign delta": -50_000,
+    },
   },
   {
     id: "L-67",
@@ -1535,7 +1540,12 @@ export const scenarios: readonly Scenario[] = [
       { label: "Q available", kind: "category", category: "Q", month: "this", field: "balance" },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, lab session 6. Inspector: P cash 10 and credit 50, Q cash 40.
+    expected: {
+      "P available": -60_000,
+      "Q available": -40_000,
+      "next Ready to Assign delta": -50_000,
+    },
   },
   {
     id: "L-68",
@@ -1551,7 +1561,12 @@ export const scenarios: readonly Scenario[] = [
       { label: "Q available", kind: "category", category: "Q", month: "this", field: "balance" },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, lab session 6. Inspector: P cash 40; Q cash 10 and credit 30.
+    expected: {
+      "P available": -40_000,
+      "Q available": -40_000,
+      "next Ready to Assign delta": -50_000,
+    },
   },
   {
     id: "L-69",

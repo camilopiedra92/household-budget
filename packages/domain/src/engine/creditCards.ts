@@ -164,9 +164,10 @@ export class CardLedger {
         move(card, sub(positive(sub(newDebt, unfundedOut, `card ${card}`)), paid, `card ${card}`));
         balance = add(sub(balance, out, `card ${card}`), inflow, `card ${card}`);
         // Unfunded spending is credit overspending up to the debt the date adds; the rest spent
-        // the card's credit and is cash. The date's largest outflows take that cash first,
-        // whatever their order of entry (YR-35, L-57 to L-59); equal ones in the order given
-        // (ours, unobserved).
+        // the card's credit and is cash. That cash goes to the date's outflows largest first,
+        // whatever their order of entry (YR-35, L-57 to L-59): each transaction ranked on its
+        // own (L-67) by its whole amount, funded part included (L-66). Equal ones: order given
+        // (ours, pending lab L-69).
         const added = positive(sub(positive(neg(balance)), debtBefore, `card ${card}`));
         const creditDay = min(unfundedOut, added);
         let cashLeft = sub(unfundedOut, creditDay, `card ${card}`);
