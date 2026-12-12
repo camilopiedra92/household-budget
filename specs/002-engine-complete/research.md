@@ -268,7 +268,8 @@ plans' oracle re-checks the figures the API publishes (R11).
     in order of date, then entry order (decision 0005);
   - each outflow draws oldest first; its age is the amount-weighted mean of the days its money
     waited, kept as an exact fraction; an outflow that draws nothing adds no age;
-  - a month's figure: none until more than ten ages exist; otherwise the mean of the last ten,
+  - a month's figure: none until more than ten outflows have drawn from income (more than ten
+    ages); otherwise the mean of the last ten,
     rounded half up to a whole day (`roundHalfUpDays`); a month with no outflow keeps the
     previous figure.
 
@@ -318,7 +319,8 @@ plans' oracle re-checks the figures the API publishes (R11).
 - **Conflict on a credit card** (Lab L-82): the support article says the plan is unaffected
   (wins meanwhile: no category); the client categorises the adjustment to Ready to Assign.
 - **Pending (Lab L-83)**: reconciling twice in a day, and with uncleared transactions present.
-- **Payee name**: YNAB stores the English name; ours too, so the migration and the Lab compare
+- **Payee name** (hypothesis, client code's payee label; Lab L-83 observes it): YNAB stores the
+  English name; ours too, so the migration and the Lab compare
   equal. Showing it in the plan's language is feature 003's display concern (kept ours if it
   ever differs from YNAB).
 
@@ -327,7 +329,10 @@ plans' oracle re-checks the figures the API publishes (R11).
 - **Migration** carries, through the same Actions:
   - targets from the categories' `goal_type`, `goal_target`, `goal_cadence`,
     `goal_cadence_frequency`, `goal_day`, `goal_target_date`, `goal_needs_whole_amount`,
-    `goal_creation_month` and, for monthly savings, the amount YNAB keeps for it; a card target
+    `goal_creation_month`, the amount from `goal_target` for every kind (for monthly savings the
+    API gives the monthly amount there: hypothesis, the oracle's `goal_overall_left` settles
+    it); a card's pay-off target keeps `goal_target` as given, but the engine uses the card's
+    debt as its target (R3); a card target
     is recognised by its category (R2);
   - a TargetSnooze for the month of `goal_snoozed_at` when set;
   - schedules and parts from `/scheduled_transactions`, with YNAB's ids;

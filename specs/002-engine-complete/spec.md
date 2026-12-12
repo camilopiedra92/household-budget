@@ -40,7 +40,8 @@ oracle or Lab question that settles it, research R12), or **conflict**.
   11 months: income categorised to Ready to Assign in budget cash accounts feeds a first-in,
   first-out pool; every cash outflow from those accounts, transfers and card payments included,
   draws from it; each outflow's age is the amount-weighted days it drew; the month's figure is
-  the rounded simple mean of the last ten ages, and there is none until more than ten outflows.
+  the rounded simple mean of the last ten ages, and there is none until more than ten outflows
+  have drawn from income (an outflow that draws nothing has no age).
   Conflict: the support article says transfers are excluded; the level-A rule wins until the
   real plans' `age_of_money` settles it.
 - Q: What does a target count once its due date has passed? → A: The months left are not
@@ -48,7 +49,8 @@ oracle or Lab question that settles it, research R12), or **conflict**.
   analysis's plan (level A, 165 of 165); the real plans re-check it.
 - Q: What does "set aside another" versus "refill up to" change? → A: "Set aside another" (the
   whole-amount flag) does not count money left over from before the period; "refill up to" does
-  Settled: the API contract, client code and level A agree.
+  Hypothesis: the API contract, client code and level A agree; the real plans' oracle settles
+  it (research R11).
 - Q: What does a snooze change? → A: Only the target's part of underfunded is zero that month;
   overspending and upcoming outflows still count, and the month's total of targets still
   includes it. Hypothesis: client code and the support article agree; Lab L-87 settles YNAB's
@@ -65,7 +67,7 @@ oracle or Lab question that settles it, research R12), or **conflict**.
   SC-006 settle it.
 - Q: How is the month's total of targets ("Cost to Be Me") computed? → A: Always for the
   current calendar month, ignoring snooze, skipping hidden categories: a monthly "refill up to"
-  counts its full amount, a weekly target its amount times that month's target weeks, any other
+  counts its full amount, a weekly target its amount times the number of its weekday in that month, any other
   target its amount needed this month. Next month's total is computed the same way for next
   month with no further assignment, and shows only when higher. Hypothesis: client code; the
   support article is silent on the formula.
@@ -465,7 +467,7 @@ nothing change.
 **Age of Money**
 
 - **FR-017**: For each month the plan MUST compute Age of Money as YNAB does (Clarifications):
-  none until there are more than ten outflows, otherwise the mean age in days of the money spent
+  none until more than ten outflows have drawn from income, otherwise the mean age in days of the money spent
   by the last ten, oldest income spent first, rounded half up to a whole day (research R8).
 
 **Loans**
