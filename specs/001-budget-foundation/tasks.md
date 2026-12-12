@@ -123,7 +123,7 @@ each cited scenario.
       Every rule in this task carries a comment citing the YNAB support article it implements (constitution IV). Where no article covers it, the comment cites its docs/ynab-reference.md row (`YR-n`, or `C-n` while open), and later the oracle comparison that settled it (SC-005).
 - [x] T024 [US1] Compute account balances in `packages/domain/src/engine/accountBalances.ts`
       Cases (`accountBalances.test.ts`): FR-012, cleared includes reconciled, uncleared separate, total = both; balances as of a date exclude later transactions; FR-005, a loan balance is the sum of its transactions; tracking accounts are computed the same way
-- [ ] T025 [US1] Guard derived sums in `packages/domain/src/engine/monthFigures.ts` and `accountBalances.ts`
+- [x] T025 [US1] Guard derived sums in `packages/domain/src/engine/monthFigures.ts` and `accountBalances.ts`
       Cases (`overflow.test.ts`): `EC:edge amounts`, a sum leaving the safe range throws `MoneyOverflow` naming the category or account; 10^13 milliunits computes exactly
 - [ ] T026 [US1] Add the money-conservation property and the performance benchmark in `packages/domain/src/engine/invariants.test.ts` and `packages/domain/src/engine/monthFigures.bench.test.ts`
       Cases: R8 invariant as written there (payment categories excluded, availableToBudget), for generated plans; SC-007, 6,000 transactions over 48 months, 13 accounts and 100 categories: median of 20 runs after one warm-up under 1 s (tag `bench`)
