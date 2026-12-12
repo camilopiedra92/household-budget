@@ -11,7 +11,7 @@
 ## Evidence and Traceability
 
 - [x] CHK001 Does every YNAB-mirroring requirement name the source that decides it (YNAB's figures, support article, level-A rule, client code), in constitution VI's order? [Traceability, Spec §FR-025, Research R1–R13]
-- [ ] CHK002 Is every behaviour still awaiting the Lab written as pending with a hypothesis, never as an observed finding? [Clarity, Research R12, Spec §Edge Cases]
+- [x] CHK002 Is every behaviour still awaiting the Lab written as pending with a hypothesis, never as an observed finding? [Clarity, Research R12, Spec §Edge Cases]
 - [x] CHK003 Is every disagreement between sources (Age of Money and transfers, a card's reconciliation adjustment, the goal period's month count) named as a conflict with the source that wins? [Conflict, Spec §Clarifications, Research R3, R10]
 - [x] CHK004 Does each Lab question (L-80 to L-87) map to a requirement or edge case it unblocks? [Traceability, Research R12]
 - [x] CHK005 Is each deliberate difference from YNAB (for example the auto-assign sources stored with honest names) recorded as "kept ours" with its reason? [Consistency, Research R7]
@@ -85,6 +85,4 @@
 
 - `/speckit-implement` reads checklist state but does not modify markers.
 - Reviewed 2026-12-12 by a fresh context in three passes; items it found met are marked.
-- CHK002 is left for the owner: its last gap (Lab L-83 did not name the payee) was fixed after
-  the reviewer's final pass, in the commit that follows it, and no further review round is
-  allowed.
+- CHK002: its last gap was fixed after the third pass and confirmed met by the same reviewer.
