@@ -704,6 +704,19 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
       transferTransactionId: id(52),
     });
   });
+
+  it("takes a known card's payment category from the stored link when the delta carries the card but not the category", () => {
+    const { p } = richPlan();
+    const card = (p.accounts ?? []).find((a) => a.id === id(31));
+    const delta = read(
+      { id: id(2), accounts: [{ ...card, note: "edited" }] } as unknown as PlanDetail,
+      { serverKnowledge: 8 },
+    );
+    const steps = planToSteps(delta, options, migrated());
+    expect(steps.map((s) => s.action.name)).toEqual(["updateAccount", "recordMigrationRun"]);
+    const after = applySteps(steps, actor, "2026-12-12", migrated());
+    expect(after.accounts.find((a) => a.id === id(31))?.note).toBe("edited");
+  });
 });
 
 describe("the months YNAB has open (YR-36)", () => {
