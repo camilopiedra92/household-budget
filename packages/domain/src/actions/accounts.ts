@@ -1,0 +1,219 @@
+import * as z from "zod";
+import { f } from "../ontology/fields.ts";
+import {
+  accountTypes,
+  creditAccountTypes,
+  loanAccountTypes,
+  objectTypes,
+  type AccountType,
+  type PlanState,
+} from "../ontology/objects.ts";
+import { defineAction, type FactChange } from "./define.ts";
+import type { ActionError } from "./errors.ts";
+
+const loanDetails = objectTypes.Account.fields.loanDetails.schema;
+const isCredit = (type: AccountType): boolean => creditAccountTypes.includes(type);
+const isLoan = (type: AccountType): boolean => loanAccountTypes.includes(type);
+
+const nameTaken = (state: PlanState, name: string, except?: string): ActionError | null =>
+  state.accounts.some((a) => !a.closed && a.name === name && a.id !== except)
+    ? { code: "name.taken", message: `an open account is already named ${name}` }
+    : null;
+
+const createInput = z
+  .object({
+    accountId: f.id().schema,
+    name: f.text().schema,
+    type: z.enum(accountTypes),
+    note: z.string().min(1).optional(),
+    loanDetails: loanDetails.optional(),
+    transferPayeeId: f.id().schema,
+    /** Required for a credit card or line of credit (FR-006). */
+    paymentCategoryId: f.id().schema.optional(),
+    /** Used only when the plan has no Credit Card Payments group yet. */
+    paymentGroupId: f.id().schema.optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (input.loanDetails != null && !isLoan(input.type)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["loanDetails"],
+        message: "only loan accounts have loan details (FR-005)",
+      });
+    }
+    if (isCredit(input.type) !== (input.paymentCategoryId !== undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["paymentCategoryId"],
+        message:
+          "a credit card or line of credit, and only those, gets a payment category (FR-006)",
+      });
+    }
+  });
+
+/** Creates an account, its transfer payee and, for credit, its payment category (FR-005, FR-006). */
+export const createAccount = defineAction<PlanState, z.infer<typeof createInput>>({
+  name: "createAccount",
+  input: createInput,
+  preconditions: (state, input) => {
+    const taken = nameTaken(state, input.name);
+    if (taken) return taken;
+    const hasGroup = state.categoryGroups.some((g) => g.kind === "creditCardPayments");
+    if (isCredit(input.type) && !hasGroup && input.paymentGroupId === undefined) {
+      return {
+        code: "input.invalid",
+        message: "paymentGroupId is needed for the plan's first card",
+      };
+    }
+    return null;
+  },
+  apply: (state, input): FactChange[] => {
+    const planId = state.plan.id;
+    const changes: FactChange[] = [
+      {
+        op: "insert",
+        type: "Account",
+        row: {
+          id: input.accountId,
+          planId,
+          name: input.name,
+          type: input.type,
+          closed: false,
+          note: input.note ?? null,
+          lastReconciledAt: null,
+          loanDetails: input.loanDetails ?? null,
+        },
+      },
+      {
+        op: "insert",
+        type: "Payee",
+        row: {
+          id: input.transferPayeeId,
+          planId,
+          name: `Transfer : ${input.name}`,
+          transferAccountId: input.accountId,
+          hidden: false,
+        },
+      },
+    ];
+    if (input.paymentCategoryId !== undefined) {
+      const existing = state.categoryGroups.find((g) => g.kind === "creditCardPayments");
+      const groupId = existing?.id ?? input.paymentGroupId ?? "";
+      if (existing === undefined) {
+        changes.push({
+          op: "insert",
+          type: "CategoryGroup",
+          row: {
+            id: groupId,
+            planId,
+            name: "Credit Card Payments",
+            hidden: false,
+            sortOrder: 0,
+            kind: "creditCardPayments",
+          },
+        });
+      }
+      changes.push({
+        op: "insert",
+        type: "Category",
+        row: {
+          id: input.paymentCategoryId,
+          planId,
+          groupId,
+          name: input.name,
+          hidden: false,
+          sortOrder: 0,
+          kind: "creditCardPayment",
+          linkedAccountId: input.accountId,
+          note: null,
+        },
+      });
+    }
+    return changes;
+  },
+});
+
+const updateInput = z.object({
+  accountId: f.id().schema,
+  name: f.text().schema.optional(),
+  closed: z.boolean().optional(),
+  note: z.string().min(1).nullable().optional(),
+  loanDetails: loanDetails.optional(),
+});
+
+export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>>({
+  name: "updateAccount",
+  input: updateInput,
+  preconditions: (state, input) => {
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    if (account === undefined)
+      return { code: "ref.missing", message: `no account ${input.accountId}` };
+    if (input.loanDetails != null && !isLoan(account.type)) {
+      return { code: "input.invalid", message: "only loan accounts have loan details (FR-005)" };
+    }
+    const closed = input.closed ?? account.closed;
+    return !closed && input.name !== undefined ? nameTaken(state, input.name, account.id) : null;
+  },
+  apply: (state, input): FactChange[] => {
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    if (account === undefined) throw new Error("checked by the preconditions");
+    const row = { ...account };
+    if (input.name !== undefined) row.name = input.name;
+    if (input.closed !== undefined) row.closed = input.closed;
+    if (input.note !== undefined) row.note = input.note;
+    if (input.loanDetails !== undefined) row.loanDetails = input.loanDetails;
+    return [{ op: "update", type: "Account", row }];
+  },
+});
+
+const deleteInput = z.object({ accountId: f.id().schema });
+
+/**
+ * Deletes an account with its own transfer payee and, for credit, its payment category and
+ * that category's money movements (contracts/actions.md). Refused while another fact refers
+ * to any of them.
+ */
+export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>>({
+  name: "deleteAccount",
+  input: deleteInput,
+  preconditions: (state, input) => {
+    const id = input.accountId;
+    if (!state.accounts.some((a) => a.id === id))
+      return { code: "ref.missing", message: `no account ${id}` };
+    const payment = state.categories.find(
+      (c) => c.kind === "creditCardPayment" && c.linkedAccountId === id,
+    );
+    const referenced =
+      state.transactions.some((t) => t.accountId === id || t.transferAccountId === id) ||
+      state.subtransactions.some((s) => s.transferAccountId === id) ||
+      state.categories.some((c) => c.kind !== "creditCardPayment" && c.linkedAccountId === id) ||
+      (payment !== undefined &&
+        (state.assignments.some((a) => a.categoryId === payment.id) ||
+          state.transactions.some((t) => t.categoryId === payment.id) ||
+          state.subtransactions.some((s) => s.categoryId === payment.id)));
+    return referenced
+      ? { code: "delete.referenced", message: `account ${id} is still referred to` }
+      : null;
+  },
+  apply: (state, input): FactChange[] => {
+    const id = input.accountId;
+    const payment = state.categories.find(
+      (c) => c.kind === "creditCardPayment" && c.linkedAccountId === id,
+    );
+    const changes: FactChange[] = [];
+    if (payment !== undefined) {
+      for (const m of state.moneyMovements) {
+        if (m.fromCategoryId === payment.id || m.toCategoryId === payment.id) {
+          changes.push({ op: "delete", type: "MoneyMovement", key: { id: m.id } });
+        }
+      }
+      changes.push({ op: "delete", type: "Category", key: { id: payment.id } });
+    }
+    for (const payee of state.payees) {
+      if (payee.transferAccountId === id)
+        changes.push({ op: "delete", type: "Payee", key: { id: payee.id } });
+    }
+    changes.push({ op: "delete", type: "Account", key: { id } });
+    return changes;
+  },
+});

@@ -141,7 +141,7 @@ store.
 **Independent Test**: submit each invalid fact and confirm the refusal code and unchanged
 facts.
 
-- [ ] T028 [US4] Implement `createAccount`, `updateAccount` and `deleteAccount` in `packages/domain/src/actions/accounts.ts`: the transfer payee (data-model.md `Payee.transferAccountId`), the payment category for `creditCard`/`lineOfCredit` (data-model.md `Category.linkedAccountId`), and `Account.loanDetails` for loan types only
+- [x] T028 [US4] Implement `createAccount`, `updateAccount` and `deleteAccount` in `packages/domain/src/actions/accounts.ts`: the transfer payee (data-model.md `Payee.transferAccountId`), the payment category for `creditCard`/`lineOfCredit` (data-model.md `Category.linkedAccountId`), and `Account.loanDetails` for loan types only
       Cases (`accounts.test.ts`): FR-006, a credit card and a line of credit each get exactly one payment category; FR-005, loan details on a checking account are refused; contracts/actions, `deleteAccount` removes its transfer payee, its payment category and that category's movements; `delete.referenced` while a transaction refers to the account; data-model.md `Account.name` unique among open accounts
 - [ ] T029 [US4] Implement the category group, category and payee Actions (create, update, delete) in `packages/domain/src/actions/categories.ts` and `packages/domain/src/actions/payees.ts`
       Cases (`categories.test.ts`, `payees.test.ts`): `EC:names`, a name with emoji and trailing space is kept byte for byte; FR-004 / US4-AS3, a category in another plan is `ref.crossPlan`; `deleteCategory` removes its MoneyMovement rows; `delete.referenced` while an assignment or transaction refers to it; `EC:category moved between groups`, history follows it
