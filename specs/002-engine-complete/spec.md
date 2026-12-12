@@ -279,31 +279,38 @@ cases and compare balances, states and Ready to Assign with YNAB's documentation
 
 ### User Story 6 - Loans accrue interest and project their payoff (Priority: P3)
 
-A household member records a loan's rate, minimum payment and escrow. Each month's first
-payment carries the month's interest and escrow as YNAB adds them, and the plan projects the
-payoff date and the interest saved by paying more.
+A household member records a loan's rate, minimum payment and escrow. The plan estimates each
+month's interest and escrow as YNAB does, writes them into the loan when its balance is
+updated, and projects the payoff date and the interest saved by paying more.
 
 **Why this priority**: the active plan holds two loans; their balances must keep matching the
 lender's, and the payoff projection replaces YNAB's loan planner.
 
-**Independent Test**: record payments on loans of each type, compare interest, escrow and
-balance with YNAB's documentation and the Lab plan, and compare the real plans' loan
+**Independent Test**: record payments and balance updates on loans of each type, compare the
+estimates, the written interest and escrow entries and the balance with YNAB's documentation
+and the Lab plan, and compare the real plans' loan
 balances, interest entries and minimum payments with YNAB's.
 
 **Acceptance Scenarios**:
 
 1. **Given** a loan of 10,000 at 12% a year opened last month, **When** this month's first
-   payment is recorded, **Then** 100 interest is added with it and the payment covers interest,
-   then escrow, then principal
-   ([Handling Interest in Loan Accounts](https://support.ynab.com/en_us/handling-interest-in-loan-accounts-a-guide-r1Y17LAkj)).
+   payment is recorded, **Then** the month's estimated interest is 100, the payment covers
+   interest, then escrow, then principal, and no transaction is written beside the payment
+   ([Handling Interest in Loan Accounts](https://support.ynab.com/en_us/handling-interest-in-loan-accounts-a-guide-r1Y17LAkj);
+   research R9: YNAB's figures for the real plans show interest only as entries written by a
+   balance update).
 2. **Given** a loan in its first month, or a month without a payment, **When** the month's
-   figures are computed, **Then** no interest is added.
+   figures are computed, **Then** its estimated interest is 0.
 3. **Given** a loan with a balance, rate and payment, **When** its payoff is projected,
    **Then** it gives the months to payoff and the date; with a larger payment or a one-time
    extra payment it gives the earlier date and the interest saved; a payment that does not
    cover the interest projects no payoff.
 4. **Given** a monthly debt payment target on the loan's category, **When** the month begins,
    **Then** it needs the payment amount.
+5. **Given** a loan with estimated interest in months not yet written, **When** its balance is
+   updated, **Then** each such month gets one interest entry (and one escrow entry when escrow
+   is set) of that month's estimate, dated the later of the month's first day and the starting
+   balance's date, reconciled, before the adjustment is measured (research R9).
 
 ---
 
@@ -368,9 +375,10 @@ nothing change.
   outflow's age covers only the money it drew; an outflow that drew nothing adds no age); a
   month with no outflow keeps the previous month's figure. The real plans' `age_of_money`
   settles it.
-- Loan interest rounding, and a loan whose rate or minimum payment changes over time:
-  hypothesis, the term in effect on the payment's date (research R9); Lab L-84 and L-89 settle
-  them.
+- The estimate's formula (balance used, day count, rounding), and a loan whose rate or
+  minimum payment changes over time: hypotheses (research R9). YNAB's four interest entries on
+  the real plans' auto loan lie between 0.90 and 1.00 times the balance before the month's first
+  day × rate / 12, so no plain monthly rule is settled; Lab L-84 and L-89 settle them.
 - Reconciling an account twice in one day, reconciling with uncleared transactions, and a loan
   account's balance update (which locks cleared and uncleared alike).
 - Auto-assign with categories hidden, with no target and no schedule, or with a snoozed target:
@@ -473,12 +481,14 @@ nothing change.
 
 - **FR-018**: A loan account MUST hold its interest rate, minimum payment and escrow, each able
   to change from a date on.
-- **FR-019**: When a month's first payment on a loan is recorded, the plan MUST add the month's
-  interest (the yearly rate over 12 times the balance, with the terms in effect on the
-  payment's date) and escrow with it, as YNAB does; no interest in the loan's first month or in
-  a month without a payment. The balance used, the date and the rounding are hypotheses until
-  Lab L-84 (research R9). A migrated payment adds nothing: YNAB's own interest and escrow
-  entries are carried as they are.
+- **FR-019**: The plan MUST estimate each month's interest and escrow on a loan as YNAB does:
+  the whole month's interest is carried by the month's first payment, none in the loan's first
+  month or in a month without a payment (support article; formula a hypothesis until Lab L-84,
+  research R9). Recording a payment MUST write no transaction. Updating the loan's balance MUST
+  write each month's estimate not yet written as an interest entry and, with escrow, an escrow
+  entry, dated the later of the month's first day and the starting balance's date and
+  reconciled, before the adjustment (client code, matching YNAB's entries in the real plans).
+  The migration carries YNAB's entries as they are.
 - **FR-020**: The plan MUST project a loan's payoff: months to payoff and date for a payment,
   the payment for a payoff date, the effect of a one-time extra payment, and the interest saved,
   each with the terms in effect today, and MUST report when a payment never pays the loan off

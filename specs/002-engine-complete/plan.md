@@ -103,8 +103,7 @@ packages/domain/src/
 │   ├── targets.ts             # setTarget, removeTarget, snoozeTarget, setExpectedIncome
 │   ├── schedules.ts           # create/update/deleteScheduledTransaction, enterScheduledOccurrence
 │   ├── auto-assign.ts         # applyAutoAssign, undoAutoAssign
-│   ├── reconciliation.ts      # reconcileAccount, updateLoanBalance
-│   └── transactions.ts        # loan interest and escrow beside a month's first payment
+│   └── reconciliation.ts      # reconcileAccount, updateLoanBalance (+ interest and escrow entries)
 ├── engine/
 │   ├── breakdowns.ts          # readyToAssignBreakdown, availableBreakdown
 │   ├── schedules.ts           # occurrences, nextDate, upcoming, dueOccurrences

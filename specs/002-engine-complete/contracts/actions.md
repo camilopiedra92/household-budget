@@ -16,13 +16,14 @@ Every Action below goes through it, with an operation id, and a refused one stor
 | `applyAutoAssign`            | month, option, scope (`all` \| category ids \| group id), groupId                                      | the proposal's Assignment changes, one MoneyMovementGroup and its MoneyMovements with the option's source (R7)                                                                                       |
 | `undoAutoAssign`             | groupId (an applied auto-assign), newGroupId                                                           | the opposite movements and Assignment changes as one new MoneyMovementGroup                                                                                                                          |
 | `reconcileAccount`           | accountId, bankBalance, adjustmentTransactionId                                                        | an adjustment when the cleared balance differs, then cleared → reconciled (R10)                                                                                                                      |
-| `updateLoanBalance`          | accountId, balance, adjustmentTransactionId                                                            | the adjustment against the working balance, then every transaction reconciled (R10)                                                                                                                  |
+| `updateLoanBalance`          | accountId, balance, adjustmentTransactionId                                                            | unwritten interest and escrow estimates as entries (R9), the adjustment against the working balance, then every transaction reconciled (R10)                                                         |
 | `setLoanTerms`               | accountId, effective date, rate?, minimumPayment?, escrow?                                             | the dated entries of `Account.loanDetails`                                                                                                                                                           |
 
-`recordTransaction` (feature 001) on a loan account gains one effect: a person's first
-payment of a month also writes the interest and escrow transactions (R9), with ids derived from the
-input's transaction id, so a replay writes nothing new. The migration actor never triggers it:
-YNAB's own interest and escrow entries arrive as facts, so nothing is entered twice.
+`recordTransaction` (feature 001) is unchanged: a payment on a loan writes nothing beside it
+(R9). `updateLoanBalance` first writes each month's unwritten interest and escrow estimate as a
+reconciled entry dated the later of the month's first day and the starting balance's date, with
+ids derived from `adjustmentTransactionId` and the month, so a replay writes nothing new; the
+migration carries YNAB's own entries as facts.
 
 The migration uses the same Actions with the `migration:ynab:*` actor, which may write a
 TargetSnooze for any month and a schedule whose `dateNext` YNAB already holds.

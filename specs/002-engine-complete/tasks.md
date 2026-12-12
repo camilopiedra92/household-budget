@@ -165,7 +165,7 @@ Assign with each scenario.
 
 - [ ] T030 [US5] Compute `reconciliationAdjustment` and add `reconcileAccount` in `packages/domain/src/engine/reconciliation.ts` and `packages/domain/src/actions/reconciliation.ts`
       Cases (`reconciliation.test.ts`): US5-AS1, cleared become reconciled and uncleared stay; US5-AS2, a 10 inflow adjustment raises Ready to Assign by 10, dated today, reconciled, with YNAB's payee; a tracking account's adjustment has no category; US5-AS3, a card per L-82's verdict; `EC:reconcile twice` adds nothing the second time (L-83); `reconcile.account` on a loan
-- [ ] T031 [US5] Add `updateLoanBalance` and the reconciled lock in `packages/domain/src/actions/reconciliation.ts` and `packages/domain/src/actions/transactions.ts`
+- [ ] T031 [US5] Add `updateLoanBalance` and the reconciled lock in `packages/domain/src/actions/reconciliation.ts` and `packages/domain/src/actions/transactions.ts` (T034 adds its interest and escrow entries)
       Cases (`reconciliation.test.ts`): FR-021, measured against the working balance, with no category, and every transaction, uncleared included, becomes reconciled; US5-AS4, no Action sets a reconciled transaction back to cleared or uncleared; `reconcile.account` on a non-loan
 - [ ] T032 Close US5 with review
 
@@ -176,13 +176,13 @@ Assign with each scenario.
 **Goal**: loan terms, monthly interest and escrow, and the payoff projection (FR-018 to
 FR-020).
 
-**Independent Test**: record payments on in-memory loans and compare interest, escrow and the
-projection with each scenario.
+**Independent Test**: record payments and balance updates on in-memory loans and compare
+estimates, written entries and the projection with each scenario.
 
 - [ ] T033 [US6] Add `setLoanTerms` and the term in effect on a date in `packages/domain/src/actions/accounts.ts` and `packages/domain/src/engine/loans.ts`
       Cases (`loans.test.ts`): FR-018, a rate from a date applies from that date on; the latest entry not after the date wins; `EC:terms change mid-month` (L-89)
-- [ ] T034 [US6] Add interest and escrow with a month's first payment in `packages/domain/src/engine/loans.ts` and `packages/domain/src/actions/transactions.ts`
-      Cases (`loans.test.ts`): US6-AS1, 10,000 at 12% adds 100 interest with the month's first payment, and escrow when set; the balance used, date and rounding per L-84; US6-AS2, none in the first month or without a payment; a second payment in the month adds nothing; a replay adds nothing; a payment recorded by the migration actor adds nothing
+- [ ] T034 [US6] Compute `loanInterest` (the month's estimate) and write unwritten estimates in `updateLoanBalance`, in `packages/domain/src/engine/loans.ts` and `packages/domain/src/actions/reconciliation.ts`
+      Cases (`loans.test.ts`, `reconciliation.test.ts`): US6-AS1, 10,000 at 12% estimates 100 for a month with a payment and recording it writes nothing; the formula per L-84's verdict; US6-AS2, 0 in the first month or without a payment; US6-AS5, a balance update writes one reconciled interest entry per unwritten month dated its first day (or the starting balance's date), and escrow when set, before the adjustment; a month already written gets none; a replay writes nothing
 - [ ] T035 [US6] Compute `loanPayoff` and `paymentForPayoffDate` in `packages/domain/src/engine/loans.ts`
       Cases (`loans.test.ts`): US6-AS3, months and date for a payment; a larger payment and a one-time extra give the earlier date and the interest saved; a payment equal to or below the first month's interest is "never"; the payment for a date is the exact closed form rounded up to the step, and paying it reaches zero by that date
 - [ ] T036 Close US6 with review
@@ -214,7 +214,7 @@ FR-024).
       Fields: data-model.md Target.kind, Target.amount, Target.cadence, Target.cadenceFrequency, Target.day, Target.dueDate, Target.wholeAmount, Target.createdMonth, TargetSnooze.month
       Cases (`map.test.ts`): each `goal_type` and cadence maps per research R2 and R11; `goal_snoozed_at` gives the snooze's month; a card's pay-off target keeps `goal_target`; a target removed or a snooze cleared in YNAB is removed on a rerun; SC-002 and US8-AS2 a rerun applies nothing, and a changed target applies only that change
 - [ ] T040 [US8] Read and map schedules in `packages/ynab-migration/src/ynab-client.ts` and `packages/ynab-migration/src/map.ts`
-      Cases (`map.test.ts`, `ynab-client.test.ts`): every frequency and its parts with YNAB's ids; YNAB's `date_first` and `date_next` kept as given; a schedule deleted in YNAB is deleted; SC-002 and US8-AS2 a rerun applies nothing, and a changed schedule applies only that change; a migrated loan payment adds no interest or escrow
+      Cases (`map.test.ts`, `ynab-client.test.ts`): every frequency and its parts with YNAB's ids; YNAB's `date_first` and `date_next` kept as given; a schedule deleted in YNAB is deleted; SC-002 and US8-AS2 a rerun applies nothing, and a changed schedule applies only that change; a migrated loan's interest and escrow entries arrive as facts and a rerun writes none
 - [ ] T041 [US8] Compare YNAB's published figures in `packages/ynab-migration/src/reconcile.ts`, with month responses cached under `local-data/`
       Cases (`reconcile.test.ts`, fake API): US8-AS1; FR-024, each of `goal_target_date`, `goal_months_to_budget`, `goal_under_funded`, `goal_overall_funded`, `goal_overall_left`, `goal_percentage_complete`, `date_next` and `age_of_money` is reported per month, category or schedule when it differs; the request count is printed before any call; an unchanged plan reuses the cache at the cost of the months list's delta request
 - [ ] T042 [US8] Extend the local-only parity check in `packages/ynab-migration/src/parity/compare.ts` to the figures YNAB's API does not publish: need this month, expected completion, upcoming figures and averages (research R11)

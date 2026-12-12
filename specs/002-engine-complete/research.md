@@ -279,19 +279,28 @@ plans' oracle re-checks the figures the API publishes (R11).
   date; the term in effect on a date is the latest entry not after it. Observed shapes (real
   plan probe, 2026-12-12): rates are integers equal to the percentage × 1000; minimum payments
   and escrow are milliunits. Feature 002 adds `setLoanTerms`.
-- **Interest and escrow** (hypothesis; Lab L-84):
-  - when a loan's first payment of a month is recorded, the same Action adds an interest
-    transaction and, when escrow is set, an escrow transaction, with the terms in effect on the
-    payment's date. Only a person's payment triggers it; the migration carries YNAB's own
-    interest and escrow entries as facts, so none is entered twice;
-  - interest = balance × rate / 1,200,000, rounded half toward +∞ as the client's `gy`
-    (`Math.round`); loan balances are negative, so −2.5 rounds to −2. Computed exactly in
-    `BigInt`;
-  - none in the loan's first month or in a month without a payment (support article).
-  - Open in L-84: the balance used (before the payment, hypothesis), the entries' date (the
-    payment's, hypothesis) and the rounding.
-  - Terms that change mid-month: the term in effect on the payment's date (hypothesis; Lab
-    L-89).
+- **Interest and escrow**:
+  - Two figures, two sources. The support article says a month's first payment carries the
+    whole month's interest. YNAB's figures (real plans, read 2026-12-12, shapes only) show the
+    auto loan's interest entries dated the 1st of four consecutive months, reconciled, with no
+    payee, none on a payment date, and none for a later month that had a payment; feature 001
+    found every loan balance equal to the sum of its transactions. The client code explains
+    both: the server estimates each month's interest and escrow (`debt_interest_due` and the
+    escrow estimate, sync fields), and only "Update Balance" turns the estimates into
+    transactions, each dated the later of its month and the starting balance's date and
+    reconciled; no client code writes interest when a payment is recorded.
+  - Adopted (settled by YNAB's figures and the client code): the estimate is a derived figure;
+    `recordTransaction` writes nothing extra; `updateLoanBalance` first writes, for each month
+    with a non-zero estimate and no interest (or escrow) entry yet, one such entry of that
+    estimate, then measures the adjustment. The migration carries YNAB's entries as facts.
+  - The estimate (hypothesis; Lab L-84): balance × rate / 1,200,000 with the balance before the
+    month's first day and the terms in effect on the month's first payment, rounded half toward
+    +∞ as the client's `gy` (`Math.round`; loan balances are negative, so −2.5 rounds to −2),
+    exact in `BigInt`; none in the loan's first month or in a month without a payment (support
+    article). Conflict: YNAB's four real entries are 0.90 to 1.00 times this, so the balance
+    used, the day count or the rounding differs; L-84 settles it before T034 is built.
+  - Terms that change mid-month: the term in effect on the month's first payment (hypothesis;
+    Lab L-89).
 - **Payoff** (with today's terms):
   - months to payoff and total interest: a month-by-month integer simulation, as the client's
     `fy`;
@@ -362,19 +371,19 @@ Each is a recipe in `packages/ynab-lab`, run in the Lab plan only. Its verdict g
 register before the rule's code. Until then each is pending with the hypothesis stated, never
 a finding.
 
-| Lab  | Question                                                                             | Hypothesis (source)                                                                                                 |
-| ---- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| L-80 | A yearly schedule on 29 February: which day in a common year?                        | the 28th (client clamp rule)                                                                                        |
-| L-81 | Does an entered occurrence awaiting approval count in the month's figures?           | yes, as any unapproved transaction (feature 001)                                                                    |
-| L-82 | A credit card reconciled with a difference: category and Ready to Assign effect      | none (support article) vs Ready to Assign (client)                                                                  |
-| L-83 | Reconciling twice in a day; with uncleared transactions; the adjustment's payee name | the second run adds nothing; uncleared stay uncleared; "Reconciliation Balance Adjustment" in English (client code) |
-| L-84 | Loan interest: balance used, date, rounding; escrow beside it                        | before-payment balance, payment date, half toward +∞                                                                |
-| L-85 | Editing a target mid-period: is its creation month kept?                             | as R2 states (client code)                                                                                          |
-| L-86 | Which schedule dates does the web app accept?                                        | 2000-01-01 to ten years ahead (client code)                                                                         |
-| L-87 | A snoozed target: YNAB's `goal_under_funded` and the month's underfunded total       | zero target part; overspending still counts (client)                                                                |
-| L-88 | A refill target on an overspent category: does the need include the overspend?       | no (level A: negative available is not carried)                                                                     |
-| L-89 | A loan's rate changed mid-month: which rate does the month's interest use?           | the rate in effect on the payment's date                                                                            |
-| L-90 | Each auto-assign option, and underfunded's order and partial last entry (SC-006)     | as R7 and the Clarifications state (client code)                                                                    |
+| Lab  | Question                                                                                                                                           | Hypothesis (source)                                                                                                 |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| L-80 | A yearly schedule on 29 February: which day in a common year?                                                                                      | the 28th (client clamp rule)                                                                                        |
+| L-81 | Does an entered occurrence awaiting approval count in the month's figures?                                                                         | yes, as any unapproved transaction (feature 001)                                                                    |
+| L-82 | A credit card reconciled with a difference: category and Ready to Assign effect                                                                    | none (support article) vs Ready to Assign (client)                                                                  |
+| L-83 | Reconciling twice in a day; with uncleared transactions; the adjustment's payee name                                                               | the second run adds nothing; uncleared stay uncleared; "Reconciliation Balance Adjustment" in English (client code) |
+| L-84 | A Lab loan with a known balance and rate: the month's estimated interest and escrow, and the entries "Update Balance" writes (amount, date, state) | balance before the month × rate / 12, half toward +∞; entries dated the month's first day, reconciled               |
+| L-85 | Editing a target mid-period: is its creation month kept?                                                                                           | as R2 states (client code)                                                                                          |
+| L-86 | Which schedule dates does the web app accept?                                                                                                      | 2000-01-01 to ten years ahead (client code)                                                                         |
+| L-87 | A snoozed target: YNAB's `goal_under_funded` and the month's underfunded total                                                                     | zero target part; overspending still counts (client)                                                                |
+| L-88 | A refill target on an overspent category: does the need include the overspend?                                                                     | no (level A: negative available is not carried)                                                                     |
+| L-89 | A loan's rate changed mid-month: which rate does the month's interest use?                                                                         | the rate in effect on the month's first payment                                                                     |
+| L-90 | Each auto-assign option, and underfunded's order and partial last entry (SC-006)                                                                   | as R7 and the Clarifications state (client code)                                                                    |
 
 - **Privacy**: the recipes are committed code. They hold no real ids, names or amounts; the
   Lab plan's id comes from `local-data/.env`, and their amounts are synthetic.
