@@ -1,0 +1,7 @@
+# Real data, generated output and the lockfile.
+local-data/
+coverage/
+pnpm-lock.yaml
+# Vendored by Spec Kit (sdd-init); updated through `specify preset update`, not edited here.
+.specify/
+.claude/
