@@ -1,5 +1,7 @@
 import * as z from "zod";
 import { f } from "../ontology/fields.ts";
+import { flagColors, objectTypes, type PlanState } from "../ontology/objects.ts";
+import type { YearMonth } from "../time/time.ts";
 import { defineAction, type FactChange } from "./define.ts";
 
 const isCurrency = (code: string): boolean => Intl.supportedValuesOf("currency").includes(code);
@@ -126,4 +128,68 @@ export const createPlan = defineAction<null, z.infer<typeof input>>({
       },
     },
   ],
+});
+
+const settingsInput = z.strictObject({
+  currencyFormat: objectTypes.Plan.fields.currencyFormat.schema.optional(),
+  dateFormat: z.string().min(1).optional(),
+  /** Per colour: a name sets it, null clears it, an absent colour keeps its name (YR-28). */
+  flagNames: z.partialRecord(z.enum(flagColors), z.string().min(1).nullable()).optional(),
+});
+type SettingsInput = z.infer<typeof settingsInput>;
+
+/**
+ * Changes the plan's display settings and flag names. The input is strict, so `currency`
+ * or `currencyDecimals` is refused: amounts are counted in that unit (FR-002).
+ */
+export const updatePlanSettings = defineAction<PlanState, SettingsInput>({
+  name: "updatePlanSettings",
+  input: settingsInput,
+  preconditions: () => null,
+  apply: (state, input) => {
+    const plan = state.plan;
+    const merged: Record<string, string | null> = { ...plan.flagNames, ...input.flagNames };
+    const flagNames = Object.fromEntries(
+      Object.entries(merged).filter((entry): entry is [string, string] => entry[1] !== null),
+    );
+    const next = {
+      currencyFormat: input.currencyFormat ?? plan.currencyFormat,
+      dateFormat: input.dateFormat ?? plan.dateFormat,
+      flagNames,
+    };
+    // JSON values compare by content; key order follows the input, so sort before comparing.
+    const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
+    const changed = Object.entries(next).filter(
+      ([key, value]) => !same(value, plan[key as keyof typeof next]),
+    );
+    if (changed.length === 0) return [];
+    return [{ op: "update", type: "Plan", row: { id: plan.id, ...Object.fromEntries(changed) } }];
+  },
+});
+
+function canonical(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  const entries = Object.entries(value).sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+}
+
+/** Sets the note of a month; an empty note removes it (FR-017a). */
+export const setMonthNote = defineAction<PlanState, { month: YearMonth; note: string }>({
+  name: "setMonthNote",
+  input: z.object({ month: f.month().schema, note: z.string() }),
+  preconditions: () => null,
+  apply: (state, input): FactChange[] => {
+    const key = { planId: state.plan.id, month: input.month };
+    const prior = state.monthNotes.find((n) => n.month === input.month);
+    if (input.note === "")
+      return prior === undefined ? [] : [{ op: "delete", type: "MonthNote", key }];
+    if (prior?.note === input.note) return [];
+    return [
+      {
+        op: prior === undefined ? "insert" : "update",
+        type: "MonthNote",
+        row: { ...key, note: input.note },
+      },
+    ];
+  },
 });

@@ -3,5 +3,12 @@ import { isoDate } from "../time/time.ts";
 
 /** A PlanState for tests: synthetic facts, no history, a fixed today and a person acting. */
 export function stateOf(facts: PlanFacts, today = "2026-03-12", actor = "person-1"): PlanState {
-  return { ...facts, moneyMovements: [], today: isoDate(today), actor };
+  return {
+    ...facts,
+    moneyMovements: [],
+    moneyMovementGroups: [],
+    monthNotes: [],
+    today: isoDate(today),
+    actor,
+  };
 }

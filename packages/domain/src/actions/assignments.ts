@@ -13,6 +13,12 @@ const invalid = (message: string): ActionError => ({ code: "input.invalid", mess
 /** The migration replays YNAB's own history, so its assignments write none (data-model MoneyMovement). */
 const isMigration = (actor: string) => actor.startsWith("migration:ynab:");
 
+/** History is imported only by a migration, so it holds nothing that did not happen (owner, 2026-12-12). */
+const migrationOnly: ActionError = {
+  code: "actor.migrationOnly",
+  message: "only a migration records past movements as history",
+};
+
 function checkAmount(state: PlanState, amount: number): ActionError | null {
   if (!Number.isSafeInteger(amount)) {
     return {
@@ -242,11 +248,15 @@ export const recordMoneyMovement = defineAction<PlanState, HistoryInput>({
   name: "recordMoneyMovement",
   input: historyInput,
   preconditions: (state, input) => {
-    if (!isMigration(state.actor)) {
-      return {
-        code: "actor.migrationOnly",
-        message: "only a migration records past movements as history",
-      };
+    if (!isMigration(state.actor)) return migrationOnly;
+    if (input.groupId != null) {
+      const missing = checkRef(
+        state.moneyMovementGroups,
+        input.groupId,
+        state.plan.id,
+        "movement group",
+      );
+      if (missing) return missing;
     }
     for (const side of [input.fromCategoryId, input.toCategoryId]) {
       const missing =
@@ -257,5 +267,35 @@ export const recordMoneyMovement = defineAction<PlanState, HistoryInput>({
   },
   apply: (state, input) => [
     movementRow(state, { ...input, id: input.movementId, performedBy: input.performedBy ?? null }),
+  ],
+});
+
+const groupInput = z.object({
+  groupId: f.id().schema,
+  month: f.month().schema,
+  note: z.string().min(1).nullish(),
+  createdAt: f.timestamp().schema,
+  performedBy: z.string().min(1).nullish(),
+});
+type GroupInput = z.infer<typeof groupInput>;
+
+/** Records the group of movements one YNAB user action made (FR-017a); migration only. */
+export const recordMoneyMovementGroup = defineAction<PlanState, GroupInput>({
+  name: "recordMoneyMovementGroup",
+  input: groupInput,
+  preconditions: (state) => (isMigration(state.actor) ? null : migrationOnly),
+  apply: (state, input) => [
+    {
+      op: "insert",
+      type: "MoneyMovementGroup",
+      row: {
+        id: input.groupId,
+        planId: state.plan.id,
+        month: input.month,
+        note: input.note ?? null,
+        createdAt: input.createdAt,
+        performedBy: input.performedBy ?? null,
+      },
+    },
   ],
 });

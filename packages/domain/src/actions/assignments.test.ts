@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import type { PlanFacts } from "../ontology/objects.ts";
-import { assign, moveMoney, recordMoneyMovement } from "./assignments.ts";
+import { assign, moveMoney, recordMoneyMovement, recordMoneyMovementGroup } from "./assignments.ts";
 import { runAction } from "./define.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -252,6 +252,74 @@ describe("recordMoneyMovement (migration)", () => {
       source: "manual_assign",
     };
     expect(runAction(recordMoneyMovement, at(facts()), input)).toMatchObject({
+      ok: false,
+      error: { code: "actor.migrationOnly" },
+    });
+  });
+
+  it("refuses an unknown group and accepts a recorded one", () => {
+    const input = {
+      movementId: movement,
+      month: "2026-12",
+      fromCategoryId: null,
+      toCategoryId: food,
+      amount: 5_000,
+      movedAt,
+      source: "migration",
+      groupId: uuid(70),
+    };
+    const state = at(facts(), "migration:ynab:person-1");
+    expect(runAction(recordMoneyMovement, state, input)).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing" },
+    });
+    const group = {
+      id: uuid(70),
+      planId: "plan",
+      month: "2026-12" as never,
+      note: null,
+      createdAt: movedAt,
+      performedBy: null,
+    };
+    expect(
+      runAction(recordMoneyMovement, { ...state, moneyMovementGroups: [group] }, input).ok,
+    ).toBe(true);
+  });
+});
+
+describe("recordMoneyMovementGroup (migration)", () => {
+  const input = {
+    groupId: uuid(70),
+    month: "2026-12",
+    note: "Paycheck",
+    createdAt: movedAt,
+    performedBy: "ynab:user-1",
+  };
+
+  it("records the group of one user action", () => {
+    expect(
+      runAction(recordMoneyMovementGroup, at(facts(), "migration:ynab:person-1"), input),
+    ).toEqual({
+      ok: true,
+      changes: [
+        {
+          op: "insert",
+          type: "MoneyMovementGroup",
+          row: {
+            id: uuid(70),
+            planId: "plan",
+            month: "2026-12",
+            note: "Paycheck",
+            createdAt: movedAt,
+            performedBy: "ynab:user-1",
+          },
+        },
+      ],
+    });
+  });
+
+  it("is refused to anyone but the migration (actor.migrationOnly)", () => {
+    expect(runAction(recordMoneyMovementGroup, at(facts()), input)).toMatchObject({
       ok: false,
       error: { code: "actor.migrationOnly" },
     });
