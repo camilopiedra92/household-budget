@@ -52,7 +52,7 @@ US6 → US7 (P3) → US8 (P1, last because it proves every other story against Y
 - [x] T003 Declare Target, TargetSnooze and ExpectedIncome in `packages/domain/src/ontology/objects.ts` and regenerate the store's migration in `packages/store/drizzle/`
       Fields and rules: data-model.md Target.categoryId, Target.kind, Target.amount, Target.cadence, Target.cadenceFrequency, Target.day, Target.dueDate, Target.wholeAmount, Target.createdMonth; TargetSnooze.categoryId, TargetSnooze.month, TargetSnooze.snoozedAt; ExpectedIncome.month, ExpectedIncome.amount
       Cases (`objects.test.ts`, `schema.test.ts`): cadence outside 0..14 and day outside its range are rejected by the field validators; ExpectedIncome.amount below 0 is rejected; `pnpm check`'s `db:verify` passes with the committed migration
-- [ ] T004 Declare ScheduledTransaction and ScheduledSubtransaction in `packages/domain/src/ontology/objects.ts` and regenerate the store's migration
+- [x] T004 Declare ScheduledTransaction and ScheduledSubtransaction in `packages/domain/src/ontology/objects.ts` and regenerate the store's migration
       Fields and rules: data-model.md ScheduledTransaction.accountId, .frequency, .dateFirst, .dateNext, .amount, .payeeId, .categoryId, .transferAccountId, .memo, .flagColor; ScheduledSubtransaction.scheduledTransactionId, .amount, .categoryId, .transferAccountId, .payeeId, .memo
       Cases (`objects.test.ts`, `schema.test.ts`): a frequency outside YNAB's 13 is rejected; the store round-trips a schedule with two parts
 

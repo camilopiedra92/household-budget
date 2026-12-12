@@ -80,6 +80,26 @@ export async function loadPlanFacts(
               inArray(column(tables.Subtransaction, "transactionId"), transactionIds),
             )) as Record<string, unknown>[],
         );
+  const scheduledTransactions = parseRows(
+    "ScheduledTransaction",
+    await rowsOf(db, "ScheduledTransaction", planId),
+  );
+  const scheduleIds = scheduledTransactions.map((s) => s.id);
+  const scheduledSubtransactions =
+    scheduleIds.length === 0
+      ? []
+      : parseRows(
+          "ScheduledSubtransaction",
+          (await db
+            .select()
+            .from(tables.ScheduledSubtransaction)
+            .where(
+              inArray(
+                column(tables.ScheduledSubtransaction, "scheduledTransactionId"),
+                scheduleIds,
+              ),
+            )) as Record<string, unknown>[],
+        );
   return {
     plan,
     accounts: parseRows("Account", await rowsOf(db, "Account", planId)),
@@ -92,6 +112,8 @@ export async function loadPlanFacts(
     targets: parseRows("Target", await rowsOf(db, "Target", planId)),
     targetSnoozes: parseRows("TargetSnooze", await rowsOf(db, "TargetSnooze", planId)),
     expectedIncomes: parseRows("ExpectedIncome", await rowsOf(db, "ExpectedIncome", planId)),
+    scheduledTransactions,
+    scheduledSubtransactions,
   };
 }
 

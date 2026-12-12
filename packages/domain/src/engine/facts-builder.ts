@@ -23,6 +23,8 @@ export class FactsBuilder {
     targets: RowOf<"Target">[];
     targetSnoozes: RowOf<"TargetSnooze">[];
     expectedIncomes: RowOf<"ExpectedIncome">[];
+    scheduledTransactions: RowOf<"ScheduledTransaction">[];
+    scheduledSubtransactions: RowOf<"ScheduledSubtransaction">[];
   };
   private next = 0;
 
@@ -80,6 +82,8 @@ export class FactsBuilder {
       targets: [],
       targetSnoozes: [],
       expectedIncomes: [],
+      scheduledTransactions: [],
+      scheduledSubtransactions: [],
     };
   }
 

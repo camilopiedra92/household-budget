@@ -64,6 +64,13 @@
       "when": 1797116390061,
       "tag": "0008_targets",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797116533024,
+      "tag": "0009_scheduled_transactions",
+      "breakpoints": true
     }
   ]
 }

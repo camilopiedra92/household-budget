@@ -87,6 +87,23 @@ export const moneyMovementSources = [
   "auto_assign_reset",
 ] as const;
 
+/** YNAB's 13 scheduled-transaction frequencies, by the API's names (data-model ScheduledTransaction). */
+export const scheduleFrequencies = [
+  "never",
+  "daily",
+  "weekly",
+  "everyOtherWeek",
+  "twiceAMonth",
+  "every4Weeks",
+  "monthly",
+  "everyOtherMonth",
+  "every3Months",
+  "every4Months",
+  "twiceAYear",
+  "yearly",
+  "everyOtherYear",
+] as const;
+
 /** YNAB's goal_type NEED, TB, TBD, MF and DEBT (data-model Target, research R2). */
 export const targetKinds = [
   "neededForSpending",
@@ -270,6 +287,31 @@ export const objectTypes = {
     payeeId: optional(f.ref("Payee")),
     memo: optional(f.text()),
   }),
+  ScheduledTransaction: objectType("ScheduledTransaction", {
+    id: f.id(),
+    planId: f.ref("Plan"),
+    accountId: f.ref("Account"),
+    frequency: f.enum(scheduleFrequencies),
+    /** The anchor whose day drives every later date (research R5). */
+    dateFirst: f.date(),
+    /** The next occurrence not yet entered (research R6). */
+    dateNext: f.date(),
+    amount: f.money(),
+    payeeId: optional(f.ref("Payee")),
+    categoryId: optional(f.ref("Category")),
+    transferAccountId: optional(f.ref("Account")),
+    memo: optional(f.text()),
+    flagColor: optional(f.enum(flagColors)),
+  }),
+  ScheduledSubtransaction: objectType("ScheduledSubtransaction", {
+    id: f.id(),
+    scheduledTransactionId: f.ref("ScheduledTransaction"),
+    amount: f.money(),
+    categoryId: optional(f.ref("Category")),
+    transferAccountId: optional(f.ref("Account")),
+    payeeId: optional(f.ref("Payee")),
+    memo: optional(f.text()),
+  }),
   Assignment: objectType(
     "Assignment",
     { planId: f.ref("Plan"), categoryId: f.ref("Category"), month: f.month(), amount: f.money() },
@@ -368,6 +410,8 @@ export interface PlanFacts {
   readonly targets: readonly RowOf<"Target">[];
   readonly targetSnoozes: readonly RowOf<"TargetSnooze">[];
   readonly expectedIncomes: readonly RowOf<"ExpectedIncome">[];
+  readonly scheduledTransactions: readonly RowOf<"ScheduledTransaction">[];
+  readonly scheduledSubtransactions: readonly RowOf<"ScheduledSubtransaction">[];
 }
 
 /** What a plan-scoped Action's preconditions see: the plan's facts, its history and today. */

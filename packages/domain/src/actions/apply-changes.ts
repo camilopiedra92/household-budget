@@ -12,6 +12,8 @@ const collections = {
   TargetSnooze: "targetSnoozes",
   ExpectedIncome: "expectedIncomes",
   Payee: "payees",
+  ScheduledTransaction: "scheduledTransactions",
+  ScheduledSubtransaction: "scheduledSubtransactions",
   Transaction: "transactions",
   Subtransaction: "subtransactions",
   Assignment: "assignments",

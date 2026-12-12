@@ -65,4 +65,42 @@ describe("loading a plan's facts (FR-004)", () => {
       "uncategorized",
     ]);
   });
+
+  it("loads a plan's schedules with their parts, and no other plan's (data-model ScheduledTransaction)", async () => {
+    const { client, db } = await freshDatabase();
+    await seedPlan(client, ids.plan);
+    await seedPlan(client, ids.otherPlan);
+    await seedFacts(client, ids.plan, 1);
+    await seedFacts(client, ids.otherPlan, 2);
+    const id = (k: number) => `0195c5a0-0000-7000-8900-${String(k).padStart(12, "0")}`;
+    const account = "0195c5a0-0000-7000-8100-000000000004";
+    const rta = "0195c5a0-0000-7000-8100-000000000002";
+    await client.query(
+      `insert into scheduled_transactions (id, plan_id, account_id, frequency, date_first, date_next, amount)
+       values ($1, $2, $3, 'twiceAMonth', '2026-12-05', '2026-12-20', -300000)`,
+      [id(1), ids.plan, account],
+    );
+    await client.query(
+      `insert into scheduled_subtransactions (id, scheduled_transaction_id, amount, category_id) values
+         ($1, $3, -100000, $4), ($2, $3, -200000, null)`,
+      [id(2), id(3), id(1), rta],
+    );
+    const facts = await loadPlanFacts(db, ids.plan);
+    expect(facts.scheduledTransactions).toEqual([
+      expect.objectContaining({
+        id: id(1),
+        frequency: "twiceAMonth",
+        dateFirst: "2026-12-05",
+        dateNext: "2026-12-20",
+        amount: -300_000,
+        categoryId: null,
+      }),
+    ]);
+    expect(facts.scheduledSubtransactions.map((p) => p.amount).sort((a, b) => a - b)).toEqual([
+      -200_000, -100_000,
+    ]);
+    const other = await loadPlanFacts(db, ids.otherPlan);
+    expect(other.scheduledTransactions).toEqual([]);
+    expect(other.scheduledSubtransactions).toEqual([]);
+  });
 });

@@ -99,4 +99,27 @@ describe("Object Types (data-model.md)", () => {
     expect(objectTypes.TargetSnooze.key).toEqual(["categoryId", "month"]);
     expect(objectTypes.ExpectedIncome.key).toEqual(["planId", "month"]);
   });
+
+  it("ScheduledTransaction.frequency accepts exactly YNAB's 13 frequencies", () => {
+    const frequencies = [
+      "never",
+      "daily",
+      "weekly",
+      "everyOtherWeek",
+      "twiceAMonth",
+      "every4Weeks",
+      "monthly",
+      "everyOtherMonth",
+      "every3Months",
+      "every4Months",
+      "twiceAYear",
+      "yearly",
+      "everyOtherYear",
+    ];
+    for (const frequency of frequencies) {
+      expect(accepts("ScheduledTransaction", "frequency", frequency)).toBe(true);
+    }
+    expect(accepts("ScheduledTransaction", "frequency", "biweekly")).toBe(false);
+    expect(accepts("ScheduledTransaction", "frequency", "every2Weeks")).toBe(false);
+  });
 });
