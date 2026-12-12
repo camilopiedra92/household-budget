@@ -18,7 +18,7 @@
   feature refuses transactions dated after today, and scheduled transactions (with their
   migration) arrive with their own feature.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 The people in these stories are the household members who own and share plans. This feature
 has no screens, so each story is exercised through the plan's operations and verified against
@@ -233,7 +233,7 @@ reason and that the plan's facts are unchanged.
 - A plan with no transactions or assignments: its figures run from the plan's first month to
   today's month, all 0.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -382,7 +382,7 @@ reason and that the plan's facts are unchanged.
   per month; Ready to Assign per month; overspending per category and month; account
   balances.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

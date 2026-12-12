@@ -22,13 +22,13 @@ support articles. The approach and its alternatives come from the brainstorm of 
   confirmed this on 2026-12-12 ("never lose information"). Budgeting rules follow YNAB
   exactly; only offline behaviour deliberately goes beyond it.
 - **Alternatives considered**:
-  - *Event sourcing with LiveStore*: it fits a ledger, but it is at 0.5 (`docs.livestore.dev`
+  - _Event sourcing with LiveStore_: it fits a ledger, but it is at 0.5 (`docs.livestore.dev`
     changelog, pre-1.0). The API would need its own server-side materialisation, and changing
     an event's format later is costly. Rejected.
-  - *Online-only (Zero 1.0, or a server plus a query cache)*: Zero "does not support offline
+  - _Online-only (Zero 1.0, or a server plus a query cache)_: Zero "does not support offline
     writes" (zero.rocicorp.dev/docs/connection, Zero 1.0 June 2026). That breaks the offline
     requirement. Rejected.
-  - *A generic rules engine (Drools or json-rules-engine style)*: those exist for rules users
+  - _A generic rules engine (Drools or json-rules-engine style)_: those exist for rules users
     edit at runtime. YNAB's rules are fixed, so it would trade type-checked code for
     configuration the compiler cannot verify. Rejected.
 
@@ -45,18 +45,18 @@ support articles. The approach and its alternatives come from the brainstorm of 
   on 2026-12-12 from both `Register.csv` exports:
   - largest single transaction: 1.14×10¹¹ milliunits;
   - sum of every inflow and outflow ever recorded: 1.85×10¹² milliunits. A `number` keeps
-  arithmetic native, serialises as plain JSON, and matches what the SQLite and Postgres
-  drivers can return in number mode. Overflow is never silent, because the guard throws.
+    arithmetic native, serialises as plain JSON, and matches what the SQLite and Postgres
+    drivers can return in number mode. Overflow is never silent, because the guard throws.
 - **Overflow**: an Action amount outside ±(2^53−1) is refused with `amount.unsafe`. A
   derived sum leaving that range throws `MoneyOverflow`, naming the account or category; no
   wrapped value is ever returned.
 - **Alternatives considered**:
-  - *`bigint`*: exact without limit, but it is not valid JSON, it is slower, and every driver
+  - _`bigint`_: exact without limit, but it is not valid JSON, it is slower, and every driver
     and serialiser boundary would need custom handling. Not needed below 9×10¹⁵. Rejected.
     Trigger to revisit: any plan approaching 10¹⁵ milliunits.
-  - *DECIMAL/NUMERIC*: exact in Postgres, but it becomes a float or a string in SQLite and
+  - _DECIMAL/NUMERIC_: exact in Postgres, but it becomes a float or a string in SQLite and
     JavaScript. Rejected.
-  - *Integer cents*: cannot hold 3-decimal currencies, and differs from YNAB's API. Rejected.
+  - _Integer cents_: cannot hold 3-decimal currencies, and differs from YNAB's API. Rejected.
 - **Open for feature 002**: confirm that PowerSync's web SQLite driver returns `INTEGER`
   columns as JavaScript numbers (not strings or bigints) for values up to 2⁵³. The guard
   catches it if not.
@@ -70,8 +70,8 @@ support articles. The approach and its alternatives come from the brainstorm of 
   `node -e`), and passed into the engine as an input.
 - **Rationale**: the engine stays pure (constitution IV). Strings are portable to every
   runtime and driver. YNAB's API dates are already `YYYY-MM-DD`.
-- **Alternatives considered**: *Temporal types inside the engine*: that ties the engine to
-  runtimes with Temporal and to a polyfill on devices that lack it. Rejected. *`Date`*:
+- **Alternatives considered**: _Temporal types inside the engine_: that ties the engine to
+  runtimes with Temporal and to a polyfill on devices that lack it. Rejected. _`Date`_:
   time-zone traps. Rejected.
 
 ## R4. Language and toolchain
@@ -87,7 +87,7 @@ support articles. The approach and its alternatives come from the brainstorm of 
   compiler) is `latest`, but type-aware linting supports 7 only through 7.1 dev builds. Type
   checking with TS 7 and linting against TS 6 would mean two compilers that can disagree, so
   one version, 6.0.3, serves both.
-- **Alternatives considered**: *TS 7.0.2 with type-aware linting off*: that loses the
+- **Alternatives considered**: _TS 7.0.2 with type-aware linting off_: that loses the
   `no-floating-promises` and unsafe-any rules. Rejected. Trigger to move to 7: a stable
   typescript-eslint whose peer range includes a stable 7.x.
 - **Check command**: `pnpm check` runs format check, lint, type check and all tests. It is
@@ -109,13 +109,13 @@ support articles. The approach and its alternatives come from the brainstorm of 
 - **Rationale**: one declaration (constitution III), and no generator to maintain until a
   second target exists.
 - **Alternatives considered**:
-  - *Drizzle schema as the source of truth, with Zod via drizzle-zod*: it would make the
+  - _Drizzle schema as the source of truth, with Zod via drizzle-zod_: it would make the
     storage layer the ontology, and the device schema (SQLite) would then derive from
     Postgres types. Rejected.
-  - *A code generator emitting files*: a step that can be forgotten, and generated code to
+  - _A code generator emitting files_: a step that can be forgotten, and generated code to
     review. Rejected until a target needs it.
-  - *Kysely*: no schema-to-migration diffing, so the schema would be written twice. Rejected.
-  - *Drizzle 1.0 beta*: not stable on 2026-12-12 (only `beta` tags). Rejected for now.
+  - _Kysely_: no schema-to-migration diffing, so the schema would be written twice. Rejected.
+  - _Drizzle 1.0 beta_: not stable on 2026-12-12 (only `beta` tags). Rejected for now.
 
 ## R6. Test database
 
@@ -124,7 +124,7 @@ support articles. The approach and its alternatives come from the brainstorm of 
   feature that deploys.
 - **Rationale**: real Postgres semantics (transactions, constraints, `BIGINT`) with no
   daemon. Docker is not installed on this machine (`command -v docker` is empty).
-- **Alternatives considered**: *Testcontainers*: needs Docker. *SQLite for tests*: different
+- **Alternatives considered**: _Testcontainers_: needs Docker. _SQLite for tests_: different
   semantics from production. Both rejected.
 
 ## R7. Migration source and oracles
@@ -146,7 +146,7 @@ support articles. The approach and its alternatives come from the brainstorm of 
 - **Rationale**: the CSV lacks account types, transfer pairing, approval, loan details and
   money moves (inspected 2026-12-12). The API carries all of them. The API limit is 200
   requests per hour (api.ynab.com, "Rate Limiting"), and a full migration needs fewer than 10.
-- **Alternatives considered**: *CSV only*: it cannot tell a credit card from checking, or
+- **Alternatives considered**: _CSV only_: it cannot tell a credit card from checking, or
   pair transfers. Rejected, and kept as the oracle instead.
 - **API facts checked 2026-12-12** (api.ynab.com, whose changelog runs to v1.93 of
   2026-12-02):
@@ -156,6 +156,7 @@ support articles. The approach and its alternatives come from the brainstorm of 
   **Pending check**: that deleted entities arrive in deltas flagged `deleted: true` and that
   `to_be_budgeted` equals the Ready to Assign the app shows. Both are observed on the first
   real run and recorded here with their date.
+
 - **Token handling**: the migration only issues GET requests. The token is a personal access
   token, which has full access, since YNAB offers no read-only scope (not verified; treated
   as full access either way). It is read from `local-data/.env` and never printed, logged or
@@ -239,11 +240,11 @@ The rules:
   - **Open (C-1 in docs/ynab-reference.md)**: for a same-month card refund (spec scenario 15),
     that formula gives cash overspending 50, where our `min(…)` cap gives 30. Its 373 cells
     may hold no such case. The primary hypothesis is 30 (support's "cash counts first" with
-    no money created). The oracle decides, and the test changes as its own step if it shows
-    50.
+    no money created). The oracle decides, and the test changes as its own step if it shows 50.
+
 - **H3. Credit card funding**: `fundable(c,m) = max(0, carry + assigned + cashActivity)`.
   Let `spend(c,m,k) = max(0, -netCredit(c,m,k))` for each card k, `creditSpend(c,m) = Σ_k
-  spend(c,m,k)`, and `totalFunded(c,m) = min(fundable(c,m), creditSpend(c,m))`. The funded
+spend(c,m,k)`, and `totalFunded(c,m) = min(fundable(c,m), creditSpend(c,m))`. The funded
   parts are `allocate(totalFunded, [spend(c,m,k) for each k])`, and each is added to k's
   payment category. For a card with netCredit > 0 (a net refund) in a category that is not
   cash-overspent, k's payment category goes down by netCredit (Lab L-4, 2026-12-12:
@@ -282,7 +283,7 @@ The rules:
     (`additional_to_be_budgeted`). It raises Ready to Assign and leaves the card's payment
     category unchanged, and it is recorded as untested if neither reference plan holds one.
   - `availableToBudget(m) = availableToBudget(m−1) + overSpent(m−1) + income(m) −
-    assigned(m)`, where `overSpent(m−1)` is the (negative) sum of the previous month's cash
+assigned(m)`, where `overSpent(m−1)` is the (negative) sum of the previous month's cash
     overspending.
   - `fundedInFuture(m) = 0` if `availableToBudget(m) ≤ 0` or `assignedAfter(m) ≤ 0`, else
     `min(availableToBudget(m), assignedAfter(m))`. Here `assignedAfter(m)` is the sum of
@@ -297,6 +298,7 @@ The rules:
     (`aggregate.py:101`): split parts categorised to Ready to Assign, and negative amounts
     categorised to it, are not counted there. Our primary hypothesis counts both, signed. The
     oracle decides, and a plan holding neither leaves it untested.
+
 - **H6. Uncategorised**: amounts on **budget accounts** with no category (and not a transfer
   between two budget accounts) are activity of the Uncategorized category. Amounts on tracking
   and loan accounts never reach a category. Whether uncategorised spending on a card is cash
@@ -309,8 +311,8 @@ The rules:
   recorded as untested if neither reference plan holds such amounts.
 - **Invariant (property test)**: for every month m,
   `Σ_{c not a payment category} available(c,m) + availableToBudget(m) =
-  Σ_{budget accounts a} balance(a, end of m) + Σ_{months < m} creditOverspending(·) −
-  Σ_{months ≤ m} direct(·)`, where `direct` is the signed sum of amounts categorised directly
+Σ_{budget accounts a} balance(a, end of m) + Σ_{months < m} creditOverspending(·) −
+Σ_{months ≤ m} direct(·)`, where `direct` is the signed sum of amounts categorised directly
   to a payment category (H4), whose effect on that category is outside the left side.
   Card balances are negative (debt). Payment categories are left out because their money is
   already inside the card balances. The last term adds back past credit overspending that
@@ -363,8 +365,9 @@ The rules:
 
   A repeated id finds its row and returns the earlier result without applying anything. A
   migration run is one transaction holding all its Actions, so it is all-or-nothing (FR-024).
+
 - **Rationale**: FR-019 to FR-021 and FR-024, and constitution V.
-- **Alternatives considered**: *a unique key on content instead of an operation id*: two
+- **Alternatives considered**: _a unique key on content instead of an operation id_: two
   identical real transactions on the same day would collapse into one. Rejected.
 
 ## R10. Deleting facts
@@ -373,7 +376,7 @@ The rules:
   deleted, by whom, and when.
 - **Rationale**: derived figures need no tombstones. The log is the audit trail (FR-021).
   PowerSync propagates row deletes natively (feature 002).
-- **Alternatives considered**: *soft-delete flags*: every query has to filter them, and one
+- **Alternatives considered**: _soft-delete flags_: every query has to filter them, and one
   that forgets counts deleted money. Rejected.
 
 ## R11. Repository and CI
