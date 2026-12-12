@@ -227,7 +227,19 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
 
 - [x] T048 Validate quickstart.md end to end and correct anything it states that a run contradicts, in `specs/001-budget-foundation/quickstart.md`
 - [x] T049 Move decisions that bind later features out of research.md before the PR: the money representation, the facts-only rule and its enforcement, and the ontology derivation pattern, as `docs/decisions/0001-*.md` in MADR shape, linked from `CLAUDE.md`
-- [ ] T050 Close the feature
+- [x] T050 Close the feature
+      Outcome 2026-12-12. Full checks passed. Converge appended T051 (memo and flag per side;
+      built on evidence, not as proposed) and T052 (facts in reconcile; approved by the owner).
+      Whole-branch review: F1 HIGH (a delta edit of one side overwrote the other's memo and
+      flag) and F2 MEDIUM (an empty memo took the other side's) fixed in e77fa68; F3 LOW (real
+      plan ids in quickstart.md) fixed in e77fa68, and removed from history before the first
+      push. Found while measuring facts: the other side's debt type was lost (0f90823). Re-check
+      of those fixes: a split part's transfer into a loan refused the run (MEDIUM) and
+      reconcile's two exceptions were wider than needed (LOW), fixed in ce57130. Both real
+      plans migrate into an empty database, re-run with no change, and reconcile with 0
+      differences in figures and facts; 363 tests pass.
+      Owner's list: a split part's pair keeps its own debt type, assumed and not observed in
+      YNAB (YR-33); the Lab plan has no loan account to observe it.
 
 ---
 
