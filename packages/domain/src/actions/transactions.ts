@@ -610,6 +610,36 @@ function partPairEdit(state: PlanState, patch: TransactionPatch): FactChange[] {
   return changes;
 }
 
+/**
+ * A split part's pair moved to another account, as the split's own edit: its part then
+ * transfers there and the pair keeps its id (web app "Move to Account", lab YR-33, 2026-12-12,
+ * session 7). A part left with one budget side and no category is Uncategorized, as YNAB leaves
+ * it; between two budget, or two off-budget, accounts it carries none. Moving it into the
+ * split's own account is refused by the split's checks, as YNAB moves nothing.
+ */
+function movedPartPair(
+  state: PlanState,
+  pairId: string,
+  accountId: string,
+): { split: TransactionRow; input: TransactionInput } {
+  const part = state.subtransactions.find((p) => p.transferTransactionId === pairId);
+  const split = state.transactions.find((t) => t.id === part?.transactionId);
+  if (part === undefined || split === undefined) throw new Error("not a split part's pair");
+  const current = currentInput(state, split);
+  const oneBudgetSide = onBudget(state, split.accountId) !== onBudget(state, accountId);
+  const uncategorized = state.categories.find((c) => c.kind === "uncategorized")?.id ?? null;
+  const subtransactions = (current.subtransactions ?? []).map((p) =>
+    p.subtransactionId === part.id
+      ? {
+          ...p,
+          transferAccountId: accountId,
+          categoryId: oneBudgetSide ? (p.categoryId ?? uncategorized) : null,
+        }
+      : p,
+  );
+  return { split, input: { ...current, subtransactions } };
+}
+
 /** Edits a transaction, its parts and its pairs together (FR-015, FR-016, FR-017). */
 export const updateTransaction = defineAction<PlanState, TransactionPatch>({
   name: "updateTransaction",
@@ -617,11 +647,19 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
   preconditions: (state, patch) => {
     if (isSplitPartPair(state, patch.transactionId)) {
       const pair = state.transactions.find((t) => t.id === patch.transactionId) as unknown as Row;
+      if (patch.accountId !== undefined && patch.accountId !== pair["accountId"]) {
+        const moved = checkTransaction(
+          state,
+          movedPartPair(state, patch.transactionId, patch.accountId).input,
+        );
+        if (moved) return moved;
+      }
       // A field resent at its current value changes nothing, so a client may send the whole row.
       const locked = Object.entries(patch).filter(
         ([key, value]) =>
           value !== undefined &&
           key !== "sideOnly" &&
+          key !== "accountId" &&
           !partPairFields.has(key) &&
           pair[key] !== value,
       );
@@ -644,7 +682,13 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
     return checkTransaction(state, merged(state, tx, patch));
   },
   apply: (state, patch) => {
-    if (isSplitPartPair(state, patch.transactionId)) return partPairEdit(state, patch);
+    if (isSplitPartPair(state, patch.transactionId)) {
+      const { accountId, ...own } = patch;
+      const pair = state.transactions.find((t) => t.id === patch.transactionId);
+      if (accountId === undefined || accountId === pair?.accountId) return partPairEdit(state, own);
+      const { split, input } = movedPartPair(state, patch.transactionId, accountId);
+      return [...diff(state, split, transactionChanges(state, input)), ...partPairEdit(state, own)];
+    }
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) throw new Error(tx.message);
     return diff(state, tx, transactionChanges(state, merged(state, tx, patch)), {

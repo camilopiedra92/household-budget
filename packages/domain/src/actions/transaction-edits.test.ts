@@ -8,6 +8,8 @@ import { deleteTransaction, recordTransaction, updateTransaction } from "./trans
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const checking = uuid(1);
 const savings = uuid(2);
+const card = uuid(3);
+const tracking = uuid(4);
 const food = uuid(5);
 const fun = uuid(6);
 const plain = uuid(10);
@@ -35,6 +37,8 @@ function state() {
   const base = planFacts()
     .account(checking, "checking")
     .account(savings, "savings")
+    .account(card, "creditCard")
+    .account(tracking, "otherAsset")
     .categoryNamed(food)
     .categoryNamed(fun)
     .build();
@@ -45,7 +49,10 @@ function state() {
     transferAccountId: account,
     hidden: false,
   });
-  let facts: PlanFacts = { ...base, payees: [payee(21, checking), payee(22, savings)] };
+  let facts: PlanFacts = {
+    ...base,
+    payees: [payee(21, checking), payee(22, savings), payee(23, card), payee(24, tracking)],
+  };
   const record = (input: Record<string, unknown>) => {
     const out = runAction(recordTransaction, stateOf(facts, "2026-12-12"), input);
     if (!out.ok) throw new Error(out.error.message);
@@ -373,6 +380,55 @@ describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () =>
       ? out.changes.find((c) => c.op === "update" && c.type === "Transaction" && c.row["id"] === b)
       : undefined;
     expect(pairWrite?.op === "update" && "flagColor" in pairWrite.row).toBe(false);
+  });
+
+  // The web app's "Move to Account" on a split part's pair moves it, keeping its id, and the
+  // split's part then transfers to the new account; into a tracking account the part is left
+  // Uncategorized; into the split's own account nothing moves (lab YR-33, 2026-12-12, session 7).
+  it("moves a split part's pair: its part follows, the pair keeps its id (YR-33)", () => {
+    expect(
+      runAction(updateTransaction, state(), { transactionId: partPair, accountId: card }),
+    ).toEqual({
+      ok: true,
+      changes: [
+        {
+          op: "update",
+          type: "Transaction",
+          row: { id: partPair, accountId: card },
+        },
+        {
+          op: "update",
+          type: "Subtransaction",
+          row: { id: uuid(32), transferAccountId: card, payeeId: uuid(23) },
+        },
+      ],
+    });
+  });
+
+  it("moves a split part's pair into a tracking account, the part Uncategorized (YR-33)", () => {
+    const s = state();
+    const uncategorized = s.categories.find((c) => c.kind === "uncategorized")?.id;
+    expect(
+      runAction(updateTransaction, s, { transactionId: partPair, accountId: tracking }),
+    ).toMatchObject({
+      ok: true,
+      changes: [
+        { row: { id: partPair, accountId: tracking } },
+        {
+          type: "Subtransaction",
+          row: { id: uuid(32), transferAccountId: tracking, categoryId: uncategorized },
+        },
+      ],
+    });
+  });
+
+  it("refuses to move a split part's pair into the split's own account (YR-33)", () => {
+    expect(
+      runAction(updateTransaction, state(), { transactionId: partPair, accountId: checking }),
+    ).toMatchObject({
+      ok: false,
+      error: { message: "a transfer needs two different accounts" },
+    });
   });
 
   it("accepts a split part's pair edit that resends locked fields at their current value", () => {
