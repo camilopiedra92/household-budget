@@ -11,13 +11,22 @@ import {
   updatePlanSettings,
   updateTransaction,
   upsertPayee,
+  assign,
+  recordMigrationRun,
+  recordMoneyMovement,
+  recordMoneyMovementGroup,
+  setMonthNote,
+  updateAccount,
   yearMonth,
   type Action,
   type IsoDate,
   type PlanState,
 } from "@ynab-v2/domain";
+import { createHash } from "node:crypto";
 import type {
   Account,
+  MoneyMovement,
+  MoneyMovementGroup,
   CategoryBase,
   PlanDetail,
   SubTransactionBase,
@@ -48,6 +57,16 @@ export interface MigrationOptions {
   readonly ownerId: string;
   /** The plan's IANA time zone: YNAB's API does not expose one (FR-014). */
   readonly timeZone: string;
+  /** When the run happens, ISO 8601: the time of its assignments and of the run itself. */
+  readonly now: string;
+}
+
+/** What the reader fetched from YNAB for one run. */
+export interface YnabRead {
+  readonly plan: PlanDetail;
+  readonly serverKnowledge: number;
+  readonly moneyMovements: readonly MoneyMovement[];
+  readonly moneyMovementGroups: readonly MoneyMovementGroup[];
 }
 
 /** YNAB's own names for its fixed rows, which the public API marks only by name. */
@@ -74,7 +93,8 @@ function one<T>(rows: readonly T[], what: string): T {
  * Maps a YNAB plan read in full to the Actions that create it here (FR-022), keeping YNAB's
  * ids. Deleted rows are left out of a first migration: they hold no live facts.
  */
-export function planToSteps(plan: PlanDetail, options: MigrationOptions): MigrationStep[] {
+export function planToSteps(read: YnabRead, options: MigrationOptions): MigrationStep[] {
+  const { plan } = read;
   const groups = live(plan.category_groups);
   const categories = live(plan.categories);
   const internal = (name: string) =>
@@ -138,8 +158,84 @@ export function planToSteps(plan: PlanDetail, options: MigrationOptions): Migrat
       .filter((p) => p.transfer_account_id == null)
       .map((p) => step(upsertPayee, { payeeId: p.id, name: p.name, hidden: p.hidden })),
     ...transactionSteps(live(plan.transactions), live(plan.subtransactions)),
+    ...assignSteps(plan, options.now),
+    ...read.moneyMovementGroups.map((g) =>
+      step(recordMoneyMovementGroup, {
+        groupId: g.id,
+        month: yearMonth(g.month.slice(0, 7)),
+        ...given("note", g.note),
+        createdAt: g.group_created_at,
+        ...given("performedBy", g.performed_by_user_id),
+      }),
+    ),
+    ...read.moneyMovements.map((m) =>
+      step(recordMoneyMovement, {
+        movementId: m.id,
+        month: yearMonth((m.month ?? "").slice(0, 7)),
+        fromCategoryId: m.from_category_id ?? null,
+        toCategoryId: m.to_category_id ?? null,
+        amount: money(m.amount),
+        movedAt: m.moved_at ?? "",
+        // Every migrated movement is marked as such; YNAB's own kind is not in the API (YR-29).
+        source: "migration",
+        ...given("note", m.note),
+        ...given("groupId", m.money_movement_group_id),
+        ...given("performedBy", m.performed_by_user_id),
+      }),
+    ),
+    ...live(plan.months).flatMap((m) =>
+      m.note == null || m.note === ""
+        ? []
+        : [step(setMonthNote, { month: yearMonth(m.month.slice(0, 7)), note: m.note })],
+    ),
+    ...live(plan.accounts).flatMap((a) =>
+      !a.closed && a.last_reconciled_at == null
+        ? []
+        : [
+            step(updateAccount, {
+              accountId: a.id,
+              ...(a.closed ? { closed: true } : {}),
+              ...given("lastReconciledAt", a.last_reconciled_at),
+            }),
+          ],
+    ),
     ...flagNameSteps(live(plan.transactions)),
+    step(recordMigrationRun, {
+      ynabPlanId: plan.id,
+      serverKnowledge: read.serverKnowledge,
+      ranAt: options.now,
+    }),
   ];
+}
+
+/**
+ * YNAB's assigned amounts per category and month; 0 is no row (data-model Assignment.amount).
+ * A migration's assign writes no history, but its input still names a history id: it is
+ * derived from plan, category and month, so every run maps the same input.
+ */
+function assignSteps(plan: PlanDetail, now: string): MigrationStep[] {
+  return live(plan.months).flatMap((m) =>
+    m.categories
+      .filter((c) => c.budgeted !== 0)
+      .map((c) =>
+        step(assign, {
+          categoryId: c.id,
+          month: yearMonth(m.month.slice(0, 7)),
+          amount: c.budgeted,
+          movementId: derivedId(`${plan.id}/assign/${c.id}/${m.month}`),
+          movedAt: now,
+        }),
+      ),
+  );
+}
+
+/** A UUID (version 8, RFC 9562) derived from a name: the same name always gives the same id. */
+function derivedId(name: string): string {
+  const hex = createHash("sha256").update(name).digest("hex").slice(0, 32).split("");
+  hex[12] = "8";
+  hex[16] = ((Number.parseInt(hex[16] ?? "0", 16) & 0x3) | 0x8).toString(16);
+  const h = hex.join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 /** YNAB's "" and null both mean no flag. */

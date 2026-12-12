@@ -1,3 +1,4 @@
+import { f } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
 import type { PlanDetail } from "ynab";
 import { MigrationRefused, planToSteps } from "./map.ts";
@@ -5,7 +6,16 @@ import { MigrationRefused, planToSteps } from "./map.ts";
 /** Synthetic ids, names and amounts only (constitution VII). */
 const id = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const owner = id(1);
-const options = { ownerId: owner, timeZone: "America/Bogota" };
+const now = "2026-12-12T15:00:00.000Z";
+const options = { ownerId: owner, timeZone: "America/Bogota", now };
+/** A full YNAB read: the plan and what the reader fetches beside it. */
+const read = (p: PlanDetail, extra: object = {}) => ({
+  plan: p,
+  serverKnowledge: 7,
+  moneyMovements: [],
+  moneyMovementGroups: [],
+  ...extra,
+});
 
 const names = {
   plan: "Casa 🏠 — Año",
@@ -131,7 +141,7 @@ const inputOf = (steps: ReturnType<typeof planToSteps>, action: string, n = 0) =
 
 describe("mapping a YNAB plan to Actions, structure (T041 slice 1, FR-022)", () => {
   it("turns each entity into exactly one Action of the right kind, keeping YNAB's ids (US2-AS1)", () => {
-    const steps = planToSteps(plan(), options);
+    const steps = planToSteps(read(plan()), options);
     expect(
       steps.map((s) => {
         const input = s.input as Record<string, string>;
@@ -141,7 +151,8 @@ describe("mapping a YNAB plan to Actions, structure (T041 slice 1, FR-022)", () 
             input["categoryId"] ??
             input["accountId"] ??
             input["payeeId"] ??
-            input["groupId"],
+            input["groupId"] ??
+            input["ynabPlanId"],
         ];
       }),
     ).toEqual([
@@ -152,11 +163,12 @@ describe("mapping a YNAB plan to Actions, structure (T041 slice 1, FR-022)", () 
       ["createAccount", id(31)],
       ["createAccount", id(32)],
       ["upsertPayee", id(40)],
+      ["recordMigrationRun", id(2)],
     ]);
   });
 
   it("creates the plan with YNAB's internal ids, settings and first month", () => {
-    expect(inputOf(planToSteps(plan(), options), "createPlan")).toEqual({
+    expect(inputOf(planToSteps(read(plan()), options), "createPlan")).toEqual({
       planId: id(2),
       ownerId: owner,
       name: names.plan,
@@ -180,7 +192,7 @@ describe("mapping a YNAB plan to Actions, structure (T041 slice 1, FR-022)", () 
   });
 
   it("keeps names with emoji, accents, dashes and trailing spaces byte for byte (EC:names)", () => {
-    const steps = planToSteps(plan(), options);
+    const steps = planToSteps(read(plan()), options);
     expect(inputOf(steps, "createCategoryGroup")).toMatchObject({
       name: names.group,
       hidden: true,
@@ -194,7 +206,7 @@ describe("mapping a YNAB plan to Actions, structure (T041 slice 1, FR-022)", () 
   });
 
   it("gives a card its payment category by group and name (register L-11)", () => {
-    expect(inputOf(planToSteps(plan(), options), "createAccount", 1)).toEqual({
+    expect(inputOf(planToSteps(read(plan()), options), "createAccount", 1)).toEqual({
       accountId: id(31),
       name: names.card,
       type: "creditCard",
@@ -209,14 +221,14 @@ describe("mapping a YNAB plan to Actions, structure (T041 slice 1, FR-022)", () 
     renamed.categories = (renamed.categories ?? []).map((c) =>
       c.id === id(22) ? { ...c, name: "Visa" } : c,
     );
-    expect(() => planToSteps(renamed, options)).toThrow(MigrationRefused);
+    expect(() => planToSteps(read(renamed), options)).toThrow(MigrationRefused);
     const twice = plan();
     twice.categories = [...(twice.categories ?? []), category(24, id(11), names.card)];
-    expect(() => planToSteps(twice, options)).toThrow(MigrationRefused);
+    expect(() => planToSteps(read(twice), options)).toThrow(MigrationRefused);
   });
 
   it("carries loan details and notes (FR-005, FR-017a)", () => {
-    expect(inputOf(planToSteps(plan(), options), "createAccount", 2)).toEqual({
+    expect(inputOf(planToSteps(read(plan()), options), "createAccount", 2)).toEqual({
       accountId: id(32),
       name: "Home loan",
       type: "mortgage",
@@ -264,9 +276,11 @@ const part = (n: number, parentN: number, amount: number, extra: object = {}) =>
 
 describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
   const withTransactions = (transactions: object[], subtransactions: object[] = []) =>
-    planToSteps(plan({ transactions, subtransactions } as Partial<PlanDetail>), options).filter(
-      (s) =>
-        ["recordTransaction", "updateTransaction", "updatePlanSettings"].includes(s.action.name),
+    planToSteps(
+      read(plan({ transactions, subtransactions } as Partial<PlanDetail>)),
+      options,
+    ).filter((s) =>
+      ["recordTransaction", "updateTransaction", "updatePlanSettings"].includes(s.action.name),
     );
 
   it("records a transaction with every field YNAB carries, and leaves deleted ones out", () => {
@@ -405,5 +419,146 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
         tx(81, 30, -1_000, { flag_color: "blue", flag_name: "Trabajo" }),
       ]),
     ).toThrow(MigrationRefused);
+  });
+});
+
+const month = (m: string, extra: object = {}) => ({
+  month: m,
+  note: null,
+  income: 0,
+  budgeted: 0,
+  activity: 0,
+  to_be_budgeted: 0,
+  deleted: false,
+  categories: [],
+  ...extra,
+});
+
+describe("mapping a YNAB plan to Actions, months and history (T041 slice 3)", () => {
+  const months = [
+    month("2026-11-01", {
+      note: "aguinaldo",
+      categories: [
+        { ...category(23, id(12), names.food), budgeted: 150_000 },
+        { ...category(22, id(11), names.card), budgeted: 0 },
+      ],
+    }),
+    month("2026-12-01", {
+      categories: [{ ...category(23, id(12), names.food), budgeted: -20_000 }],
+    }),
+  ];
+  const later = (steps: ReturnType<typeof planToSteps>) =>
+    steps
+      .filter(
+        (s) =>
+          ![
+            "createPlan",
+            "createCategoryGroup",
+            "createCategory",
+            "createAccount",
+            "upsertPayee",
+          ].includes(s.action.name),
+      )
+      .map((s) => [s.action.name, s.input]);
+
+  it("assigns each non-zero amount, then YNAB's movements, month notes and account state, and records the run last", () => {
+    const p = plan({ months });
+    p.accounts = (p.accounts ?? []).map((a) =>
+      a.id === id(30) ? { ...a, closed: true, last_reconciled_at: "2026-11-30T12:00:00.000Z" } : a,
+    );
+    const steps = planToSteps(
+      read(p, {
+        serverKnowledge: 99,
+        moneyMovementGroups: [
+          {
+            id: id(90),
+            group_created_at: "2026-11-02T10:00:00.000Z",
+            month: "2026-11-01",
+            note: "plan",
+            performed_by_user_id: id(1),
+          },
+        ],
+        moneyMovements: [
+          {
+            id: id(91),
+            month: "2026-11-01",
+            moved_at: "2026-11-02T10:00:00.000Z",
+            note: null,
+            money_movement_group_id: id(90),
+            performed_by_user_id: id(1),
+            from_category_id: null,
+            to_category_id: id(23),
+            amount: 150_000,
+          },
+        ],
+      }),
+      options,
+    );
+    const assigns = later(steps).filter(([name]) => name === "assign");
+    expect(assigns).toHaveLength(2);
+    expect(assigns[0]?.[1]).toMatchObject({
+      categoryId: id(23),
+      month: "2026-11",
+      amount: 150_000,
+      movedAt: now,
+    });
+    expect(assigns[1]?.[1]).toMatchObject({
+      categoryId: id(23),
+      month: "2026-12",
+      amount: -20_000,
+    });
+    expect(later(steps).filter(([name]) => name !== "assign")).toEqual([
+      [
+        "recordMoneyMovementGroup",
+        {
+          groupId: id(90),
+          month: "2026-11",
+          note: "plan",
+          createdAt: "2026-11-02T10:00:00.000Z",
+          performedBy: id(1),
+        },
+      ],
+      [
+        "recordMoneyMovement",
+        {
+          movementId: id(91),
+          month: "2026-11",
+          fromCategoryId: null,
+          toCategoryId: id(23),
+          amount: 150_000,
+          movedAt: "2026-11-02T10:00:00.000Z",
+          source: "migration",
+          groupId: id(90),
+          performedBy: id(1),
+        },
+      ],
+      ["setMonthNote", { month: "2026-11", note: "aguinaldo" }],
+      [
+        "updateAccount",
+        { accountId: id(30), closed: true, lastReconciledAt: "2026-11-30T12:00:00.000Z" },
+      ],
+      ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 99, ranAt: now }],
+    ]);
+  });
+
+  it("gives an assignment the same history id on every run, so a re-run maps identically", () => {
+    const steps = () => later(planToSteps(read(plan({ months })), options));
+    const ids = (s: ReturnType<typeof steps>) =>
+      s
+        .filter(([name]) => name === "assign")
+        .map(([, input]) => (input as { movementId: string }).movementId);
+    expect(ids(steps())).toEqual(ids(steps()));
+    expect(new Set(ids(steps())).size).toBe(2);
+    for (const movementId of ids(steps()))
+      expect(f.id().schema.safeParse(movementId).success).toBe(true);
+  });
+
+  it("does not migrate scheduled transactions (Clarifications 2026-12-12)", () => {
+    const p = plan({
+      scheduled_transactions: [{ id: id(95), deleted: false }],
+    } as Partial<PlanDetail>);
+    expect(planToSteps(read(p), options).map((s) => s.action.name)).not.toContain(
+      "recordTransaction",
+    );
   });
 });
