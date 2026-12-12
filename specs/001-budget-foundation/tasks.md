@@ -205,7 +205,7 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T048 Validate quickstart.md end to end and correct anything it states that a run contradicts, in `specs/001-budget-foundation/quickstart.md`
+- [x] T048 Validate quickstart.md end to end and correct anything it states that a run contradicts, in `specs/001-budget-foundation/quickstart.md`
 - [x] T049 Move decisions that bind later features out of research.md before the PR: the money representation, the facts-only rule and its enforcement, and the ontology derivation pattern, as `docs/decisions/0001-*.md` in MADR shape, linked from `CLAUDE.md`
 - [ ] T050 Close the feature
 
