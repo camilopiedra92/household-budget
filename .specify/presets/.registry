@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "presets": {
+    "constitution-authoring": {
+      "version": "1.2.1",
+      "source": "local",
+      "manifest_hash": "sha256:08024fcbc64ac03f0fcadd718dd4d45f929f82b3679e2c1f2d7d059c5014e7d1",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "claude": [
+          "speckit.constitution"
+        ]
+      },
+      "registered_skills": {
+        "claude": [
+          "speckit-constitution"
+        ]
+      },
+      "installed_at": "2026-12-12T11:04:51.095031+00:00"
+    },
+    "feature-cadence": {
+      "version": "2.0.0",
+      "source": "local",
+      "manifest_hash": "sha256:eb1901031283590bf5a00a77b4366ca0e5ad779af1b140ceef58771a20cc8dcf",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "claude": [
+          "speckit.tasks",
+          "speckit.implement",
+          "speckit.converge"
+        ]
+      },
+      "registered_skills": {
+        "claude": [
+          "speckit-tasks",
+          "speckit-implement",
+          "speckit-converge"
+        ]
+      },
+      "installed_at": "2026-12-12T11:04:55.234960+00:00"
+    }
+  }
+}

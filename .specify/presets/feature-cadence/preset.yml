@@ -1,0 +1,40 @@
+schema_version: "1.0"
+
+# Appends to the core commands rather than replacing them, so upstream changes
+# to the rest of each keeps arriving. A fragment carries no frontmatter: a
+# description there replaces the skill's own, which is what the agent reads to
+# decide when to invoke it. tests/compose.sh checks this against the real CLI.
+preset:
+  id: "feature-cadence"
+  name: "Feature cadence"
+  version: "2.0.0"
+  description: "A lean cadence for a Spec Kit feature: tasks as test-first slices, one scoped fresh review per story with at most two fix rounds, and a feature close that runs converge once and one whole-branch review"
+  author: "camilopiedra92"
+  repository: "https://github.com/camilopiedra92/spec-kit-preset-feature-cadence"
+  license: "MIT"
+
+requires:
+  speckit_version: ">=1.4.6"
+
+provides:
+  templates:
+    - type: "command"
+      name: "speckit.tasks"
+      file: "commands/speckit.tasks.md"
+      description: "Tests for logic; one task per slice listing its cases; no [P] inside a story; a close task per story and one for the feature"
+      strategy: "append"
+    - type: "command"
+      name: "speckit.implement"
+      file: "commands/speckit.implement.md"
+      description: "Test-first in task order, a commit per task, a story close with one fresh review and at most two fix rounds, and the feature close"
+      strategy: "append"
+    - type: "command"
+      name: "speckit.converge"
+      file: "commands/speckit.converge.md"
+      description: "Runs once per feature, from the feature close, in a fresh context; hands back to that close"
+      strategy: "append"
+
+tags:
+  - "workflow"
+  - "review"
+  - "testing"
