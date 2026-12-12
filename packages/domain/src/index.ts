@@ -5,3 +5,5 @@ export * from "./money/parse.ts";
 export * from "./time/time.ts";
 export * from "./ontology/fields.ts";
 export * from "./ontology/objects.ts";
+export * from "./actions/define.ts";
+export * from "./actions/errors.ts";
