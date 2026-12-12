@@ -228,6 +228,16 @@ describe("lab scenario runner (T017b)", () => {
     expect(calls).toContain("assign 2027-01-01 cat-x 10000");
   });
 
+  it("assigns to a card's payment category when the step names the card", async () => {
+    const { client, calls } = fakeClient([month(0, { activity: 0, balance: 0 })]);
+    await runScenario(
+      client,
+      { ...scenario("pending"), steps: [{ kind: "assign", card: "cardA", amount: -50_000 }] },
+      options,
+    );
+    expect(calls).toContain("assign 2026-12-01 pay-a -50000");
+  });
+
   it("reads how many months past this one YNAB's month list reaches", async () => {
     const { client } = fakeClient(
       [month(0, { activity: 0, balance: 0 })],

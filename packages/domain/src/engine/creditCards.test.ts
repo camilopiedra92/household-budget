@@ -405,6 +405,12 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([-15_000, -65_000]);
   });
 
+  it("a payment category red from a negative assignment is deducted whole next month (C-2, L-77)", () => {
+    const r = read(plan().assign("pay-A", "2026-12", -50_000));
+    expect(r.paymentAvailable("A")).toBe(-50_000);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([50_000, 0]);
+  });
+
   // A transfer part of a split on a card counts as the whole transfer it would be (L-50, L-51,
   // observed 2026-12-12). The engine ignored such parts before.
   it("counts a cash advance made as a split part like the whole transfer (YR-10, L-50)", () => {

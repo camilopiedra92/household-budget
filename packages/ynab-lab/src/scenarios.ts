@@ -1839,4 +1839,28 @@ export const scenarios: readonly Scenario[] = [
       "next Ready to Assign delta": -65_000,
     },
   },
+  {
+    id: "L-77",
+    question:
+      "C-2, review of the refund rule: a payment category made red by a negative assignment, no card activity",
+    categories: [],
+    steps: [{ kind: "assign", card: "cardA", amount: -50_000 }],
+    readings: [
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 7: deducted whole, as the engine since 39f30af.
+    expected: {
+      "Card A payment available": -50_000,
+      "Ready to Assign delta": 50_000,
+      "next Ready to Assign delta": 0,
+    },
+  },
 ];

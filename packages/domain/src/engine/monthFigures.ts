@@ -119,9 +119,9 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
     }
     for (const category of cells.filter((c) => c.kind === "creditCardPayment")) {
       // Funded card spending, refunds and payments move the payment category (H4, YR-5,
-      // YR-35). Only payments and refunds paying the card's debt lower it, so a negative one is
-      // all cash overspending and lowers next month's Ready to Assign (C-2, Lab L-38, L-39,
-      // L-73 to L-76).
+      // YR-35). A negative one is all cash overspending and lowers next month's Ready to
+      // Assign, whatever made it so: payments (C-2, Lab L-38, L-39), refunds paying the card's
+      // debt (L-73 to L-76) or a negative assignment (L-77).
       const f = rollover(category.id, card.payment.get(category.id) ?? ZERO);
       const cashOverspending = f.available < 0 ? neg(f.available) : ZERO;
       overSpent = add(overSpent, cashOverspending, "overspending");
