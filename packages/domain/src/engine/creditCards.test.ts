@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isoDate } from "../time/time.ts";
 import { planFacts, type FactsBuilder } from "./facts-builder.ts";
-import { monthFigures, UnsettledRule } from "./monthFigures.ts";
+import { monthFigures } from "./monthFigures.ts";
 
 /**
  * Credit cards and lines of credit (FR-006, FR-011, FR-013; research R8 H2/H3, H4;
@@ -362,6 +362,137 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([-100_000, -100_000]);
   });
 
+  // The card's credit at the start of a date is spent by that date's largest outflows first,
+  // whatever their order of entry: the rest of the unfunded spending is credit (YR-35, L-57
+  // to L-59, read in the web app's category inspector, 2026-12-12).
+  it("gives a card's credit to the date's largest unfunded outflows first (YR-35, L-57 to L-59)", () => {
+    const day = (outflows: [string, number][]) => {
+      let b = transfer(plan(), "checking", "A", 50_000, "2026-12-01");
+      for (const [category, amount] of outflows)
+        b = b.transaction("A", "2026-12-05", -amount, category);
+      return read(b);
+    };
+    const kinds = (r: ReturnType<typeof read>, ids: string[]) =>
+      ids.map((id) => [r.cash(id), r.credit(id)]);
+    const l57 = day([
+      ["P", 60_000],
+      ["Q", 30_000],
+    ]);
+    expect(kinds(l57, ["P", "Q"])).toEqual([
+      [50_000, 10_000],
+      [0, 30_000],
+    ]);
+    const l58 = day([
+      ["P", 30_000],
+      ["Q", 60_000],
+    ]);
+    expect(kinds(l58, ["P", "Q"])).toEqual([
+      [0, 30_000],
+      [50_000, 10_000],
+    ]);
+    const l59 = day([
+      ["P", 10_000],
+      ["Q", 45_000],
+      ["R", 20_000],
+    ]);
+    expect(kinds(l59, ["P", "Q", "R"])).toEqual([
+      [0, 10_000],
+      [45_000, 0],
+      [5_000, 15_000],
+    ]);
+    expect([
+      l57.nextReadyToAssignDelta,
+      l58.nextReadyToAssignDelta,
+      l59.nextReadyToAssignDelta,
+    ]).toEqual([-50_000, -50_000, -50_000]);
+  });
+
+  // Of equal outflows, the one entered first takes the cash (L-68 P first, L-69 Q first; read in
+  // the web app's inspector, 2026-12-12). Ids stand in for entry order: the rows are given in the
+  // other order, so the id decides, not where a row sits.
+  it("gives equal outflows' cash to the first entered, by id (YR-35, L-68, L-69)", () => {
+    const tie = (first: string, second: string) =>
+      read(
+        transfer(plan(), "checking", "A", 50_000, "2026-12-01")
+          .transaction("A", "2026-12-05", -40_000, second, { id: "tie-2" })
+          .transaction("A", "2026-12-05", -40_000, first, { id: "tie-1" }),
+      );
+    const l68 = tie("P", "Q");
+    expect([l68.cash("P"), l68.credit("P"), l68.cash("Q"), l68.credit("Q")]).toEqual([
+      40_000, 0, 10_000, 30_000,
+    ]);
+    const l69 = tie("Q", "P");
+    expect([l69.cash("Q"), l69.credit("Q"), l69.cash("P"), l69.credit("P")]).toEqual([
+      40_000, 0, 10_000, 30_000,
+    ]);
+    expect([l68.nextReadyToAssignDelta, l69.nextReadyToAssignDelta]).toEqual([-50_000, -50_000]);
+  });
+
+  // Equal parts of one split: the part id decides (ours, unobserved; a split is one entry).
+  it("gives equal split parts' cash by part id, not by where a part sits (YR-35, ours)", () => {
+    const r = read(
+      transfer(plan(), "checking", "A", 50_000, "2026-12-01")
+        .transaction("A", "2026-12-05", -80_000, null, { id: "s" })
+        .split("s", [
+          { amount: -40_000, category: "Q", id: "s-2" },
+          { amount: -40_000, category: "P", id: "s-1" },
+        ]),
+    );
+    expect([r.cash("P"), r.credit("P"), r.cash("Q"), r.credit("Q")]).toEqual([
+      40_000, 0, 10_000, 30_000,
+    ]);
+  });
+
+  // A whole transaction against a split's part: the transaction id decides before the part id
+  // (ours: a split is one entry, so its parts share its place in entry order).
+  it("orders a whole transaction and another's split part by transaction id first (YR-35, ours)", () => {
+    const r = read(
+      transfer(plan(), "checking", "A", 50_000, "2026-12-01")
+        .transaction("A", "2026-12-05", -40_000, "Q", { id: "b" })
+        .transaction("A", "2026-12-05", -40_000, null, { id: "c" })
+        .split("c", [{ amount: -40_000, category: "P", id: "a1" }]),
+    );
+    expect([r.cash("Q"), r.credit("Q"), r.cash("P"), r.credit("P")]).toEqual([
+      40_000, 0, 10_000, 30_000,
+    ]);
+  });
+
+  // Ids compare by their hex digits, whatever their letter case: a device may send uppercase,
+  // the server's uuid column returns lowercase, and both must order alike.
+  it("orders ids by hex value whatever their letter case (YR-35, ours)", () => {
+    const r = read(
+      transfer(plan(), "checking", "A", 50_000, "2026-12-01")
+        .transaction("A", "2026-12-05", -40_000, "Q", { id: "0000000B" })
+        .transaction("A", "2026-12-05", -40_000, "P", { id: "0000000a" }),
+    );
+    expect([r.cash("P"), r.credit("P"), r.cash("Q"), r.credit("Q")]).toEqual([
+      40_000, 0, 10_000, 30_000,
+    ]);
+  });
+
+  // Ranked by each whole outflow, not by its unfunded part (L-66) nor by a category's total
+  // (L-67); read in the web app's inspector, 2026-12-12.
+  it("ranks each whole outflow, not its unfunded part nor its category's total (YR-35, L-66, L-67)", () => {
+    const card = (b: FactsBuilder) => transfer(b, "checking", "A", 50_000, "2026-12-01");
+    const l66 = read(
+      card(plan().assign("P", "2026-12", 45_000))
+        .transaction("A", "2026-12-05", -60_000, "P")
+        .transaction("A", "2026-12-05", -40_000, "Q"),
+    );
+    expect([l66.cash("P"), l66.credit("P"), l66.cash("Q"), l66.credit("Q")]).toEqual([
+      5_000, 10_000, 0, 40_000,
+    ]);
+    const l67 = read(
+      card(plan())
+        .transaction("A", "2026-12-05", -30_000, "P")
+        .transaction("A", "2026-12-05", -30_000, "P")
+        .transaction("A", "2026-12-05", -40_000, "Q"),
+    );
+    expect([l67.cash("P"), l67.credit("P"), l67.cash("Q"), l67.credit("Q")]).toEqual([
+      10_000, 50_000, 40_000, 0,
+    ]);
+  });
+
   it("a refund of 40 on a card that owes it returns 40 from the payment category (US1-AS10)", () => {
     const r = read(
       plan()
@@ -451,9 +582,15 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     ]);
   });
 
-  it("new card debt sent off budget without a category reaches nothing (YR-10, L-34)", () => {
+  // L-34 first read 0 here: YNAB had filed the transfer under the payee's last category. Rerun
+  // with the runner's guard (2026-12-12), it is Uncategorized spending like any other.
+  it("new card debt sent off budget without a category is Uncategorized credit overspending (YR-10, L-34)", () => {
     const r = read(transfer(plan(), "A", "tracking", 20_000, "2026-12-05"));
-    expect([r.available("uncategorized"), r.paymentActivity("A")]).toEqual([0, 0]);
+    expect([
+      r.available("uncategorized"),
+      r.credit("uncategorized"),
+      r.paymentActivity("A"),
+    ]).toEqual([-20_000, 20_000, 0]);
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, 0]);
   });
 
@@ -473,49 +610,134 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -20_000]);
   });
 
-  it("refuses to guess what the lab has not observed (constitution VI)", () => {
-    const cases: [string, (b: FactsBuilder) => FactsBuilder][] = [
-      [
-        "a card's credit and new debt together into another card",
-        (b) =>
-          transfer(
-            b
-              .transaction("A", "2026-12-01", 10_000, "P")
-              .transaction("B", "2026-12-01", -50_000, "X"),
-            "A",
-            "B",
-            30_000,
-          ),
-      ],
-      [
-        "debt moved into a card that owes less than it",
-        (b) => transfer(b.transaction("B", "2026-12-01", -10_000, "X"), "A", "B", 30_000),
-      ],
-      [
-        "a card's credit sent off budget",
-        (b) => transfer(b.transaction("A", "2026-12-01", 50_000, "P"), "A", "tracking", 20_000),
-      ],
-      [
-        "money from off budget into a card beyond its debt",
-        (b) => transfer(b.transaction("A", "2026-12-01", -10_000, "X"), "tracking", "A", 20_000),
-      ],
-      [
-        "an outflow under Ready to Assign beyond the card's credit",
-        (b) =>
-          b
-            .transaction("A", "2026-12-01", 10_000, "P")
-            .transaction("A", "2026-12-05", -30_000, "rta"),
-      ],
-      [
-        "income to Ready to Assign beyond the card's debt",
-        (b) =>
-          b
-            .transaction("A", "2026-12-12", 20_000, "rta")
-            .transaction("A", "2026-12-12", -5_000, "X"),
-      ],
-    ];
-    for (const [name, build] of cases) {
-      expect(() => read(build(plan())), name).toThrow(UnsettledRule);
-    }
+  // The cases the engine refused until the lab observed them (2026-12-12, session 6).
+  it("a card's credit and new debt into a card in debt: the credit pays it like cash, the debt moves (C-7, L-60)", () => {
+    const r = read(
+      transfer(
+        plan()
+          .transaction("A", "2026-12-01", 10_000, "P")
+          .transaction("B", "2026-12-01", -50_000, "X"),
+        "A",
+        "B",
+        30_000,
+        "2026-12-05",
+      ),
+    );
+    expect([r.available("P"), r.available("X")]).toEqual([10_000, -50_000]);
+    expect([r.paymentActivity("A"), r.paymentAvailable("A")]).toEqual([0, 0]);
+    expect([r.paymentActivity("B"), r.paymentAvailable("B")]).toEqual([-10_000, -10_000]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -10_000]);
+  });
+
+  it("credit and new debt into a card that owes less than both: the credit pays, the rest of the debt arrives as income (C-7, L-70)", () => {
+    const r = read(
+      transfer(
+        plan()
+          .transaction("A", "2026-12-01", 10_000, "P")
+          .transaction("B", "2026-12-01", -25_000, "X"),
+        "A",
+        "B",
+        30_000,
+        "2026-12-05",
+      ),
+    );
+    expect([r.available("P"), r.available("X")]).toEqual([10_000, -25_000]);
+    expect([r.paymentActivity("A"), r.paymentAvailable("A")]).toEqual([0, 0]);
+    expect([r.paymentActivity("B"), r.paymentAvailable("B")]).toEqual([-10_000, -10_000]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([5_000, -5_000]);
+  });
+
+  it("credit beyond the receiving card's debt: the excess arrives as income (C-7, L-71)", () => {
+    const r = read(
+      transfer(
+        plan()
+          .transaction("A", "2026-12-01", 50_000, "P")
+          .transaction("B", "2026-12-01", -10_000, "X"),
+        "A",
+        "B",
+        30_000,
+        "2026-12-05",
+      ),
+    );
+    expect([r.available("P"), r.available("X")]).toEqual([50_000, -10_000]);
+    expect([r.paymentActivity("A"), r.paymentAvailable("A")]).toEqual([0, 0]);
+    expect([r.paymentActivity("B"), r.paymentAvailable("B")]).toEqual([-30_000, -30_000]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([20_000, -10_000]);
+  });
+
+  it("debt moved into a card that owes less: its debt moves, the rest arrives as income (C-7, L-61)", () => {
+    const r = read(
+      transfer(plan().transaction("B", "2026-12-01", -10_000, "X"), "A", "B", 30_000, "2026-12-05"),
+    );
+    expect(r.available("X")).toBe(-10_000);
+    expect([r.paymentActivity("A"), r.paymentActivity("B")]).toEqual([0, 0]);
+    expect([r.paymentAvailable("A"), r.paymentAvailable("B")]).toEqual([0, 0]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([20_000, 20_000]);
+  });
+
+  it("a card's credit sent off budget is categorised spending, the payment untouched (YR-10, L-62)", () => {
+    const r = read(
+      plan()
+        .transaction("A", "2026-12-01", 50_000, "P")
+        .transaction("A", "2026-12-05", -20_000, "uncategorized", { transferAccountId: "tracking" })
+        .transaction("tracking", "2026-12-05", 20_000, null, { transferAccountId: "A" }),
+    );
+    expect([r.available("P"), r.available("uncategorized")]).toEqual([50_000, -20_000]);
+    expect([r.paymentActivity("A"), r.paymentAvailable("A")]).toEqual([0, 0]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -20_000]);
+  });
+
+  it("money from off budget beyond a card's debt pays the debt only (YR-10, L-63)", () => {
+    const r = read(
+      transfer(
+        plan().transaction("A", "2026-12-01", -10_000, "X"),
+        "tracking",
+        "A",
+        20_000,
+        "2026-12-05",
+      ),
+    );
+    expect([r.available("X"), r.available("uncategorized")]).toEqual([-10_000, 20_000]);
+    expect([r.paymentActivity("A"), r.paymentAvailable("A")]).toEqual([-10_000, -10_000]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -10_000]);
+  });
+
+  it("an outflow under Ready to Assign beyond the card's credit counts only its credit (YR-35, L-64)", () => {
+    const r = read(
+      plan()
+        .transaction("A", "2026-12-01", 10_000, "P")
+        .transaction("A", "2026-12-05", -30_000, "rta"),
+    );
+    expect(r.available("P")).toBe(10_000);
+    expect([r.paymentActivity("A"), r.paymentAvailable("A")]).toEqual([0, 0]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([-10_000, -10_000]);
+  });
+
+  // Such a transfer arrives with no category only from YNAB, whose API lists Uncategorized as
+  // no category; L-62 sent it under Uncategorized (2026-12-12).
+  it("a card's credit sent off budget with no category is Uncategorized spending, as L-62", () => {
+    const r = read(
+      transfer(
+        plan().transaction("A", "2026-12-01", 50_000, "P"),
+        "A",
+        "tracking",
+        20_000,
+        "2026-12-05",
+      ),
+    );
+    expect([r.available("uncategorized"), r.cash("uncategorized")]).toEqual([-20_000, 20_000]);
+    expect([r.paymentActivity("A"), r.paymentAvailable("A")]).toEqual([0, 0]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -20_000]);
+  });
+
+  it("income to Ready to Assign beyond the date's card debt pays the debt and the rest is income (YR-8, L-65)", () => {
+    const r = read(
+      plan()
+        .transaction("A", "2026-12-12", 20_000, "rta")
+        .transaction("A", "2026-12-12", -5_000, "X"),
+    );
+    expect([r.available("X"), r.cash("X"), r.credit("X")]).toEqual([-5_000, 0, 5_000]);
+    expect([r.paymentActivity("A"), r.paymentAvailable("A")]).toEqual([0, 0]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([15_000, 15_000]);
   });
 });

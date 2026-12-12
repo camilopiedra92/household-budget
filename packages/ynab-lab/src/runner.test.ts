@@ -5,15 +5,22 @@ import { runScenario, type Scenario } from "./runner.ts";
 const lab = "268b2e08-0000-4000-8000-000000000001";
 
 /** An in-memory stand-in for YNAB: it records calls and returns scripted month readings. */
-function fakeClient(readings: MonthReading[], firstMonth = "2026-12-01", lastMonth = "2027-01-01") {
+function fakeClient(
+  readings: MonthReading[],
+  firstMonth = "2026-12-01",
+  lastMonth = "2027-01-01",
+  /** Files every created transaction under this category, as YNAB's payee memory can (L-62). */
+  remembered?: string,
+) {
   const calls: string[] = [];
   // Like YNAB, which answers 404 for a month before the plan's first (lab 2026-12-12).
   const exists = (month: string) => {
     if (month < firstMonth) throw new Error(`404 ${month}`);
   };
-  let transactions = [
-    { id: "start", memo: null as string | null },
-    { id: "old", memo: "lab:L-0" },
+  type Listed = Awaited<ReturnType<LabClient["listTransactions"]>>[number];
+  let transactions: Listed[] = [
+    { id: "start", memo: null, accountId: "acc-checking", categoryId: null },
+    { id: "old", memo: "lab:L-0", accountId: "acc-checking", categoryId: null },
   ];
   const assigned = new Map<string, number>([["2026-12-01/cat-x", 5000]]);
   let readIndex = 0;
@@ -23,13 +30,22 @@ function fakeClient(readings: MonthReading[], firstMonth = "2026-12-01", lastMon
     lastMonth: () => Promise.resolve(lastMonth),
     accounts: () =>
       Promise.resolve([
-        { id: "acc-checking", name: "Lab Checking", type: "checking", balance: 0 },
-        { id: "acc-a", name: "Lab Card A", type: "creditCard", balance: 0 },
+        { id: "acc-checking", name: "Lab Checking", type: "checking", onBudget: true, balance: 0 },
+        { id: "acc-a", name: "Lab Card A", type: "creditCard", onBudget: true, balance: 0 },
+        { id: "acc-b", name: "Lab Card B", type: "creditCard", onBudget: true, balance: 0 },
+        {
+          id: "acc-tracking",
+          name: "Lab Tracking",
+          type: "otherAsset",
+          onBudget: false,
+          balance: 0,
+        },
       ]),
     categories: () =>
       Promise.resolve([
         { id: "cat-x", name: "L-1 X", groupName: "Lab scenarios" },
         { id: "pay-a", name: "Lab Card A", groupName: "Credit Card Payments" },
+        { id: "uncategorized", name: "Uncategorized", groupName: "Internal Master Category" },
       ]),
     ensureCategory: (_plan, _group, name) =>
       Promise.resolve(name === "L-1 X" ? "cat-x" : `cat-${name}`),
@@ -45,14 +61,25 @@ function fakeClient(readings: MonthReading[], firstMonth = "2026-12-01", lastMon
     listTransactionIds: () => Promise.resolve(transactions.map((t) => t.id)),
     createTransaction: (_plan, t: NewTransaction) => {
       calls.push(`create ${String(t.amount)}`);
+      calls.push(`account ${t.accountId}`);
+      calls.push(`category ${t.categoryId ?? "none"}`);
       calls.push(`dated ${t.date}`);
       for (const part of t.subtransactions ?? [])
         calls.push(`part ${String(part.amount)} to ${part.transferAccountId ?? "none"}`);
+      // The id it stores is the id it returns, as YNAB's create does.
+      const id = `t${String(transactions.length)}`;
       transactions = [
         ...transactions,
-        { id: `t${String(transactions.length)}`, memo: t.memo ?? null },
+        {
+          id,
+          memo: t.memo ?? null,
+          accountId: t.accountId,
+          // YNAB lists an Uncategorized transaction with no category id (lab, 2026-12-12).
+          categoryId:
+            remembered ?? (t.categoryId === "uncategorized" ? null : (t.categoryId ?? null)),
+        },
       ];
-      return Promise.resolve(`t${String(transactions.length)}`);
+      return Promise.resolve(id);
     },
     deleteTransaction: (_plan, id) => {
       calls.push(`delete ${id}`);
@@ -258,5 +285,61 @@ describe("lab scenario runner (T017b)", () => {
     );
     expect(calls).toContain("part -30000 to none");
     expect(calls).toContain("part -20000 to acc-checking");
+  });
+
+  // YNAB files a transaction sent without a category under the payee's last category (L-62,
+  // 2026-12-12), which mixed an earlier scenario into a later one.
+  it("sends Uncategorized for a step on a budget account without a category, none on a transfer between budget accounts", async () => {
+    const { client, calls } = fakeClient([month(0, { activity: 0, balance: 0 })]);
+    const result = await runScenario(
+      client,
+      {
+        ...scenario("pending"),
+        steps: [
+          { kind: "transaction", account: "cardA", amount: -1_000, transferTo: "tracking" },
+          { kind: "transaction", account: "checking", amount: -2_000, transferTo: "cardB" },
+        ],
+      },
+      options,
+    );
+    expect(calls.filter((c) => c.startsWith("category "))).toEqual([
+      "category uncategorized",
+      "category none",
+    ]);
+    expect(result.status).toBe("pending");
+  });
+
+  it("blocks a run YNAB filed under a category the scenario did not name", async () => {
+    const { client } = fakeClient(
+      [month(0, { activity: 0, balance: 0 })],
+      undefined,
+      undefined,
+      "cat-L-55 X",
+    );
+    expect(await runScenario(client, scenario("pending"), options)).toEqual({
+      id: "L-1",
+      status: "blocked",
+      reason:
+        "YNAB filed a lab:L-1 transaction under a category the scenario did not name (payee memory, L-62)",
+    });
+  });
+
+  // Created from the tracking side, the budget side's category cannot be sent, and YNAB's
+  // payee memory picks it (L-63, 2026-12-12).
+  it("creates a transfer from off budget into a budget account from the budget side, under Uncategorized", async () => {
+    const { client, calls } = fakeClient([month(0, { activity: 0, balance: 0 })]);
+    await runScenario(
+      client,
+      {
+        ...scenario("pending"),
+        steps: [{ kind: "transaction", account: "tracking", amount: -20_000, transferTo: "cardA" }],
+      },
+      options,
+    );
+    expect(calls.filter((c) => /^(create|category|account) /.test(c))).toEqual([
+      "create 20000",
+      "account acc-a",
+      "category uncategorized",
+    ]);
   });
 });

@@ -170,11 +170,16 @@ export class FactsBuilder {
 
   split(
     transactionId: string,
-    parts: readonly { amount: number; category: string | null; transferAccountId?: string }[],
+    parts: readonly {
+      amount: number;
+      category: string | null;
+      transferAccountId?: string;
+      id?: string;
+    }[],
   ): this {
     for (const [index, part] of parts.entries()) {
       this.facts.subtransactions.push({
-        id: `${transactionId}-${String(index)}`,
+        id: part.id ?? `${transactionId}-${String(index)}`,
         transactionId,
         amount: part.amount as Money,
         categoryId: part.category,

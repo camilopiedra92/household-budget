@@ -2,17 +2,32 @@ import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import { runAction } from "./define.ts";
-import { recordTransaction } from "./transactions.ts";
+import { applyChanges } from "./apply-changes.ts";
+import { recordTransaction, updateTransaction } from "./transactions.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const checking = uuid(1);
 const loan = uuid(2);
 const food = uuid(3);
+const card = uuid(4);
 const state = () =>
   stateOf(
     planFacts().account(checking, "checking").account(loan, "autoLoan").categoryNamed(food).build(),
     "2026-12-12",
   );
+// The builder names payment categories `pay-<card>`; the input schema wants a UUID.
+const payment = uuid(5);
+const withCard = () => {
+  const facts = planFacts()
+    .account(checking, "checking")
+    .account(card, "creditCard")
+    .categoryNamed(food)
+    .build();
+  const categories = facts.categories.map((c) =>
+    c.kind === "creditCardPayment" ? { ...c, id: payment } : c,
+  );
+  return stateOf({ ...facts, categories }, "2026-12-12");
+};
 const tx = (overrides: Record<string, unknown> = {}) => ({
   transactionId: uuid(10),
   accountId: checking,
@@ -25,6 +40,26 @@ const tx = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe("recordTransaction (FR-014, FR-017, US4)", () => {
+  // YNAB never files a transaction to a card's payment category: its web app turns that choice
+  // into a transfer to the card, its API files it as Uncategorized (YR-35, lab L-72, 2026-12-12).
+  it("refuses a card's payment category, whole or in a split part (category.system, L-72)", () => {
+    expect(runAction(recordTransaction, withCard(), tx({ categoryId: payment }))).toMatchObject({
+      ok: false,
+      error: { code: "category.system" },
+    });
+    const split = tx({
+      categoryId: undefined,
+      subtransactions: [
+        { subtransactionId: uuid(20), amount: -500, categoryId: food },
+        { subtransactionId: uuid(21), amount: -10_000, categoryId: payment },
+      ],
+    });
+    expect(runAction(recordTransaction, withCard(), split)).toMatchObject({
+      ok: false,
+      error: { code: "category.system" },
+    });
+  });
+
   it("keeps payee, memo, cleared, approved and flag colour (FR-017)", () => {
     const result = runAction(
       recordTransaction,
@@ -106,6 +141,33 @@ describe("recordTransaction (FR-014, FR-017, US4)", () => {
     expect(runAction(recordTransaction, state(), tx({ accountId: loan }))).toMatchObject({
       ok: false,
       error: { code: "input.invalid" },
+    });
+  });
+});
+
+describe("updateTransaction", () => {
+  it("refuses an edit into a card's payment category, whole or in a split part (category.system, L-72)", () => {
+    const recorded = runAction(recordTransaction, withCard(), tx());
+    if (!recorded.ok) throw new Error(recorded.error.message);
+    const state = applyChanges(withCard(), recorded.changes);
+    const transactionId = uuid(10);
+    expect(
+      runAction(updateTransaction, state, { transactionId, categoryId: payment }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "category.system" },
+    });
+    const split = {
+      transactionId,
+      categoryId: null,
+      subtransactions: [
+        { subtransactionId: uuid(20), amount: -500, categoryId: food },
+        { subtransactionId: uuid(21), amount: -10_000, categoryId: payment },
+      ],
+    };
+    expect(runAction(updateTransaction, state, split)).toMatchObject({
+      ok: false,
+      error: { code: "category.system" },
     });
   });
 });

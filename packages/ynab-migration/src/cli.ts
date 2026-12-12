@@ -1,6 +1,6 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createPerson, isoDate, migrationActor, UnsettledRule } from "@ynab-v2/domain";
+import { createPerson, isoDate, migrationActor } from "@ynab-v2/domain";
 import {
   applyBatch,
   batchItem,
@@ -230,8 +230,7 @@ export async function reconcileCommand(
       stderr: "",
     };
   } catch (error) {
-    if (error instanceof ExportUnreadable || error instanceof UnsettledRule)
-      return failed(1, error.message);
+    if (error instanceof ExportUnreadable) return failed(1, error.message);
     if (error instanceof RateLimited || error instanceof YnabApiError)
       return failed(2, error.message);
     throw error;

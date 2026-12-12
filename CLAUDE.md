@@ -39,6 +39,6 @@ under `specs/`.
 
 Decisions later features must not reopen live in [docs/decisions/](docs/decisions/): money as
 safe-integer milliunits (0001), facts stored and balances derived (0002), one ontology that
-storage derives from (0003), and what v1 holds and the order of its features (0004).
+storage derives from (0003), what v1 holds and the order of its features (0004), and transaction ids that carry entry order (0005).
 
 @.specify/memory/constitution.md
