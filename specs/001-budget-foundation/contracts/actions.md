@@ -5,13 +5,13 @@ later screens, sync, the public API, and in this feature the migration.
 
 ## Envelope
 
-| Field       | Type   | Meaning                                                                              |
-| ----------- | ------ | ------------------------------------------------------------------------------------ |
-| operationId | uuid   | chosen by the issuer; a repeat returns the first result and applies nothing (FR-020) |
-| planId      | uuid   | the plan the Action targets                                                          |
-| actor       | text   | person id, or `migration:ynab:<personId>` for the member who ran a migration         |
-| action      | name   | one of the Actions below                                                             |
-| input       | object | validated against that Action's schema                                               |
+| Field       | Type   | Meaning                                                                                                                                                                                      |
+| ----------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| operationId | uuid   | chosen by the issuer; a repeat (same plan, Action, actor and input) returns the first result and applies nothing (FR-020); the same id with anything else is refused with `operation.reused` |
+| planId      | uuid   | the plan the Action targets                                                                                                                                                                  |
+| actor       | text   | person id, or `migration:ynab:<personId>` for the member who ran a migration                                                                                                                 |
+| action      | name   | one of the Actions below                                                                                                                                                                     |
+| input       | object | validated against that Action's schema                                                                                                                                                       |
 
 ## Result
 
@@ -33,6 +33,8 @@ English text for logs; screens localise them by `code`.
 | `split.sum`                   | the parts do not add up to the transaction amount                                                                                                                         |
 | `date.future`                 | the date is after the plan's today                                                                                                                                        |
 | `ref.missing`                 | a referenced entity does not exist in the plan; an entity of another plan gets this same answer, so no refusal confirms another plan's ids (docs/ynab-reference.md YA-15) |
+| `id.taken`                    | a new entity's client-generated id already exists, in this plan or another: the same answer either way (docs/ynab-reference.md YA-15)                                     |
+| `operation.reused`            | an operation id already applied to another plan, Action, actor or input; nothing is applied and the first result is not returned                                          |
 | `transfer.category`           | a category is set on a budget↔budget transfer, or missing on a budget↔tracking/loan transfer; checked per split part                                                      |
 | `loan.pairedCategory`         | a paired loan category is used for anything but that loan                                                                                                                 |
 | `membership.notOwner`         | someone other than the owner changes membership                                                                                                                           |

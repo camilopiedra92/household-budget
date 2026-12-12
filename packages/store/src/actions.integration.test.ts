@@ -13,6 +13,7 @@ import {
   setMonthNote,
   updatePlanSettings,
   updateTransaction,
+  upsertPayee,
   type Action,
   type ObjectTypeName,
   type PlanState,
@@ -310,6 +311,51 @@ describe("every Action through the store (T035)", () => {
       ok: false,
       error: { code: "ref.missing", message: `no Category ${uuid(999)}` },
     });
+    expect(await counts()).toEqual(before);
+  });
+
+  it("refuses a new row whose id is taken, in this plan or another, the same way (review F1)", async () => {
+    const { run, counts } = await setup();
+    await run(recordTransaction, tx(500, { categoryId: food }));
+    const before = await counts();
+    const again = await run(recordTransaction, tx(500, { categoryId: food }));
+    const foreign = await run(createCategory, {
+      categoryId: otherFood,
+      groupId: group,
+      name: "Other",
+    });
+    expect(again).toMatchObject({ ok: false, error: { code: "id.taken", message: "id taken" } });
+    expect(foreign).toEqual({ ...again, operationId: foreign.operationId });
+    expect(await counts()).toEqual(before);
+    await run(upsertPayee, { payeeId: uuid(502), name: "Theirs" }, otherPlan);
+    const beforePayee = await counts();
+    expect(await run(upsertPayee, { payeeId: uuid(502), name: "x" })).toMatchObject({
+      ok: false,
+      error: { code: "id.taken" },
+    });
+    expect(await counts()).toEqual(beforePayee);
+  });
+
+  it("refuses an operation id reused for another plan, Action or input, revealing nothing (review F2)", async () => {
+    const { run, counts } = await setup();
+    const id = uuid(600);
+    await run(upsertPayee, { payeeId: uuid(601), name: "Other plan payee" }, otherPlan, person, id);
+    const before = await counts();
+    for (const [action, input, planId] of [
+      [setMonthNote, { month: "2026-12", note: "x" }, plan],
+      [upsertPayee, { payeeId: uuid(601), name: "Other plan payee" }, plan],
+      [upsertPayee, { payeeId: uuid(601), name: "Renamed" }, otherPlan],
+    ] as const) {
+      const result = await run(action as Action<PlanState, unknown>, input, planId, person, id);
+      expect(result).toEqual({
+        ok: false,
+        operationId: id,
+        error: {
+          code: "operation.reused",
+          message: "this operation id was used for another request",
+        },
+      });
+    }
     expect(await counts()).toEqual(before);
   });
 

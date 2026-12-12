@@ -7,6 +7,8 @@ export const errorCodes = [
   "split.parts",
   "date.future",
   "ref.missing",
+  "id.taken",
+  "operation.reused",
   "transfer.category",
   "loan.pairedCategory",
   "membership.notOwner",

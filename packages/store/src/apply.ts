@@ -80,6 +80,26 @@ async function applyChange(tx: Transaction, change: FactChange): Promise<Applied
   return { ...change, prior };
 }
 
+/**
+ * An insert that hits a primary key: the client chose an id that exists, in this plan or in
+ * another. Both get the same refusal, so it says nothing about which (register YA-15).
+ */
+function isTakenId(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (typeof cause !== "object" || cause === null) return false;
+  const { code, constraint } = cause as { code?: unknown; constraint?: unknown };
+  return code === "23505" && typeof constraint === "string" && constraint.endsWith("_pkey");
+}
+
+/** JSON with sorted keys, so two inputs compare equal whatever order their keys came in. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      : v,
+  );
+}
+
 async function applyOne<S, I>(
   tx: Transaction,
   action: Action<S, I>,
@@ -94,10 +114,35 @@ async function applyOne<S, I>(
     sql`select ${planId} from ${plans} where ${planId} = ${envelope.planId} for update`,
   );
   const [earlier] = (await tx
-    .select({ changes: column(operations, "changes") })
+    .select({
+      planId: column(operations, "planId"),
+      action: column(operations, "action"),
+      actor: column(operations, "actor"),
+      input: column(operations, "input"),
+      changes: column(operations, "changes"),
+    })
     .from(operations)
-    .where(eq(column(operations, "id"), envelope.operationId))) as { changes: AppliedChange[] }[];
+    .where(eq(column(operations, "id"), envelope.operationId))) as {
+    planId: string;
+    action: string;
+    actor: string;
+    input: unknown;
+    changes: AppliedChange[];
+  }[];
   if (earlier !== undefined) {
+    const same =
+      earlier.planId === envelope.planId &&
+      earlier.action === action.name &&
+      earlier.actor === envelope.actor &&
+      canonical(earlier.input) === canonical(envelope.input);
+    // Another request under a used id is refused, never answered with the first one's
+    // changes, which may belong to another plan (review F2, 2026-12-12).
+    if (!same) {
+      throw new Refused(index, {
+        code: "operation.reused",
+        message: "this operation id was used for another request",
+      });
+    }
     // Idempotent replay (FR-020): the first result, nothing applied again.
     return { ok: true, operationId: envelope.operationId, changes: earlier.changes };
   }
@@ -105,7 +150,16 @@ async function applyOne<S, I>(
   const result = runAction(action, state, envelope.input);
   if (!result.ok) throw new Refused(index, result.error);
   const applied: AppliedChange[] = [];
-  for (const change of result.changes) applied.push(await applyChange(tx, change));
+  for (const change of result.changes) {
+    try {
+      applied.push(await applyChange(tx, change));
+    } catch (error) {
+      if (change.op === "insert" && isTakenId(error)) {
+        throw new Refused(index, { code: "id.taken", message: "id taken" });
+      }
+      throw error;
+    }
+  }
   await tx.insert(operations).values({
     id: envelope.operationId,
     planId: envelope.planId,

@@ -62,8 +62,12 @@ describe("applying Actions (FR-019 to FR-024, research R9)", () => {
   it("applies the same operation id once and returns the first result (US4-AS5, FR-020)", async () => {
     const { db, client, count } = await setup();
     const first = await applyAction(db, setNote, loadNote, envelope(op(2), "Bonus"));
-    const again = await applyAction(db, setNote, loadNote, envelope(op(2), "Different"));
+    const again = await applyAction(db, setNote, loadNote, envelope(op(2), "Bonus"));
     expect(again).toEqual(first);
+    // The same id with another input is not a repeat: refused, as the IETF Idempotency-Key
+    // draft asks (422 for a reused key), and nothing applied (review F2, 2026-12-12).
+    const other = await applyAction(db, setNote, loadNote, envelope(op(2), "Different"));
+    expect(other).toMatchObject({ ok: false, error: { code: "operation.reused" } });
     expect(await count("operations")).toBe(1);
     const note = await client.query<{ note: string }>("select note from month_notes");
     expect(note.rows).toEqual([{ note: "Bonus" }]);
