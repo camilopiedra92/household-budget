@@ -362,6 +362,51 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([-100_000, -100_000]);
   });
 
+  // The card's credit at the start of a date is spent by that date's largest outflows first,
+  // whatever their order of entry: the rest of the unfunded spending is credit (YR-35, L-57
+  // to L-59, read in the web app's category inspector, 2026-12-12).
+  it("gives a card's credit to the date's largest unfunded outflows first (YR-35, L-57 to L-59)", () => {
+    const day = (outflows: [string, number][]) => {
+      let b = transfer(plan(), "checking", "A", 50_000, "2026-12-01");
+      for (const [category, amount] of outflows)
+        b = b.transaction("A", "2026-12-05", -amount, category);
+      return read(b);
+    };
+    const kinds = (r: ReturnType<typeof read>, ids: string[]) =>
+      ids.map((id) => [r.cash(id), r.credit(id)]);
+    const l57 = day([
+      ["P", 60_000],
+      ["Q", 30_000],
+    ]);
+    expect(kinds(l57, ["P", "Q"])).toEqual([
+      [50_000, 10_000],
+      [0, 30_000],
+    ]);
+    const l58 = day([
+      ["P", 30_000],
+      ["Q", 60_000],
+    ]);
+    expect(kinds(l58, ["P", "Q"])).toEqual([
+      [0, 30_000],
+      [50_000, 10_000],
+    ]);
+    const l59 = day([
+      ["P", 10_000],
+      ["Q", 45_000],
+      ["R", 20_000],
+    ]);
+    expect(kinds(l59, ["P", "Q", "R"])).toEqual([
+      [0, 10_000],
+      [45_000, 0],
+      [5_000, 15_000],
+    ]);
+    expect([
+      l57.nextReadyToAssignDelta,
+      l58.nextReadyToAssignDelta,
+      l59.nextReadyToAssignDelta,
+    ]).toEqual([-50_000, -50_000, -50_000]);
+  });
+
   it("a refund of 40 on a card that owes it returns 40 from the payment category (US1-AS10)", () => {
     const r = read(
       plan()

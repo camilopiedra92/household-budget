@@ -1141,4 +1141,107 @@ export const scenarios: readonly Scenario[] = [
       "next Ready to Assign delta": -100000,
     },
   },
+  {
+    id: "L-56",
+    question: "YR-35: income to Ready to Assign on a card in debt",
+    categories: ["P"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: -100_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardA", amount: 40_000, category: RTA, day: 5 },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "P available", kind: "category", category: "P", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 6: as L-36, the income pays the debt and is not income.
+    expected: {
+      "Ready to Assign delta": 0,
+      "P available": -100_000,
+      "Card A payment activity": 0,
+      "Card A payment available": 0,
+      "next Ready to Assign delta": 0,
+    },
+  },
+  {
+    id: "L-57",
+    question:
+      "YR-35: two categories' unfunded outflows on one card and day, beyond the debt it adds",
+    categories: ["P", "Q"],
+    steps: [
+      { kind: "transaction", account: "checking", amount: -50_000, transferTo: "cardA", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -60_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardA", amount: -30_000, category: "Q", day: 5 },
+    ],
+    readings: [
+      { label: "P available", kind: "category", category: "P", month: "this", field: "balance" },
+      { label: "Q available", kind: "category", category: "Q", month: "this", field: "balance" },
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 6. The web app's inspector: P cash 50 and credit 10,
+    // Q credit 30 (the API carries no cash/credit split).
+    expected: {
+      "P available": -60_000,
+      "Q available": -30_000,
+      "Card A payment available": -50_000,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-58",
+    question: "YR-35, L-57 reordered: which outflow of a date takes the card's credit first",
+    categories: ["P", "Q"],
+    steps: [
+      { kind: "transaction", account: "checking", amount: -50_000, transferTo: "cardA", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -30_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardA", amount: -60_000, category: "Q", day: 5 },
+    ],
+    readings: [
+      { label: "P available", kind: "category", category: "P", month: "this", field: "balance" },
+      { label: "Q available", kind: "category", category: "Q", month: "this", field: "balance" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 6. Inspector: P credit 30; Q cash 50 and credit 10.
+    expected: {
+      "P available": -30_000,
+      "Q available": -60_000,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-59",
+    question: "YR-35, L-58's hypothesis: a date's largest outflow takes the card's credit first",
+    categories: ["P", "Q", "R"],
+    steps: [
+      { kind: "transaction", account: "checking", amount: -50_000, transferTo: "cardA", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -10_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardA", amount: -45_000, category: "Q", day: 5 },
+      { kind: "transaction", account: "cardA", amount: -20_000, category: "R", day: 5 },
+    ],
+    readings: [{ label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" }],
+    // Observed 2026-12-12, lab session 6, as predicted. Inspector: P credit 10; Q cash 45;
+    // R cash 5 and credit 15.
+    expected: { "next Ready to Assign delta": -50_000 },
+  },
 ];

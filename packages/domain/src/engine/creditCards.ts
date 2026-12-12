@@ -165,17 +165,23 @@ export class CardLedger {
         const paid = min(inflow, add(debtBefore, newDebt, `card ${card}`));
         move(card, sub(positive(sub(newDebt, unfundedOut, `card ${card}`)), paid, `card ${card}`));
         balance = add(sub(balance, out, `card ${card}`), inflow, `card ${card}`);
-        // Unfunded spending is credit overspending up to the debt the date adds; the rest is
-        // cash. Several unfunded outflows share it in proportion (ours, unobserved).
+        // Unfunded spending is credit overspending up to the debt the date adds; the rest spent
+        // the card's credit and is cash. The date's largest outflows take that cash first,
+        // whatever their order of entry (YR-35, L-57 to L-59); equal ones in the order given
+        // (ours, unobserved).
         const added = positive(sub(positive(neg(balance)), debtBefore, `card ${card}`));
         const creditDay = min(unfundedOut, added);
-        if (creditDay > 0) {
-          const shares = allocate(creditDay, parts);
-          for (const [index, o] of day.outflows.entries()) {
-            const share = shares[index] ?? ZERO;
-            if (share > 0)
-              credit.set(o.categoryId, add(credit.get(o.categoryId) ?? ZERO, share, "credit"));
-          }
+        let cashLeft = sub(unfundedOut, creditDay, `card ${card}`);
+        const largestFirst = [...day.outflows.entries()].sort(([, a], [, b]) =>
+          a.amount > b.amount ? -1 : a.amount < b.amount ? 1 : 0,
+        );
+        for (const [index, o] of largestFirst) {
+          const part = parts[index] ?? ZERO;
+          const cash = min(part, cashLeft);
+          cashLeft = sub(cashLeft, cash, `card ${card}`);
+          const share = sub(part, cash, `card ${card}`);
+          if (share > 0)
+            credit.set(o.categoryId, add(credit.get(o.categoryId) ?? ZERO, share, "credit"));
         }
         // Amounts filed under Ready to Assign, taken after the date's categorised amounts
         // (L-36). Income onto a card that owes nothing is income (YR-8, L-44); onto a card in

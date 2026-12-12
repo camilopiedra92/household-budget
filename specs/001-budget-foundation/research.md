@@ -276,8 +276,9 @@ budgetActivity + cardInflows`, where `budgetActivity` is c's activity on budget 
     - it then loses `min(I, D0 + N)`, the debt the date's inflows pay down (L-4, L-14, L-17;
       L-13 against L-28: an inflow pays down the debt its own date's spending creates);
     - credit overspending of the date is `min(U, max(0, Dend − D0))` with
-      `Dend = max(0, −(B − O + I))`, shared over the date's unfunded outflows in proportion
-      to `u(t)` (the proportion is ours, unobserved).
+      `Dend = max(0, −(B − O + I))`, its cash rest (the card's credit spent)
+      taken by the date's largest outflows first (lab L-57 to L-59, 2026-12-12; this replaced
+      an unobserved share in proportion to `u(t)`), the remainder of each being credit.
       Transfers on the card follow H4 and move its balance; they are not part of O or I.
   - **Overspending kind**: `creditOverspending(c,m)` is the sum of c's shares above;
     `cashOverspending(c,m) = max(0, −available(c,m)) − creditOverspending(c,m)`, which only
