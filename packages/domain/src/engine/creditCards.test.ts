@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isoDate } from "../time/time.ts";
 import { planFacts, type FactsBuilder } from "./facts-builder.ts";
-import { monthFigures, UnsettledRule } from "./monthFigures.ts";
+import { monthFigures } from "./monthFigures.ts";
 
 /**
  * Credit cards and lines of credit (FR-006, FR-011, FR-013; research R8 H2/H3, H4;
@@ -496,9 +496,15 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     ]);
   });
 
-  it("new card debt sent off budget without a category reaches nothing (YR-10, L-34)", () => {
+  // L-34 first read 0 here: YNAB had filed the transfer under the payee's last category. Rerun
+  // with the runner's guard (2026-12-12), it is Uncategorized spending like any other.
+  it("new card debt sent off budget without a category is Uncategorized credit overspending (YR-10, L-34)", () => {
     const r = read(transfer(plan(), "A", "tracking", 20_000, "2026-12-05"));
-    expect([r.available("uncategorized"), r.paymentActivity("A")]).toEqual([0, 0]);
+    expect([
+      r.available("uncategorized"),
+      r.credit("uncategorized"),
+      r.paymentActivity("A"),
+    ]).toEqual([-20_000, 20_000, 0]);
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, 0]);
   });
 
@@ -585,9 +591,21 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([-10_000, -10_000]);
   });
 
-  it("refuses a card's credit sent off budget with no category, unobserved (YR-10)", () => {
-    const b = transfer(plan().transaction("A", "2026-12-01", 50_000, "P"), "A", "tracking", 20_000);
-    expect(() => read(b)).toThrow(UnsettledRule);
+  // YNAB files a transfer with an off-budget account under Uncategorized when none is given,
+  // and the API reads that as no category (L-34, L-62, 2026-12-12).
+  it("a card's credit sent off budget with no category is Uncategorized spending, as L-62", () => {
+    const r = read(
+      transfer(
+        plan().transaction("A", "2026-12-01", 50_000, "P"),
+        "A",
+        "tracking",
+        20_000,
+        "2026-12-05",
+      ),
+    );
+    expect([r.available("uncategorized"), r.cash("uncategorized")]).toEqual([-20_000, 20_000]);
+    expect([r.paymentActivity("A"), r.paymentAvailable("A")]).toEqual([0, 0]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -20_000]);
   });
 
   it("income to Ready to Assign beyond the date's card debt pays the debt and the rest is income (YR-8, L-65)", () => {

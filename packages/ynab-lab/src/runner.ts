@@ -225,23 +225,31 @@ export async function runScenario(
       await client.setAssigned(options.planId, months[step.month ?? "this"], id, step.amount);
       continue;
     }
+    // A transfer from off budget into a budget account is created from its budget side: only
+    // the side created carries the category sent, and YNAB's payee memory picks the other's
+    // (L-63, 2026-12-12).
+    const to = step.transferTo;
+    const side =
+      to !== undefined && step.category === undefined && !onBudget(step.account) && onBudget(to)
+        ? { ...step, account: to, transferTo: step.account, amount: -step.amount }
+        : step;
     // A budget account's outflow or inflow with no category is Uncategorized, unless it is a
     // transfer to another budget account, which carries none (YNAB's own filing).
-    const crossesBudget = step.transferTo !== undefined && onBudget(step.transferTo);
+    const crossesBudget = side.transferTo !== undefined && onBudget(side.transferTo);
     const sent =
-      step.category === undefined &&
-      step.splits === undefined &&
-      onBudget(step.account) &&
+      side.category === undefined &&
+      side.splits === undefined &&
+      onBudget(side.account) &&
       !crossesBudget
         ? systemCategory("Uncategorized")
-        : categoryId(step.category);
+        : categoryId(side.category);
     const transaction: NewTransaction = {
-      accountId: accountId(step.account),
+      accountId: accountId(side.account),
       date: stepDate(step.month === "previous" ? months.previous : options.today, step),
-      amount: step.amount,
+      amount: side.amount,
       categoryId: sent,
       memo: `${MEMO_PREFIX}${scenario.id}`,
-      ...(step.transferTo === undefined ? {} : { transferAccountId: accountId(step.transferTo) }),
+      ...(side.transferTo === undefined ? {} : { transferAccountId: accountId(side.transferTo) }),
       ...(step.approved === undefined ? {} : { approved: step.approved }),
       ...(step.splits === undefined
         ? {}

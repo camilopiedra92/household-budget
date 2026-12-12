@@ -61,6 +61,7 @@ function fakeClient(
     listTransactionIds: () => Promise.resolve(transactions.map((t) => t.id)),
     createTransaction: (_plan, t: NewTransaction) => {
       calls.push(`create ${String(t.amount)}`);
+      calls.push(`account ${t.accountId}`);
       calls.push(`category ${t.categoryId ?? "none"}`);
       calls.push(`dated ${t.date}`);
       for (const part of t.subtransactions ?? [])
@@ -321,5 +322,24 @@ describe("lab scenario runner (T017b)", () => {
       reason:
         "YNAB filed a lab:L-1 transaction under a category the scenario did not name (payee memory, L-62)",
     });
+  });
+
+  // Created from the tracking side, the budget side's category cannot be sent, and YNAB's
+  // payee memory picks it (L-63, 2026-12-12).
+  it("creates a transfer from off budget into a budget account from the budget side, under Uncategorized", async () => {
+    const { client, calls } = fakeClient([month(0, { activity: 0, balance: 0 })]);
+    await runScenario(
+      client,
+      {
+        ...scenario("pending"),
+        steps: [{ kind: "transaction", account: "tracking", amount: -20_000, transferTo: "cardA" }],
+      },
+      options,
+    );
+    expect(calls.filter((c) => /^(create|category|account) /.test(c))).toEqual([
+      "create 20000",
+      "account acc-a",
+      "category uncategorized",
+    ]);
   });
 });

@@ -8,7 +8,7 @@ export interface CategoryFlow {
   readonly accountId: string;
   readonly categoryId: string;
   readonly amount: Money;
-  /** An uncategorised transfer from off budget: the card ledger counts it as a transfer. */
+  /** Uncategorised money from off budget onto a card: the card ledger counts it as a payment. */
   readonly offBudgetTransfer: boolean;
 }
 
@@ -19,8 +19,9 @@ export interface CategoryFlow {
  * - a transaction or part with a category counts under it, a categorised transfer to a
  *   tracking or loan account included (Lab L-9);
  * - a transfer without a category between budget accounts reaches no category;
- * - one with an off-budget account counts under Uncategorized on the budget side (L-35, L-40,
- *   L-41), except money leaving a card: that new debt reaches no category (L-34).
+ * - one with an off-budget account counts under Uncategorized on the budget side, as YNAB
+ *   files it, a card's included (L-34, L-35, L-40, L-41, L-62, L-63; rerun 2026-12-12 with the
+ *   lab runner's payee-memory guard).
  * - an amount with no category and no transfer counts under the plan's Uncategorized
  *   category (H6, YR-11).
  */
@@ -44,17 +45,16 @@ export function categoryFlows(facts: PlanFacts): CategoryFlow[] {
     const pieces = parts ?? [t];
     for (const piece of pieces) {
       const other = piece.transferAccountId;
-      const offBudgetTransfer = piece.categoryId === null && other !== null && !onBudget.has(other);
-      if (offBudgetTransfer && cards.has(t.accountId) && piece.amount < 0) continue;
+      const fromOffBudget = piece.categoryId === null && other !== null && !onBudget.has(other);
       const categoryId =
-        piece.categoryId ?? (other === null || offBudgetTransfer ? uncategorized : null);
+        piece.categoryId ?? (other === null || fromOffBudget ? uncategorized : null);
       if (categoryId === null) continue;
       flows.push({
         date: t.date,
         accountId: t.accountId,
         categoryId,
         amount: piece.amount,
-        offBudgetTransfer,
+        offBudgetTransfer: fromOffBudget && cards.has(t.accountId) && piece.amount > 0,
       });
     }
   }

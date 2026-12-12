@@ -692,8 +692,10 @@ export const scenarios: readonly Scenario[] = [
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
     // Observed 2026-12-12, lab session 4.
+    // Rerun 2026-12-12 under the runner's payee-memory guard: the first reading was filed
+    // under the payee's last category.
     expected: {
-      "Uncategorized available": 0,
+      "Uncategorized available": -20_000,
       "Card A payment activity": 0,
       "Ready to Assign delta": 0,
       "next Ready to Assign delta": 0,
@@ -877,8 +879,10 @@ export const scenarios: readonly Scenario[] = [
     ],
     // Predicted before the run (2026-12-12, lab session 4): no prediction: L-34 (from a card's new debt) moved nothing; cash leaving the plan may be Uncategorized -20
     // Observed 2026-12-12, lab session 4b: Uncategorized available 0, yet next month's Ready to Assign is 20 lower.
+    // Rerun 2026-12-12 under the runner's payee-memory guard: the first reading was filed
+    // under the payee's last category.
     expected: {
-      "Uncategorized available": 0,
+      "Uncategorized available": -20_000,
       "Ready to Assign delta": 0,
       "next Ready to Assign delta": -20_000,
     },

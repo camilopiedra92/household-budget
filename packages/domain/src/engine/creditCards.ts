@@ -103,7 +103,8 @@ export class CardLedger {
     ];
     for (const leg of legs) {
       if (!this.cards.has(leg.accountId) || leg.transferAccountId === null) continue;
-      if (leg.categoryId === null)
+      // Out of a card to off budget it is a flow under Uncategorized (YR-10, L-34, L-62).
+      if (leg.categoryId === null && (leg.amount > 0 || this.onBudget.has(leg.transferAccountId)))
         dayOf(leg.accountId, leg.date).transfers.push({
           amount: leg.amount,
           other: leg.transferAccountId,
@@ -230,9 +231,8 @@ export class CardLedger {
    *   debt then moves untouched into what the card still owes (L-33) and arrives as income
    *   beyond it (L-7, L-61), credit and debt in one transfer each by its own rule (L-60).
    * - From off budget into a card: a payment from cash up to the debt (L-35), nothing beyond
-   *   it (L-63). Out of a card's debt to off budget: nothing (L-34).
-   * Credit sent off budget with no category is unobserved (YR-10); categorised, it is
-   * spending like any other (L-62).
+   *   it (L-63). Out of a card to off budget is not one of these: it is spending under its
+   *   category, Uncategorized when none is given (YR-10, L-34, L-62).
    */
   private transfer(
     card: string,
@@ -259,11 +259,6 @@ export class CardLedger {
     }
     const out = neg(t.amount);
     const fromCredit = min(out, positive(balance));
-    if (!this.onBudget.has(t.other)) {
-      if (fromCredit > 0)
-        throw new UnsettledRule("YR-10", `credit of card ${card} sent off budget`);
-      return ZERO;
-    }
     const newDebt = sub(out, fromCredit, `card ${card}`);
     if (!this.cards.has(t.other)) return newDebt;
     const owed = positive(neg(this.openingBalance(t.other, date)));
