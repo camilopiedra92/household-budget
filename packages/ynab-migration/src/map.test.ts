@@ -183,7 +183,6 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           memo: "pan",
           cleared: "reconciled",
           approved: false,
-          debtTransactionType: null,
           flagColor: "red",
         },
       ],
@@ -273,7 +272,6 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           transferTransactionId: id(61),
           cleared: "uncleared",
           approved: true,
-          debtTransactionType: null,
         },
       ],
       [
@@ -283,7 +281,6 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           memo: "cuota",
           cleared: "cleared",
           approved: false,
-          debtTransactionType: null,
           flagColor: null,
           sideOnly: true,
         },
@@ -321,7 +318,6 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           amount: -300_000,
           cleared: "cleared",
           approved: true,
-          debtTransactionType: null,
           subtransactions: [
             { subtransactionId: id(72), amount: -200_000, categoryId: id(23), memo: "mercado" },
             {
@@ -340,7 +336,6 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           memo: null,
           cleared: "uncleared",
           approved: true,
-          debtTransactionType: null,
           flagColor: null,
           sideOnly: true,
         },
@@ -703,8 +698,8 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     ]);
   });
 
-  // YNAB's API leaves none on the pair of a part it creates into a loan (lab L-54), where our
-  // entry would write "payment": the migration keeps YNAB's none, on every run.
+  // YNAB's API leaves none on the pair of a part it creates into a loan (lab L-54), and the
+  // migration keeps it, on every run (YR-38).
   it("keeps no debt type on a loan side where YNAB holds none", () => {
     const { p, movements } = richPlan();
     const withPart = {
