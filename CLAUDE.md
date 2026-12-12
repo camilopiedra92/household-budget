@@ -5,6 +5,20 @@ person, each in one currency and shared with chosen people. It works offline on 
 phone and syncs without losing data. Features are built with Spec Kit, one at a time,
 under `specs/`.
 
+## Commands
+
+- `pnpm check`: everything CI runs (format, lint, type check, all tests).
+- `pnpm check:fast`: the same without the timing tests (tag `bench`).
+- `mise install` then `pnpm install` set up node, pnpm and gitleaks from `mise.toml`.
+
+## Where things live
+
+- `local-data/` (gitignored, never committed): the YNAB token, real exports and snapshots,
+  and local databases.
+- `packages/domain`: the pure engine and ontology (lint forbids I/O there);
+  `packages/store`: Postgres persistence; `packages/ynab-lab`: the only code that writes to
+  YNAB, and only to the Lab plan; `packages/ynab-migration`: reads YNAB.
+
 ## References
 
 - How real YNAB behaves: [docs/ynab-reference.md](docs/ynab-reference.md) is the register of

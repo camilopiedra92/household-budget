@@ -40,7 +40,7 @@ as `*.test.ts`.
       Cases (`eslint.config.test.ts`): constitution IV, a domain file importing `node:fs` fails lint; a domain file calling `Date.now()` fails lint; the same code under `packages/store` passes; constitution IX, an `eslint-disable` or `@ts-expect-error` without a description fails lint, and one with a description passes
 - [x] T004 Configure Vitest 5.1 (workspace projects for the three packages) and fast-check 4.11 in `vitest.config.ts`. `check` runs `prettier --check`, `eslint`, `tsc -b` and `vitest run`; `check:fast` excludes the benchmark (tag `bench`)
 - [x] T005 [P] Add CI in `.github/workflows/ci.yml`: mise-installed node, `pnpm install --frozen-lockfile`, `pnpm check`, and gitleaks over the full history (FR-026, constitution VII)
-- [ ] T006 [P] Add a `## Commands` section to `CLAUDE.md` naming `pnpm check` (what CI runs) and `pnpm check:fast`, plus a `## Where things live` line for `local-data/` (never committed)
+- [x] T006 [P] Add a `## Commands` section to `CLAUDE.md` naming `pnpm check` (what CI runs) and `pnpm check:fast`, plus a `## Where things live` line for `local-data/` (never committed)
 
 ---
 
