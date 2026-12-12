@@ -4,5 +4,17 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "~0.6.3",
+    "@ynab-v2/domain": "workspace:*",
+    "drizzle-orm": "~0.45.4"
+  },
+  "devDependencies": {
+    "drizzle-kit": "~0.31.11"
+  },
+  "scripts": {
+    "db:generate": "drizzle-kit generate",
+    "db:verify": "drizzle-kit generate && git diff --exit-code -- drizzle && test -z \"$(git ls-files --others --exclude-standard -- drizzle)\""
   }
 }

@@ -7,18 +7,25 @@ import { f, optional, type FieldSpec } from "./fields.ts";
  * tables (packages/store) and Action validation derive from these declarations. Only facts
  * appear here; derived figures are Functions (constitution II).
  */
+/** A uniqueness rule, optionally limited to rows whose fields hold the listed values. */
+export interface UniqueRule<F> {
+  readonly fields: readonly (keyof F & string)[];
+  readonly when?: Partial<Record<keyof F & string, readonly (string | boolean)[]>>;
+}
+
 export interface ObjectType<F extends Record<string, FieldSpec<unknown>>> {
   readonly name: string;
   readonly fields: F;
   /** Primary key columns. */
   readonly key: readonly (keyof F & string)[];
+  readonly unique: readonly UniqueRule<F>[];
 }
 
 const objectType = <F extends Record<string, FieldSpec<unknown>>>(
   name: string,
   fields: F,
-  key: readonly (keyof F & string)[] = ["id"],
-): ObjectType<F> => ({ name, fields, key });
+  options: { key?: readonly (keyof F & string)[]; unique?: readonly UniqueRule<F>[] } = {},
+): ObjectType<F> => ({ name, fields, key: options.key ?? ["id"], unique: options.unique ?? [] });
 
 export const accountTypes = [
   "checking",
@@ -113,20 +120,30 @@ export const objectTypes = {
     timeZone: f.text(),
     firstMonth: f.month(),
   }),
-  PlanMember: objectType("PlanMember", { planId: f.ref("Plan"), personId: f.ref("Person") }, [
-    "planId",
-    "personId",
-  ]),
-  Account: objectType("Account", {
-    id: f.id(),
-    planId: f.ref("Plan"),
-    name: f.text(),
-    type: f.enum(accountTypes),
-    closed: f.bool(),
-    note: optional(f.text()),
-    lastReconciledAt: optional(f.timestamp()),
-    loanDetails: optional(f.json(loanDetails)),
-  }),
+  PlanMember: objectType(
+    "PlanMember",
+    { planId: f.ref("Plan"), personId: f.ref("Person") },
+    {
+      key: ["planId", "personId"],
+    },
+  ),
+  Account: objectType(
+    "Account",
+    {
+      id: f.id(),
+      planId: f.ref("Plan"),
+      name: f.text(),
+      type: f.enum(accountTypes),
+      closed: f.bool(),
+      note: optional(f.text()),
+      lastReconciledAt: optional(f.timestamp()),
+      loanDetails: optional(f.json(loanDetails)),
+    },
+    {
+      // data-model Account.name: unique among open accounts in the plan.
+      unique: [{ fields: ["planId", "name"], when: { closed: [false] } }],
+    },
+  ),
   CategoryGroup: objectType("CategoryGroup", {
     id: f.id(),
     planId: f.ref("Plan"),
@@ -135,17 +152,28 @@ export const objectTypes = {
     sortOrder: f.int(),
     kind: f.enum(["standard", "internal", "creditCardPayments"]),
   }),
-  Category: objectType("Category", {
-    id: f.id(),
-    planId: f.ref("Plan"),
-    groupId: f.ref("CategoryGroup"),
-    name: f.text(),
-    hidden: f.bool(),
-    sortOrder: f.int(),
-    kind: f.enum(["standard", "readyToAssignInflow", "uncategorized", "creditCardPayment"]),
-    linkedAccountId: optional(f.ref("Account")),
-    note: optional(f.text()),
-  }),
+  Category: objectType(
+    "Category",
+    {
+      id: f.id(),
+      planId: f.ref("Plan"),
+      groupId: f.ref("CategoryGroup"),
+      name: f.text(),
+      hidden: f.bool(),
+      sortOrder: f.int(),
+      kind: f.enum(["standard", "readyToAssignInflow", "uncategorized", "creditCardPayment"]),
+      linkedAccountId: optional(f.ref("Account")),
+      note: optional(f.text()),
+    },
+    {
+      unique: [
+        // data-model Category.kind: one Ready to Assign inflow and one Uncategorized per plan.
+        { fields: ["planId", "kind"], when: { kind: ["readyToAssignInflow", "uncategorized"] } },
+        // FR-006: exactly one payment category per credit card or line of credit.
+        { fields: ["linkedAccountId"], when: { kind: ["creditCardPayment"] } },
+      ],
+    },
+  ),
   Payee: objectType("Payee", {
     id: f.id(),
     planId: f.ref("Plan"),
@@ -193,7 +221,7 @@ export const objectTypes = {
   Assignment: objectType(
     "Assignment",
     { planId: f.ref("Plan"), categoryId: f.ref("Category"), month: f.month(), amount: f.money() },
-    ["planId", "categoryId", "month"],
+    { key: ["planId", "categoryId", "month"] },
   ),
   MoneyMovementGroup: objectType("MoneyMovementGroup", {
     id: f.id(),
@@ -216,10 +244,13 @@ export const objectTypes = {
     performedBy: optional(f.text()),
     source: f.enum(moneyMovementSources),
   }),
-  MonthNote: objectType("MonthNote", { planId: f.ref("Plan"), month: f.month(), note: f.text() }, [
-    "planId",
-    "month",
-  ]),
+  MonthNote: objectType(
+    "MonthNote",
+    { planId: f.ref("Plan"), month: f.month(), note: f.text() },
+    {
+      key: ["planId", "month"],
+    },
+  ),
   Operation: objectType("Operation", {
     id: f.id(),
     planId: f.ref("Plan"),
@@ -237,7 +268,7 @@ export const objectTypes = {
       serverKnowledge: f.int(),
       lastRunAt: f.timestamp(),
     },
-    ["planId"],
+    { key: ["planId"] },
   ),
 } as const;
 
@@ -250,3 +281,17 @@ export function schemaOf(name: ObjectTypeName): z.ZodObject {
     Object.fromEntries(Object.entries(fields).map(([key, spec]) => [key, spec.schema])),
   );
 }
+
+/** The ontology seen without its per-type field names: what derivations (storage) iterate. */
+export interface AnyObjectType {
+  readonly name: string;
+  readonly fields: Readonly<Record<string, FieldSpec<unknown>>>;
+  readonly key: readonly string[];
+  readonly unique: readonly {
+    readonly fields: readonly string[];
+    readonly when?: Readonly<Partial<Record<string, readonly (string | boolean)[]>>>;
+  }[];
+}
+
+/** Every Object Type, in declaration order: a referenced type always precedes its referrers. */
+export const ontology: readonly AnyObjectType[] = Object.values(objectTypes);
