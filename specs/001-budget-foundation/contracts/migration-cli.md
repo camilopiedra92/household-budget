@@ -6,7 +6,8 @@ Run from the repository root. The token and the reference exports are read from
 ## `pnpm ynab-snapshot --ynab-plan <ynab-plan-id> --out <export-dir>`
 
 Run right after exporting the plan from YNAB. It saves `months.json` (YNAB's month figures,
-including `to_be_budgeted`) and `server-knowledge.json` into the export folder. Read-only.
+including `to_be_budgeted`), `server-knowledge.json` and `currency-format.json` (the plan's
+`currency_format`) into the export folder. Read-only.
 
 ## `pnpm migrate --ynab-plan <ynab-plan-id> [--plan <plan-id>]`
 
@@ -26,8 +27,10 @@ including `to_be_budgeted`) and `server-knowledge.json` into the export folder. 
   since the export, it refuses to judge (exit 3) and asks for a fresh export.
 - Compares `monthFigures` with `<dir>/*Plan.csv` for every category and month: assigned,
   activity and available, exact to the milliunit.
-  - CSV amounts are parsed as text: strip the currency symbol and group separator, read the
-    decimal separator, and convert to integer milliunits without floating point. A value that
+  - CSV amounts are parsed as text. The symbol, its position, and the group and decimal
+    separators come from `<dir>/currency-format.json`. A negative is a leading `-` before or
+    after the symbol. The value converts to integer milliunits without floating point.
+    Anything else does not parse. A value that
     does not parse is reported as a difference, never skipped.
   - A Plan.csv row matches a category by (group name, category name), compared byte for byte
     with trailing spaces included. A key that matches no category or several is reported as a

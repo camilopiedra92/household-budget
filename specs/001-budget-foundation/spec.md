@@ -86,6 +86,10 @@ outcome YNAB's documentation gives for the same situation.
     plan holds, **When** figures are computed, **Then** that future month's Ready to Assign is
     negative while this month's stays 0
     ([When Ready to Assign is Negative](https://support.ynab.com/en_us/when-ready-to-assign-is-negative-an-overview-HylZA0zCc)).
+15. **Given** 0 available in Dining, **When** in one month 50 is spent from checking and a
+    credit card refund of 20 is categorised to Dining, **Then** Dining shows -30, all of it
+    cash overspending (none is credit overspending), and next month's Ready to Assign is 30
+    lower (research R8, H2).
 
 ---
 
@@ -104,12 +108,12 @@ register exports for the same plan and date; it must report zero differences.
 
 **Acceptance Scenarios**:
 
-1. **Given** the shared household plan as exported on 2026-12-12 (the 2026 fresh start),
-   **When** it is migrated, **Then** for every category and every month in YNAB's plan export
+1. **Given** the shared household plan (the 2026 fresh start) with a fresh export and its
+   snapshot, **When** it is migrated, **Then** for every category and every month in YNAB's plan export
    the assigned, activity and available figures match exactly, and every account's balance
    matches YNAB's.
-2. **Given** the shared household plan as exported on 2026-02-09 (June 2022 to February
-   2026), **When** it is migrated, **Then** the same exact match holds for every category and
+2. **Given** the archived shared household plan (June 2022 to its archiving on 2026-03-02)
+   with a fresh export and its snapshot, **When** it is migrated, **Then** the same exact match holds for every category and
    month in that export.
 3. **Given** a plan that has already been migrated, **When** the migration runs again on
    the same YNAB plan, **Then** nothing in the plan changes.
@@ -146,8 +150,8 @@ membership is recorded as chosen.
    person is recorded as a member of that plan only.
 3. **Given** a member who is not the owner, **When** they try to change the plan's
    membership, **Then** the change is refused.
-4. **Given** a plan, **When** its currency is set, **Then** every amount in the plan is in
-   that currency and is held exactly to that currency's precision.
+4. **Given** a plan, **When** its currency and decimal places are set, **Then** every amount
+   in the plan is in that currency and is held exactly to the plan's precision.
 
 ---
 
@@ -309,7 +313,7 @@ reason and that the plan's facts are unchanged.
 - **FR-021**: Every applied operation MUST be recorded with who issued it, when, its input,
   and the fact changes it applied, including the full prior state of anything it updated or
   deleted. A migration is recorded with the member who ran it.
-- **FR-022a**: While an operation or a migration batch is being applied to a plan, any other
+- **FR-021a**: While an operation or a migration batch is being applied to a plan, any other
   write to that plan MUST wait until it finishes. In this feature only the migration writes;
   rules for concurrent edits from devices arrive with sync.
 
@@ -367,7 +371,7 @@ reason and that the plan's facts are unchanged.
   the export and the migration's read. The reconciliation checks this and refuses to judge
   otherwise; a fresh export is then taken.
 - **SC-002**: The same exact match, under the same condition, for the archived plan (June 2022
-  to the 2026-03-02 fresh start).
+  to its archiving on 2026-03-02).
 - **SC-003**: Ready to Assign for every month of both migrated plans, past months included,
   matches YNAB's month figures saved together with the export.
 - **SC-004**: Re-running a migration on an unchanged YNAB plan changes 0 facts.

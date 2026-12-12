@@ -9,7 +9,7 @@ later screens, sync, the public API, and in this feature the migration.
 |---|---|---|
 | operationId | uuid | chosen by the issuer; a repeat returns the first result and applies nothing (FR-020) |
 | planId | uuid | the plan the Action targets |
-| actor | text | person id, or `migration:ynab` |
+| actor | text | person id, or `migration:ynab:<personId>` for the member who ran a migration |
 | action | name | one of the Actions below |
 | input | object | validated against that Action's schema |
 
@@ -23,7 +23,7 @@ English text for logs; screens localise them by `code`.
 
 | Code | When |
 |---|---|
-| `amount.precision` | the amount is not a multiple of the currency's step |
+| `amount.precision` | the amount is not a multiple of the plan's step |
 | `amount.unsafe` | the amount is outside ±(2^53−1) milliunits |
 | `split.parts` | a split has fewer than two parts |
 | `delete.referenced` | a deletion would leave another fact pointing at the deleted entity |
@@ -39,9 +39,9 @@ English text for logs; screens localise them by `code`.
 
 | Action | Input (summary) | Effect |
 |---|---|---|
-| `createPlan` | name, currency, timeZone | Plan, plus the internal group with the `readyToAssignInflow` and `uncategorized` categories |
+| `createPlan` | name, currency, currencyDecimals, timeZone, firstMonth | Plan, plus the internal group with the `readyToAssignInflow` and `uncategorized` categories |
 | `addMember` / `removeMember` | personId | PlanMember |
-| `createAccount` | id, name, type, loanDetails? | Account, its transfer payee, and the payment category for a credit card |
+| `createAccount` | id, name, type, loanDetails? | Account, its transfer payee, and a payment category for a credit card or line of credit |
 | `updateAccount` | id, name?, closed?, note?, loanDetails? | Account |
 | `createCategoryGroup` / `updateCategoryGroup` | id, name, hidden, sortOrder | CategoryGroup |
 | `createCategory` / `updateCategory` | id, groupId, name, hidden, sortOrder, note? | Category |
@@ -52,13 +52,13 @@ English text for logs; screens localise them by `code`.
 | `assign` | categoryId, month, amount | Assignment set to the amount |
 | `moveMoney` | month, from?, to?, amount | two Assignment changes plus a MoneyMovement |
 | `recordMoneyMovement` | id, month, from?, to?, amount, movedAt | the MoneyMovement history row only (migration) |
-| `deleteCategory` / `deleteCategoryGroup` / `deletePayee` / `deleteAccount` | id | removes the entity; refused with `delete.referenced` while any fact refers to it |
+| `deleteCategory` / `deleteCategoryGroup` / `deletePayee` / `deleteAccount` | id | removes the entity; `deleteAccount` also removes its own transfer payee and, for a credit card or line of credit, its payment category. Refused with `delete.referenced` only while another fact (a transaction, a split part, an assignment) refers to any of them |
 | `recordMigrationRun` | ynabPlanId, serverKnowledge | MigrationSource; last Action of a migration batch |
 
 The migration issues these same Actions. Its batch is applied in one transaction (FR-024).
 Within a batch, updates come before deletions, so references are moved before the deleted
 entity goes. Applying an Action or a batch locks the plan's row, and any other write to that
-plan waits (FR-022a).
+plan waits (FR-021a).
 
 Every applied Action writes one Operation row, with its input and the fact changes it made,
 including the prior state of updated and deleted rows (FR-021).

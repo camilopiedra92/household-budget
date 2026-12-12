@@ -163,11 +163,13 @@ support articles. The approach and its alternatives come from the brainstorm of 
 - **Snapshot for judging**: right after exporting from YNAB, `pnpm ynab-snapshot` saves the
   months response (`months.json`) and the `server_knowledge` next to the export. A
   reconciliation is judged only if a delta from that knowledge is empty, which means YNAB
-  recorded no change since the export (SC-001 to SC-003).
+  recorded no change since the export (SC-001 to SC-003). It also saves the plan's
+  `currency_format` as `currency-format.json` for parsing the CSV amounts.
 - **Reference plans** (`list_plans`, 2026-12-12):
   - the shared plan (0195c5b2…), which matches the 2026-12-12 export.
-  - the archived shared plan (0195c5b3…), which matches the 2026-02-09
-    export.
+  - the archived shared plan (0195c5b3…). The 2026-02-09 export came from
+    this plan, but the plan was modified afterwards (last modified 2026-11-11), so judging it
+    needs a fresh export and snapshot.
 
 ## R8. Engine algorithm (hypotheses verified by the oracles)
 
@@ -201,7 +203,9 @@ The rules:
   [When the Month Rolls Over](https://support.ynab.com/en_us/when-the-month-rolls-over-a-guide-rkyyd6qC9)).
   The Ready to Assign inflow category has no available amount, because its amounts feed H5.
 - **H2. Cash first**:
-  - `cashOverspending(c,m) = max(0, -(carry + assigned + cashActivity))`;
+  - `cashOverspending(c,m) = min(max(0, -(carry + assigned + cashActivity)), max(0, -available(c,m)))`,
+    so that a card refund in the same month can never make cash overspending exceed the
+    total (spec scenario 15);
   - `creditOverspending(c,m) = max(0, -available(c,m)) - cashOverspending(c,m)`.
 
   If cashOverspending > 0, the category is shown as cash-overspent. Only cashOverspending
@@ -232,8 +236,9 @@ The rules:
   past ones included, and SC-003 checks it against `to_be_budgeted` for every month
   ([When Ready to Assign is Negative](https://support.ynab.com/en_us/when-ready-to-assign-is-negative-an-overview-HylZA0zCc)).
 - **H6. Uncategorised**: amounts with no category (and not a transfer between two budget
-  accounts) are activity of the Uncategorized category, and a negative available there is
-  cash overspending. A transfer to a tracking or loan account counts under the category it
+  accounts) are activity of the Uncategorized category. Its available follows H1 with no
+  assignments (carry + activity), and a negative available there is cash overspending.
+  The first candidate if the oracle disagrees: available equals that month's activity alone. A transfer to a tracking or loan account counts under the category it
   carries, like any outflow. No article details this. The oracle decides it, and it is
   recorded as untested if neither reference plan holds such amounts.
 - **Invariant (property test)**: for any month, the sum of available over all categories,

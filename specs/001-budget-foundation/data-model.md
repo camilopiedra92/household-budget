@@ -73,7 +73,7 @@ Conventions:
 | hidden | bool | |
 | sortOrder | int | |
 | kind | enum `standard` \| `readyToAssignInflow` \| `uncategorized` \| `creditCardPayment` | exactly one `readyToAssignInflow` and one `uncategorized` per plan |
-| linkedAccountId | ref Account? | required iff kind = `creditCardPayment` (one per credit card, FR-006), or set when paired to a loan (FR-005) |
+| linkedAccountId | ref Account? | required iff kind = `creditCardPayment` (one per credit card or line of credit, FR-006), or set when paired to a loan (FR-005) |
 | note | text? | |
 
 ### Payee
@@ -93,7 +93,7 @@ Conventions:
 | planId | ref Plan | |
 | accountId | ref Account | same plan |
 | date | IsoDate | ≤ plan's today (FR-014) |
-| amount | Money | fits the currency's precision |
+| amount | Money | a whole multiple of the plan's step (FR-002) |
 | payeeId | ref Payee? | |
 | categoryId | ref Category? | null for splits and for transfers that need none |
 | transferAccountId | ref Account? | set for transfers |
@@ -186,7 +186,7 @@ Transaction (transfer pair) · Transaction → Subtransaction · Payee → Accou
 ## Validation rules (Action preconditions)
 
 - A reference resolves within the same plan (FR-004).
-- An amount is a multiple of the currency's step; a split's parts sum exactly to the whole.
+- An amount is a multiple of the plan's step (10^(3−currencyDecimals) milliunits); a split's parts sum exactly to the whole.
 - The date is ≤ today in the plan's time zone.
 - Transfers:
   - between two budget accounts → no category;
