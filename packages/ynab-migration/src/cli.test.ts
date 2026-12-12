@@ -2,7 +2,10 @@ import { openDatabase } from "@ynab-v2/store";
 import { RateLimited } from "@ynab-v2/ynab-api";
 import { describe, expect, it } from "vitest";
 import type { MoneyMovement, PlanDetail } from "ynab";
-import { migrate, type MigrateIo } from "./cli.ts";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { migrate, snapshot, type MigrateIo } from "./cli.ts";
 import { id, richPlan, tx } from "./ynab-fixtures.ts";
 import type { YnabReader } from "./ynab-client.ts";
 
@@ -35,6 +38,12 @@ function fakeYnab() {
     moneyMovements: () => Promise.resolve(state.movements),
     moneyMovementGroups: () => Promise.resolve([]),
     userId: () => Promise.resolve(owner),
+    months: () =>
+      Promise.resolve({
+        months: [{ month: "2026-11-01", to_be_budgeted: 5_000, deleted: false }],
+        serverKnowledge: state.knowledge,
+      } as unknown as Awaited<ReturnType<YnabReader["months"]>>),
+    currencyFormat: () => Promise.resolve(state.full.currency_format ?? null),
   };
   return { state, reader };
 }
@@ -116,5 +125,25 @@ describe("pnpm migrate (T043, contracts/migration-cli.md)", () => {
     const result = await run();
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("1200");
+  });
+});
+
+describe("pnpm ynab-snapshot (T044, contracts/migration-cli.md)", () => {
+  it("writes YNAB's months, server knowledge and currency format into the export folder", async () => {
+    const { reader } = fakeYnab();
+    const outDir = await mkdtemp(path.join(tmpdir(), "ynab-snapshot-"));
+    const result = await snapshot({ ynabPlanId: planId, outDir }, { reader });
+    expect(result.code).toBe(0);
+    const read = async (name: string) =>
+      JSON.parse(await readFile(path.join(outDir, name), "utf8")) as unknown;
+    expect(await read("months.json")).toEqual([
+      { month: "2026-11-01", to_be_budgeted: 5_000, deleted: false },
+    ]);
+    expect(await read("server-knowledge.json")).toBe(7);
+    expect(await read("currency-format.json")).toMatchObject({
+      iso_code: "COP",
+      decimal_separator: ",",
+      group_separator: ".",
+    });
   });
 });

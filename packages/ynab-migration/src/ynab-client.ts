@@ -3,6 +3,9 @@ import {
   MoneyMovementsApi,
   PlansApi,
   UserApi,
+  MonthsApi,
+  type CurrencyFormat,
+  type MonthSummary,
   type MoneyMovement,
   type MoneyMovementGroup,
   type PlanDetail,
@@ -24,6 +27,9 @@ export interface YnabReader {
   moneyMovementGroups(planId: string): Promise<MoneyMovementGroup[]>;
   /** The YNAB user behind the token: the migrated plan's owner (research.md R14). */
   userId(): Promise<string>;
+  /** YNAB's month figures, Ready to Assign included: the reconciliation's oracle. */
+  months(planId: string): Promise<{ months: MonthSummary[]; serverKnowledge: number }>;
+  currencyFormat(planId: string): Promise<CurrencyFormat | null>;
 }
 
 /** Reads the token from `local-data/.env` (loaded with `node --env-file`). */
@@ -41,6 +47,7 @@ export function createYnabReader(config: MigrationConfig): YnabReader {
   const plans = new PlansApi(configuration);
   const movements = new MoneyMovementsApi(configuration);
   const user = new UserApi(configuration);
+  const months = new MonthsApi(configuration);
   return {
     async plan(planId, knowledge) {
       const response = await call(() => plans.getPlanById(planId, knowledge));
@@ -55,6 +62,15 @@ export function createYnabReader(config: MigrationConfig): YnabReader {
     },
     async userId() {
       return (await call(() => user.getUser())).data.user.id;
+    },
+    async months(planId) {
+      const response = await call(() => months.getPlanMonths(planId));
+      return { months: response.data.months, serverKnowledge: response.data.server_knowledge };
+    },
+    async currencyFormat(planId) {
+      return (
+        (await call(() => plans.getPlanSettingsById(planId))).data.settings.currency_format ?? null
+      );
     },
   };
 }

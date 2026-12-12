@@ -21,6 +21,12 @@ function recordingYnab() {
   const fetch = vi.fn<typeof globalThis.fetch>((input, init) => {
     const url = urlOf(input);
     requests.push({ method: init?.method ?? "GET", url });
+    if (url.endsWith("/months")) {
+      return Promise.resolve(json(200, { data: { months: [], server_knowledge: 7 } }));
+    }
+    if (url.endsWith("/settings")) {
+      return Promise.resolve(json(200, { data: { settings: { currency_format: null } } }));
+    }
     if (url.endsWith("/user")) {
       return Promise.resolve(json(200, { data: { user: { id: plan } } }));
     }
@@ -71,7 +77,9 @@ describe("YNAB reader (T040, FR-027)", () => {
     await reader.moneyMovements(plan);
     await reader.moneyMovementGroups(plan);
     await reader.userId();
-    expect(requests).toHaveLength(5);
+    await reader.months(plan);
+    await reader.currencyFormat(plan);
+    expect(requests).toHaveLength(7);
     expect(new Set(requests.map((r) => r.method))).toEqual(new Set(["GET"]));
   });
 

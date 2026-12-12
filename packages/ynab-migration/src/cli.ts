@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { createPerson, migrationActor } from "@ynab-v2/domain";
 import {
   applyBatch,
@@ -120,6 +122,35 @@ export async function migrate(input: MigrateInput, io: MigrateIo): Promise<Comma
     return { code: 0, stdout: JSON.stringify(summary), stderr: "" };
   } catch (error) {
     if (error instanceof MigrationRefused) return failed(1, error.message);
+    if (error instanceof RateLimited || error instanceof YnabApiError) {
+      return failed(2, error.message);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Saves what the reconciliation compares beside a fresh YNAB export: YNAB's month figures, the
+ * plan's server knowledge, which tells later whether YNAB changed since, and its currency
+ * format, which parses the CSV amounts (contracts/migration-cli.md). Reads only.
+ */
+export async function snapshot(
+  input: { readonly ynabPlanId: string; readonly outDir: string },
+  io: { readonly reader: YnabReader },
+): Promise<CommandResult> {
+  try {
+    const [{ months, serverKnowledge }, currencyFormat] = await Promise.all([
+      io.reader.months(input.ynabPlanId),
+      io.reader.currencyFormat(input.ynabPlanId),
+    ]);
+    if (currencyFormat === null) return failed(1, "YNAB sent no currency format for the plan");
+    const save = (name: string, value: unknown) =>
+      writeFile(path.join(input.outDir, name), `${JSON.stringify(value, null, 2)}\n`);
+    await save("months.json", months);
+    await save("server-knowledge.json", serverKnowledge);
+    await save("currency-format.json", currencyFormat);
+    return { code: 0, stdout: `saved 3 files in ${input.outDir}`, stderr: "" };
+  } catch (error) {
     if (error instanceof RateLimited || error instanceof YnabApiError) {
       return failed(2, error.message);
     }

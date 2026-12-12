@@ -14,6 +14,7 @@
   },
   "scripts": {
     "parity:ynab-info": "node scripts/parity-ynab-info.ts",
-    "migrate": "node --env-file=../../local-data/.env src/main.ts migrate"
+    "migrate": "node --env-file=../../local-data/.env src/main.ts migrate",
+    "ynab-snapshot": "node --env-file=../../local-data/.env src/main.ts ynab-snapshot"
   }
 }
