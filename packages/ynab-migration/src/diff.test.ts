@@ -183,7 +183,10 @@ describe("a later run applies exactly YNAB's differences (T042, FR-023)", () => 
           approved: true,
         },
       ],
-      ["updateTransaction", { transactionId: id(50), amount: -12_000, memo: "más" }],
+      [
+        "updateTransaction",
+        { transactionId: id(50), amount: -12_000, memo: "más", sideOnly: true },
+      ],
       ["deleteTransaction", { transactionId: id(51) }],
       ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 8, ranAt: now }],
     ]);

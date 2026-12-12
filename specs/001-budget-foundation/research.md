@@ -456,3 +456,25 @@ feature created one, and the `migrate` contract named no owner.
     must match, and the run's actor would no longer follow from the token. Rejected.
   - _Record the person's Operation under the new plan_: the person exists before and apart
     from that plan, and the row would be wrong for a second plan. Rejected.
+
+## R15. Memo and flag are stored per side of a pair
+
+Found at the feature's close (T051, 2026-12-12): the migration recorded a pair's second side
+through `updateTransaction`, whose edit writes memo and flag on both sides (YR-32, YR-33), so
+the first side took the second's values. The active real plan held 14 transfer pairs whose
+flags differ and 6 split parts whose memo differs from their pair's; all 20 were lost
+silently, since reconciliation compares figures only.
+
+- **Decision**: memo and flag are stored per row, as YNAB holds them. `updateTransaction`
+  takes `sideOnly: true` to write them on that row alone; without it, the edit behaves as
+  YNAB's web app (both sides). The migration sends it on every edit that writes a memo or a
+  flag. Evidence: lab L-53 (an API edit keeps the other side's flag; an API-created transfer's
+  other side gets no flag) and the real-plan counts above.
+- **Alternatives considered**:
+  - _Refuse a run whose sides differ_ (converge's first proposal): the active real plan could
+    no longer be migrated. Rejected.
+  - _A migration-only Action that writes one row_: a second write path for the same fields,
+    with its own preconditions to keep in step. Rejected (constitution III).
+  - _Record both sides' own fields in `recordTransaction`_: covers a first migration but not a
+    delta that changes one side's flag (an API edit), which still needs a per-row edit.
+    Rejected.

@@ -427,14 +427,22 @@ const transactionPatch = transactionInput
     transactionId: f.id().schema,
     /** Replaces the parts; an empty list makes the transaction whole again. */
     subtransactions: z.array(partInput).optional(),
+    /**
+     * Memo and flag are stored per side. YNAB's web app writes an edit of them on both sides
+     * (lab YR-32, YR-33); its API writes a flag on one side (lab L-53, 2026-12-12), and a real
+     * plan holds pairs that differ. `sideOnly` writes them on this row alone, as YNAB holds
+     * them: the migration's write. Without it the edit behaves as the web app's.
+     */
+    sideOnly: z.literal(true).optional(),
   });
 type TransactionPatch = z.infer<typeof transactionPatch>;
 
 function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): TransactionInput {
   const { subtransactions, ...fields } = patch;
   // Absent and undefined both mean "unchanged"; null clears. fromEntries loses the key types.
+  // sideOnly says how to write the edit, not what the transaction holds.
   const defined = Object.fromEntries(
-    Object.entries(fields).filter(([, value]) => value !== undefined),
+    Object.entries(fields).filter(([key, value]) => value !== undefined && key !== "sideOnly"),
   ) as Partial<Omit<TransactionInput, "subtransactions">>;
   const next: TransactionInput = { ...currentInput(state, tx), ...defined };
   // Ending a transfer ends its pair, unless the edit names a new one.
@@ -464,6 +472,7 @@ function diff(
   state: PlanState,
   before: TransactionRow,
   after: readonly FactChange[],
+  sideOnly = false,
 ): FactChange[] {
   const { parts, pairs } = ownedRows(state, before);
   const old = new Map<string, Row>(
@@ -498,6 +507,10 @@ function diff(
     if (isPair) for (const field of pairOwnFields) row[field] = prior[field];
     // A split part's pair keeps its flag; the part has none to share (lab YR-33, 2026-12-12).
     if (ofPart) row["flagColor"] = prior["flagColor"];
+    if (sideOnly && isPair) {
+      row["memo"] = prior["memo"];
+      row["flagColor"] = prior["flagColor"];
+    }
     const changed = Object.entries(row).filter(([key, value]) => prior[key] !== value);
     if (changed.length > 0)
       writes.push({ op: "update", type: change.type, row: { id, ...Object.fromEntries(changed) } });
@@ -518,7 +531,8 @@ function partPairEdit(state: PlanState, patch: TransactionPatch): FactChange[] {
   if (pair === undefined || part === undefined) throw new Error("not a split part's pair");
   const prior = pair as unknown as Row;
   const changed = Object.entries(patch).filter(
-    ([key, value]) => key !== "transactionId" && value !== undefined && prior[key] !== value,
+    ([key, value]) =>
+      key !== "transactionId" && key !== "sideOnly" && value !== undefined && prior[key] !== value,
   );
   const changes: FactChange[] = [];
   if (changed.length > 0) {
@@ -528,7 +542,7 @@ function partPairEdit(state: PlanState, patch: TransactionPatch): FactChange[] {
       row: { id: pair.id, ...Object.fromEntries(changed) },
     });
   }
-  if (patch.memo !== undefined && patch.memo !== part.memo) {
+  if (patch.sideOnly !== true && patch.memo !== undefined && patch.memo !== part.memo) {
     changes.push({ op: "update", type: "Subtransaction", row: { id: part.id, memo: patch.memo } });
   }
   return changes;
@@ -543,7 +557,11 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
       const pair = state.transactions.find((t) => t.id === patch.transactionId) as unknown as Row;
       // A field resent at its current value changes nothing, so a client may send the whole row.
       const locked = Object.entries(patch).filter(
-        ([key, value]) => value !== undefined && !partPairFields.has(key) && pair[key] !== value,
+        ([key, value]) =>
+          value !== undefined &&
+          key !== "sideOnly" &&
+          !partPairFields.has(key) &&
+          pair[key] !== value,
       );
       return locked.length === 0
         ? checkRef(state.transactions, patch.transactionId, state.plan.id, "Transaction")
@@ -559,7 +577,12 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
     if (isSplitPartPair(state, patch.transactionId)) return partPairEdit(state, patch);
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) throw new Error(tx.message);
-    return diff(state, tx, transactionChanges(state, merged(state, tx, patch)));
+    return diff(
+      state,
+      tx,
+      transactionChanges(state, merged(state, tx, patch)),
+      patch.sideOnly === true,
+    );
   },
 });
 

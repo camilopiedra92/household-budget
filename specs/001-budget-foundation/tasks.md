@@ -254,3 +254,11 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
 2. Then US4 (safe writes), then US3 (plans), then US2 (the real-data proof).
 3. Every story closes with its review before the next begins. The feature closes with the
    full checks, converge, and one whole-branch review.
+
+---
+
+## Phase 8: Convergence
+
+- [x] T051 [US2] Keep each side's own memo and flag when migrating a transfer or a split part's pair (FR-017, FR-022, constitution VI) in `packages/domain/src/actions/transactions.ts` and `packages/ynab-migration/src/map.ts`
+      Cases (`transaction-edits.test.ts`, `map.test.ts`): an edit with `sideOnly` writes memo and flag on its row alone, for a transfer side and for a split part's pair; a first migration keeps a pair's two flags and a part's and its pair's two memos, and a re-run changes nothing; a delta carrying one side's new flag leaves the other's.
+      Converge proposed refusing such a run; the evidence decided otherwise (research R15, lab L-53): the active real plan held 20 such rows. Outcome 2026-12-12: both real plans migrated into an empty database match YNAB on every transaction's memo and flag (1,627 and 5,495, none missing) and reconcile with 0 differences.

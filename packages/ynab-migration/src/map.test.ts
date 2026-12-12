@@ -282,6 +282,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           cleared: "cleared",
           approved: false,
           flagColor: null,
+          sideOnly: true,
         },
       ],
     ]);
@@ -330,7 +331,13 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
       ],
       [
         "updateTransaction",
-        { transactionId: id(71), cleared: "uncleared", approved: true, flagColor: null },
+        {
+          transactionId: id(71),
+          cleared: "uncleared",
+          approved: true,
+          flagColor: null,
+          sideOnly: true,
+        },
       ],
     ]);
   });
@@ -564,6 +571,60 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
       ["updateTransaction", { transactionId: id(81), cleared: "cleared" }],
       run(8),
     ]);
+  });
+
+  // YNAB stores memo and flag per side (YR-32, YR-33, lab L-53): a real plan held 14 transfer
+  // pairs whose flags differ and 6 split parts whose memo differs from their pair's (2026-12-12).
+  it("keeps each side's own flag and memo, as YNAB holds them, on every run (FR-022, L-53)", () => {
+    const { p, movements } = richPlan();
+    const farSide = tx(81, 31, 40_000, { payee_id: id(130), memo: "far side" });
+    const sides = {
+      ...p,
+      transactions: [
+        ...(p.transactions ?? []).map((t) =>
+          t.id === id(52)
+            ? { ...t, flag_color: "red" }
+            : t.id === id(53)
+              ? { ...t, flag_color: "blue" }
+              : t,
+        ),
+        farSide,
+        tx(80, 30, -100_000, { category_id: null }),
+      ],
+      subtransactions: [
+        ...(p.subtransactions ?? []),
+        part(82, 80, -60_000, { category_id: id(23) }),
+        part(83, 80, -40_000, {
+          transfer_account_id: id(31),
+          payee_id: id(131),
+          transfer_transaction_id: id(81),
+          memo: "part",
+        }),
+      ],
+    } as PlanDetail;
+    const full = read(sides, { moneyMovements: movements });
+    const state = applySteps(planToSteps(full, options), actor, "2026-12-12");
+    const flag = (n: number) => state.transactions.find((t) => t.id === id(n))?.flagColor;
+    expect([flag(52), flag(53)]).toEqual(["red", "blue"]);
+    expect(state.transactions.find((t) => t.id === id(81))?.memo).toBe("far side");
+    expect(state.subtransactions.find((t) => t.id === id(83))?.memo).toBe("part");
+    expect(planToSteps(full, options, state).map((s) => s.action.name)).toEqual([
+      "recordMigrationRun",
+    ]);
+
+    // A delta carrying one side's new flag leaves the other side's (an API edit, L-53).
+    const delta = read(
+      {
+        id: id(2),
+        transactions: [
+          { ...(sides.transactions ?? []).find((t) => t.id === id(53)), flag_color: "purple" },
+        ],
+      } as unknown as PlanDetail,
+      { serverKnowledge: 8 },
+    );
+    const after = applySteps(planToSteps(delta, options, state), actor, "2026-12-12", state);
+    const flagAfter = (n: number) => after.transactions.find((t) => t.id === id(n))?.flagColor;
+    expect([flagAfter(52), flagAfter(53)]).toEqual(["red", "purple"]);
   });
 
   it("carries a card payment category's hidden flag, set and cleared on later runs (observed 2026-12-12)", () => {

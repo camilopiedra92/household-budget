@@ -147,6 +147,25 @@ describe("updateTransaction", () => {
     });
   });
 
+  // YNAB stores memo and flag per side: an API edit of one side's flag leaves the other's
+  // (lab L-53, 2026-12-12), and a real plan holds pairs whose flags differ. The migration
+  // writes each side as YNAB holds it.
+  it("writes memo and flag on this side only when asked to (YR-32, L-53)", () => {
+    expect(
+      runAction(updateTransaction, state(), {
+        transactionId: a,
+        memo: "Rent",
+        flagColor: "red",
+        sideOnly: true,
+      }),
+    ).toEqual({
+      ok: true,
+      changes: [
+        { op: "update", type: "Transaction", row: { id: a, memo: "Rent", flagColor: "red" } },
+      ],
+    });
+  });
+
   it("edits from the pair's side as well", () => {
     expect(runAction(updateTransaction, state(), { transactionId: b, amount: 60_000 })).toEqual({
       ok: true,
@@ -220,6 +239,21 @@ describe("updateTransaction", () => {
         },
         { op: "update", type: "Subtransaction", row: { id: uuid(32), memo: "Savings" } },
       ],
+    });
+  });
+});
+
+describe("a split part's pair written on its side only (YR-33)", () => {
+  it("leaves the part's memo when asked to", () => {
+    expect(
+      runAction(updateTransaction, state(), {
+        transactionId: partPair,
+        memo: "Savings",
+        sideOnly: true,
+      }),
+    ).toEqual({
+      ok: true,
+      changes: [{ op: "update", type: "Transaction", row: { id: partPair, memo: "Savings" } }],
     });
   });
 });

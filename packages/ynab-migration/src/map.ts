@@ -571,6 +571,13 @@ function changed<T extends Record<string, unknown>>(
  * owns, so the other side of a deleted transfer, and a split part's pair, need no step of their
  * own: YNAB deletes a part's pair only by changing or deleting its split.
  */
+/**
+ * YNAB stores memo and flag per side (YR-32, YR-33): its API edits a flag on one side (lab L-53)
+ * and a real plan held pairs that differ. The migration writes them as YNAB holds each row.
+ */
+const sideOnly = (patch: object) =>
+  "memo" in patch || "flagColor" in patch ? { sideOnly: true as const } : {};
+
 function transactionSteps(
   transactions: readonly TransactionSummaryBase[],
   allParts: readonly SubTransactionBase[],
@@ -723,7 +730,7 @@ function transactionSteps(
     if ("transferTransactionId" in patch && k.transferTransactionId !== null)
       gone.add(k.transferTransactionId);
     if (Object.keys(patch).length > 0)
-      edits.push(step(updateTransaction, { transactionId: t.id, ...patch }));
+      edits.push(step(updateTransaction, { transactionId: t.id, ...patch, ...sideOnly(patch) }));
   }
   const ownEdits = current
     .filter((t) => created.has(t.id))
@@ -735,18 +742,19 @@ function transactionSteps(
         flagColor: flagOf(t.flag_color),
       };
       const k = known.transactions.get(t.id);
-      if (k === undefined)
-        return [
-          step(updateTransaction, {
-            transactionId: t.id,
-            ...given("memo", t.memo),
-            cleared: t.cleared,
-            approved: t.approved,
-            flagColor: own.flagColor,
-          }),
-        ];
+      if (k === undefined) {
+        const fields = {
+          ...given("memo", t.memo),
+          cleared: t.cleared,
+          approved: t.approved,
+          flagColor: own.flagColor,
+        };
+        return [step(updateTransaction, { transactionId: t.id, ...fields, ...sideOnly(fields) })];
+      }
       const patch = changed(own, k);
-      return patch === null ? [] : [step(updateTransaction, { transactionId: t.id, ...patch })];
+      return patch === null
+        ? []
+        : [step(updateTransaction, { transactionId: t.id, ...patch, ...sideOnly(patch) })];
     });
   const partPairs = new Set(known.parts.flatMap((p) => p.transferTransactionId ?? []));
   const deletes: MigrationStep[] = [];
