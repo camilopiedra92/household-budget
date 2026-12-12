@@ -17,7 +17,8 @@ export const upsertPayee = defineAction<PlanState, z.infer<typeof upsertInput>>(
   preconditions: (state, input) => {
     const existing = state.payees.find((p) => p.id === input.payeeId);
     return existing !== undefined && existing.planId !== state.plan.id
-      ? { code: "ref.crossPlan", message: `payee ${input.payeeId} belongs to another plan` }
+      ? // Answered as a missing payee: another plan's ids are never confirmed (YA-15).
+        { code: "ref.missing", message: `no Payee ${input.payeeId}` }
       : null;
   },
   apply: (state, input): FactChange[] => {

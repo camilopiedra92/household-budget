@@ -297,6 +297,22 @@ describe("every Action through the store (T035)", () => {
     expect(await counts()).toEqual(before);
   });
 
+  it("answers a reference to another plan's entity exactly as a missing one (FR-004, US4-AS3)", async () => {
+    const { run, counts } = await setup();
+    const before = await counts();
+    const foreign = await run(recordTransaction, tx(300, { categoryId: otherFood }));
+    const missing = await run(recordTransaction, tx(301, { categoryId: uuid(999) }));
+    expect(foreign).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing", message: `no Category ${otherFood}` },
+    });
+    expect(missing).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing", message: `no Category ${uuid(999)}` },
+    });
+    expect(await counts()).toEqual(before);
+  });
+
   it("applies a repeated operation id once (US4-AS5)", async () => {
     const { run, client } = await setup();
     const id = uuid(400);

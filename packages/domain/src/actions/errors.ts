@@ -6,7 +6,6 @@ export const errorCodes = [
   "split.sum",
   "split.parts",
   "date.future",
-  "ref.crossPlan",
   "ref.missing",
   "transfer.category",
   "loan.pairedCategory",

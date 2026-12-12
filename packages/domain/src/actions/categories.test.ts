@@ -51,7 +51,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     });
   });
 
-  it("refuses a category in a group of another plan (US4-AS3, ref.crossPlan)", () => {
+  it("refuses a group of another plan exactly as a missing one, revealing nothing (US4-AS3)", () => {
     const state = base();
     const foreign = {
       ...state,
@@ -76,7 +76,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
       }),
     ).toMatchObject({
       ok: false,
-      error: { code: "ref.crossPlan" },
+      error: { code: "ref.missing", message: `no CategoryGroup ${uuid(5)}` },
     });
   });
 

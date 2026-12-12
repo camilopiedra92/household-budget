@@ -182,7 +182,7 @@ reason and that the plan's facts are unchanged.
 2. **Given** a transaction of 300, **When** it is split into parts totalling 290, **Then**
    it is refused because the parts do not add up to the total.
 3. **Given** a category in one plan, **When** a transaction in another plan uses it,
-   **Then** it is refused.
+   **Then** it is refused exactly as if the category did not exist.
 4. **Given** a transfer between two budget accounts, **When** it is recorded with a
    category, **Then** it is refused, because such transfers carry no category.
 5. **Given** a fact recorded twice with the same identity, **When** the second arrives,
@@ -252,6 +252,8 @@ reason and that the plan's facts are unchanged.
   change membership.
 - **FR-004**: Each plan MUST hold its own accounts, category groups, categories, payees,
   transactions, assignments and money moves. No fact MAY refer to anything in another plan.
+  A reference to another plan's entity MUST be refused with the same answer as a reference
+  to one that does not exist.
 - **FR-005**: Accounts MUST be one of YNAB's types: budget accounts (checking, savings,
   cash, credit card, line of credit), tracking accounts (asset, liability), or loan accounts
   (mortgage, auto, student, personal, medical, other debt), with the behaviours YNAB documents
