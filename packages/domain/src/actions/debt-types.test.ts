@@ -246,3 +246,94 @@ describe("a debt type given on a split part's pair (FR-017, YR-33)", () => {
     ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
   });
 });
+
+describe("an entry that becomes a transfer takes the rule's debt type (YR-38)", () => {
+  const plainLoan = (amount: number, debtTransactionType: string) => ({
+    transactionId: tx,
+    accountId: loan,
+    date: "2026-12-10",
+    amount,
+    categoryId: null,
+    cleared: "cleared",
+    approved: true,
+    debtTransactionType,
+  });
+
+  it("gets charge when a plain loan outflow becomes a transfer out of the loan", () => {
+    const state = run(
+      ["record", plainLoan(-50_000, "interest")],
+      [
+        "update",
+        {
+          transactionId: tx,
+          transferAccountId: checking,
+          transferTransactionId: pair,
+          categoryId: food,
+        },
+      ],
+    );
+    expect(debtTypes(state)).toEqual({ [tx]: [loan, "charge"], [pair]: [checking, null] });
+  });
+
+  it("gets payment when a plain loan entry becomes a transfer into the loan", () => {
+    const state = run(
+      ["record", plainLoan(-50_000, "charge")],
+      [
+        "update",
+        {
+          transactionId: tx,
+          amount: 50_000,
+          transferAccountId: checking,
+          transferTransactionId: pair,
+          categoryId: food,
+        },
+      ],
+    );
+    expect(debtTypes(state)[tx]).toEqual([loan, "payment"]);
+  });
+
+  it("gets charge when a split in the loan becomes a whole transfer out of it", () => {
+    const split = {
+      ...plainLoan(-50_000, "payment"),
+      subtransactions: [
+        { subtransactionId: uuid(31), amount: -20_000, categoryId: null },
+        { subtransactionId: uuid(32), amount: -30_000, categoryId: null },
+      ],
+    };
+    const state = run(
+      ["record", split],
+      [
+        "update",
+        {
+          transactionId: tx,
+          subtransactions: [],
+          transferAccountId: checking,
+          transferTransactionId: pair,
+          categoryId: food,
+        },
+      ],
+    );
+    expect(debtTypes(state)[tx]).toEqual([loan, "charge"]);
+  });
+
+  it("is not refused for a type the edit never gave when the entry leaves the loan", () => {
+    const state = run(
+      ["record", plainLoan(-50_000, "interest")],
+      [
+        "update",
+        {
+          transactionId: tx,
+          accountId: checking,
+          transferAccountId: loan,
+          transferTransactionId: pair,
+          categoryId: food,
+        },
+      ],
+    );
+    expect(debtTypes(state)).toEqual({ [tx]: [checking, null], [pair]: [loan, "payment"] });
+  });
+
+  it("carries none on a zero amount (ours: no sign to follow, not observed)", () => {
+    expect(debtTypes(run(["record", transfer({ amount: 0 })]))[pair]).toEqual([loan, null]);
+  });
+});

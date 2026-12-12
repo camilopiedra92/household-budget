@@ -235,6 +235,7 @@ function debtTypeOf(state: PlanState, accountId: string, amount: number) {
   const isLoan = state.accounts.some(
     (a) => a.id === accountId && loanAccountTypes.includes(a.type),
   );
+  // A zero amount has no sign to follow: none (ours, not observed).
   if (!isLoan || amount === 0) return null;
   return amount > 0 ? ("payment" as const) : ("charge" as const);
 }
@@ -469,6 +470,11 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
   // Ending a transfer ends its pair, unless the edit names a new one.
   if (patch.transferAccountId === null && patch.transferTransactionId === undefined) {
     next.transferTransactionId = null;
+  }
+  // A transfer side takes the rule's debt type (YR-38): one an entry held before it became a
+  // transfer is not given by this edit.
+  if (next.transferAccountId != null && patch.debtTransactionType === undefined) {
+    delete next.debtTransactionType;
   }
   if (subtransactions === undefined) return next;
   if (subtransactions.length > 0) return { ...next, subtransactions };
