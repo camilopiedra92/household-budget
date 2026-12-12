@@ -184,22 +184,23 @@ export class CardLedger {
             credit.set(o.categoryId, add(credit.get(o.categoryId) ?? ZERO, share, "credit"));
         }
         // Amounts filed under Ready to Assign, taken after the date's categorised amounts
-        // (L-36). Income onto a card that owes nothing is income (YR-8, L-44); onto a card in
-        // debt it pays the debt and is not income (L-36). An outflow within the card's credit
-        // counts like cash (L-37); one on a card at or in debt, as YNAB files a card's starting
-        // debt, is not income and funds nothing (L-8, L-31). Crossing between the two is
-        // unobserved.
+        // (L-36). Income onto a card pays its debt first, which is not income (L-36), and the
+        // rest is income (YR-8, L-44, L-65). An outflow counts like cash within the card's
+        // credit (L-37); beyond it, as YNAB files a card's starting debt, it is not income and
+        // funds nothing (L-8, L-31, L-64).
         for (const amount of day.readyToAssign) {
-          const debt = positive(neg(balance));
-          if (amount > 0 && debt > 0) {
-            if (amount > debt)
-              throw new UnsettledRule("YR-8", `income beyond the debt of card ${card}`);
-            readyToAssign = sub(readyToAssign, amount, "Ready to Assign");
-          }
-          if (amount < 0 && balance <= 0)
-            readyToAssign = sub(readyToAssign, amount, "Ready to Assign");
-          if (amount < 0 && balance > 0 && add(balance, amount, `card ${card}`) < 0)
-            throw new UnsettledRule("YR-35", `outflow beyond the credit of card ${card}`);
+          if (amount > 0)
+            readyToAssign = sub(
+              readyToAssign,
+              min(amount, positive(neg(balance))),
+              "Ready to Assign",
+            );
+          else
+            readyToAssign = add(
+              readyToAssign,
+              positive(sub(neg(amount), positive(balance), `card ${card}`)),
+              "Ready to Assign",
+            );
           balance = add(balance, amount, `card ${card}`);
         }
         // Transfers come last on their date: spending and a payment on one date leave Ready
@@ -225,11 +226,13 @@ export class CardLedger {
    *   Ready to Assign this month, all of it on a card that owes nothing (L-38, L-45).
    * - Out of a card: its credit first, then new debt (L-42). Into a budget account, credit
    *   changes nothing (L-32) and new debt arrives as income to Ready to Assign (L-7). Into a
-   *   card, credit pays it like cash (L-43); new debt arrives as income into a card that owes
-   *   nothing (L-7) and moves untouched into one that owes at least as much (L-33).
-   * - From off budget into a card in debt: a payment from cash, up to the debt (L-35). Out of a
-   *   card's debt to off budget: nothing (L-34).
-   * Anything else is unobserved (C-7, YR-10).
+   *   card, credit pays it like cash (L-43) and what it pays beyond the debt is income; new
+   *   debt then moves untouched into what the card still owes (L-33) and arrives as income
+   *   beyond it (L-7, L-61), credit and debt in one transfer each by its own rule (L-60).
+   * - From off budget into a card: a payment from cash up to the debt (L-35), nothing beyond
+   *   it (L-63). Out of a card's debt to off budget: nothing (L-34).
+   * Credit sent off budget with no category is unobserved (YR-10); categorised, it is
+   * spending like any other (L-62).
    */
   private transfer(
     card: string,
@@ -243,10 +246,11 @@ export class CardLedger {
       if (this.cards.has(t.other)) return ZERO; // counted on the sending card
       const owed = positive(neg(balance));
       if (!this.onBudget.has(t.other)) {
-        if (t.amount > owed)
-          throw new UnsettledRule("YR-10", `money from off budget beyond the debt of card ${card}`);
-        move(card, neg(t.amount));
-        cashPaid(card, t.amount);
+        const paid = min(t.amount, owed);
+        if (paid > 0) {
+          move(card, neg(paid));
+          cashPaid(card, paid);
+        }
         return ZERO;
       }
       move(card, neg(t.amount));
@@ -263,14 +267,16 @@ export class CardLedger {
     const newDebt = sub(out, fromCredit, `card ${card}`);
     if (!this.cards.has(t.other)) return newDebt;
     const owed = positive(neg(this.openingBalance(t.other, date)));
-    if (newDebt === ZERO) {
-      move(t.other, neg(out));
-      cashPaid(t.other, out);
-      return positive(sub(out, owed, `card ${t.other}`));
+    if (fromCredit > 0) {
+      move(t.other, neg(fromCredit));
+      cashPaid(t.other, fromCredit);
     }
-    if (fromCredit === ZERO && owed === ZERO) return newDebt;
-    if (fromCredit === ZERO && owed >= newDebt) return ZERO;
-    throw new UnsettledRule("C-7", `transfer from card ${card} into card ${t.other}`);
+    const owedAfter = positive(sub(owed, fromCredit, `card ${t.other}`));
+    return add(
+      positive(sub(fromCredit, owed, `card ${t.other}`)),
+      positive(sub(newDebt, owedAfter, `card ${t.other}`)),
+      `card ${t.other}`,
+    );
   }
 
   /**
