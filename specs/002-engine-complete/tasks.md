@@ -65,7 +65,7 @@ US6 → US7 (P3) → US8 (P1, last because it proves every other story against Y
 **Purpose**: settle L-80 to L-90 (research R12) in the Lab plan before their rules are
 built. Writes go only to the Lab plan.
 
-- [ ] T005 Add recipes L-80 to L-90 as typed data in `packages/ynab-lab/src/scenarios.ts`, each with its steps, readings and `pending` verdict. A recipe the public API cannot perform (snooze, the target editor, the web app's date range, reconciliation, loan terms, auto-assign) records its web-app steps for a browser session, as feature 001's recipes did
+- [x] T005 Add recipes L-80 to L-90 as typed data in `packages/ynab-lab/src/scenarios.ts`, each with its steps, readings and `pending` verdict. A recipe the public API cannot perform (snooze, the target editor, the web app's date range, reconciliation, loan terms, auto-assign) records its web-app steps for a browser session, as feature 001's recipes did
       Cases (`scenarios.test.ts`): every new recipe has an id, a question naming its research row, and readings; none names a plan other than the Lab's; amounts are synthetic
 - [ ] T006 Run the recipes through the public API with the owner's token from `local-data/.env`, never printed
 - [ ] T007 Run the web-app recipes in the Lab plan through the browser, read every reading back, and record each verdict in docs/ynab-reference.md (synthetic numbers only). Where a verdict differs from its hypothesis, correct the spec's scenario, research.md and the data model in the same commit, citing the Lab id. A case YNAB cannot be made to show is recorded untested, with the reason

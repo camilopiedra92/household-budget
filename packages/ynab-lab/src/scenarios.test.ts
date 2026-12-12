@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scenarios } from "./scenarios.ts";
+import { scenarios, webRecipes } from "./scenarios.ts";
 
 describe("lab scenarios are well formed", () => {
   it("have unique ids", () => {
@@ -26,6 +26,40 @@ describe("lab scenarios are well formed", () => {
           expect(labels.has(label), `${scenario.id} ${label}`).toBe(true);
         }
       }
+    }
+  });
+});
+
+describe("web-app recipes of feature 002 (research R12)", () => {
+  const all = [...scenarios.map((s) => s.id), ...webRecipes.map((r) => r.id)];
+  const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+  it("hold L-80 to L-90, each once, with ids unique across every lab scenario", () => {
+    expect(new Set(all).size).toBe(all.length);
+    const expected = Array.from({ length: 11 }, (_, i) => `L-${String(80 + i)}`);
+    expect(webRecipes.map((r) => r.id)).toEqual(expected);
+  });
+
+  it("name their research row, run in the Lab plan only, and read something", () => {
+    for (const recipe of webRecipes) {
+      expect(recipe.question, recipe.id).toMatch(/\bR\d+\b/);
+      expect(recipe.steps[0], recipe.id).toMatch(/^In the Lab plan/);
+      expect(recipe.readings.length, recipe.id).toBeGreaterThan(0);
+      expect(recipe.hypothesis.length, recipe.id).toBeGreaterThan(0);
+      if (recipe.expected !== "pending") {
+        for (const label of Object.keys(recipe.expected)) {
+          expect(recipe.readings, `${recipe.id} ${label}`).toContain(label);
+        }
+      }
+    }
+  });
+
+  it("carry no ids: the Lab plan's id comes from local-data/.env (constitution VII)", () => {
+    for (const recipe of webRecipes) {
+      const text = [recipe.question, recipe.hypothesis, ...recipe.steps, ...recipe.readings].join(
+        " ",
+      );
+      expect(UUID.test(text), recipe.id).toBe(false);
     }
   });
 });
