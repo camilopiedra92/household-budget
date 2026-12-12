@@ -1,2 +1,4 @@
 [tools]
 node = "26"
+pnpm = "11"
+gitleaks = "8"
