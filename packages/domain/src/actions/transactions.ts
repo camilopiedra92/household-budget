@@ -167,6 +167,9 @@ function checkSplit(
   account: Account,
 ): ActionError | null {
   const parts = input.subtransactions ?? [];
+  // YNAB's API refuses one ("subtransactions are not allowed on tracking accounts", a loan
+  // account alike) and its web app offers none (lab YR-33, 2026-12-12, session 7).
+  if (!isOnBudget(account.type)) return invalid("a tracking or loan account takes no split");
   if (
     input.categoryId != null ||
     input.transferAccountId != null ||

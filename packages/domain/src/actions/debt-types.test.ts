@@ -292,30 +292,6 @@ describe("an entry that becomes a transfer takes the rule's debt type (YR-38)", 
     expect(debtTypes(state)[tx]).toEqual([loan, "payment"]);
   });
 
-  it("gets charge when a split in the loan becomes a whole transfer out of it", () => {
-    const split = {
-      ...plainLoan(-50_000, "payment"),
-      subtransactions: [
-        { subtransactionId: uuid(31), amount: -20_000, categoryId: null },
-        { subtransactionId: uuid(32), amount: -30_000, categoryId: null },
-      ],
-    };
-    const state = run(
-      ["record", split],
-      [
-        "update",
-        {
-          transactionId: tx,
-          subtransactions: [],
-          transferAccountId: checking,
-          transferTransactionId: pair,
-          categoryId: food,
-        },
-      ],
-    );
-    expect(debtTypes(state)[tx]).toEqual([loan, "charge"]);
-  });
-
   it("is not refused for a type the edit never gave when the entry leaves the loan", () => {
     const state = run(
       ["record", plainLoan(-50_000, "interest")],
