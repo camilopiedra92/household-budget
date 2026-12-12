@@ -106,6 +106,7 @@ const first = {
       id: id(130),
       name: "Transfer : Checking",
       transfer_account_id: id(30),
+      payee_id: id(130),
       hidden: false,
       deleted: false,
     },

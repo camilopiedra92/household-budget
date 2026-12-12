@@ -180,8 +180,16 @@ export function richPlan() {
   const transactions = [
     tx(50, 30, 2_000_000, { category_id: id(20), payee_id: id(40) }),
     tx(51, 31, -80_000, { category_id: id(23), flag_color: "red", flag_name: "Revisar" }),
-    tx(52, 30, -50_000, { transfer_account_id: id(31), transfer_transaction_id: id(53) }),
-    tx(53, 31, 50_000, { transfer_account_id: id(30), transfer_transaction_id: id(52) }),
+    tx(52, 30, -50_000, {
+      transfer_account_id: id(31),
+      payee_id: id(131),
+      transfer_transaction_id: id(53),
+    }),
+    tx(53, 31, 50_000, {
+      transfer_account_id: id(30),
+      payee_id: id(130),
+      transfer_transaction_id: id(52),
+    }),
     tx(54, 30, -30_000),
   ];
   const subtransactions = [

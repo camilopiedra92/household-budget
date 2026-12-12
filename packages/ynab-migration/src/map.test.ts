@@ -202,15 +202,34 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
     ]);
   });
 
+  it("refuses a transfer whose payee is not the other account's transfer payee, never seen in YNAB", () => {
+    const run = () =>
+      withTransactions([
+        tx(62, 30, -5_000, {
+          transfer_account_id: id(31),
+          payee_id: id(40),
+          transfer_transaction_id: id(63),
+        }),
+        tx(63, 31, 5_000, {
+          transfer_account_id: id(30),
+          payee_id: id(130),
+          transfer_transaction_id: id(62),
+        }),
+      ]);
+    expect(run).toThrow(/payee other than its account's transfer payee/);
+  });
+
   it("records a transfer once, from the first side met, and sets the pair's own state", () => {
     const steps = withTransactions([
       tx(60, 32, 700_000, {
         transfer_account_id: id(30),
+        payee_id: id(130),
         transfer_transaction_id: id(61),
         cleared: "uncleared",
       }),
       tx(61, 30, -700_000, {
         transfer_account_id: id(32),
+        payee_id: id(132),
         transfer_transaction_id: id(60),
         category_id: id(23),
         memo: "cuota",
@@ -248,12 +267,20 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
   it("records a split with its parts, the parent without category, and a part's pair after it", () => {
     const steps = withTransactions(
       [
-        tx(71, 31, 100_000, { transfer_account_id: id(30), cleared: "uncleared" }),
+        tx(71, 31, 100_000, {
+          transfer_account_id: id(30),
+          payee_id: id(130),
+          cleared: "uncleared",
+        }),
         tx(70, 30, -300_000, { category_id: id(99) }),
       ],
       [
         part(72, 70, -200_000, { category_id: id(23), memo: "mercado" }),
-        part(73, 70, -100_000, { transfer_account_id: id(31), transfer_transaction_id: id(71) }),
+        part(73, 70, -100_000, {
+          transfer_account_id: id(31),
+          payee_id: id(131),
+          transfer_transaction_id: id(71),
+        }),
         part(74, 70, -5_000, { deleted: true }),
       ],
     );
@@ -474,11 +501,13 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
       deltaOf([
         tx(52, 30, -50_000, {
           transfer_account_id: id(31),
+          payee_id: id(131),
           transfer_transaction_id: id(53),
           deleted: true,
         }),
         tx(53, 31, 50_000, {
           transfer_account_id: id(30),
+          payee_id: id(130),
           transfer_transaction_id: id(52),
           deleted: true,
         }),
@@ -497,9 +526,14 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
   it("edits a transfer once from the side met first, and only the other side's own state", () => {
     const steps = planToSteps(
       deltaOf([
-        tx(52, 30, -60_000, { transfer_account_id: id(31), transfer_transaction_id: id(53) }),
+        tx(52, 30, -60_000, {
+          transfer_account_id: id(31),
+          payee_id: id(131),
+          transfer_transaction_id: id(53),
+        }),
         tx(53, 31, 60_000, {
           transfer_account_id: id(30),
+          payee_id: id(130),
           transfer_transaction_id: id(52),
           cleared: "uncleared",
         }),

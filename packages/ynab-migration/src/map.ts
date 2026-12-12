@@ -170,7 +170,12 @@ export function planToSteps(
   );
   const accounts = plan.accounts ?? [];
   const payees = (plan.payees ?? []).filter((p) => p.transfer_account_id == null);
-  const transactions = transactionSteps(plan.transactions ?? [], plan.subtransactions ?? [], known);
+  const transactions = transactionSteps(
+    plan.transactions ?? [],
+    plan.subtransactions ?? [],
+    known,
+    new Map(accounts.map((a) => [a.id, a.transfer_payee_id ?? null])),
+  );
 
   return [
     ...start,
@@ -495,7 +500,25 @@ function transactionSteps(
   transactions: readonly TransactionSummaryBase[],
   allParts: readonly SubTransactionBase[],
   known: Known,
+  transferPayees: ReadonlyMap<string, string | null>,
 ): { writes: MigrationStep[]; deletes: MigrationStep[] } {
+  /**
+   * YNAB gives a transfer, and a split's transfer part, the other account's transfer payee
+   * (every one of 269 in a real plan, 2026-12-12); the plan derives it from the account, so it
+   * is not carried. Any other payee on a transfer has not been seen and refuses the run.
+   */
+  const payeeOf = (leg: {
+    readonly id: string;
+    readonly payee_id?: string | null;
+    readonly transfer_account_id?: string | null;
+  }): string | null => {
+    const payee = leg.payee_id ?? null;
+    if (leg.transfer_account_id == null || payee === null) return payee;
+    if (payee === transferPayees.get(leg.transfer_account_id)) return null;
+    throw new MigrationRefused(
+      `the YNAB transfer ${leg.id} has a payee other than its account's transfer payee`,
+    );
+  };
   const current = live(transactions);
   const parts = live(allParts);
   const byId = new Map(current.map((t) => [t.id, t]));
@@ -523,7 +546,7 @@ function transactionSteps(
       subtransactionId: p.id,
       amount: p.amount,
       ...given("categoryId", p.category_id),
-      ...given("payeeId", p.payee_id),
+      ...given("payeeId", payeeOf(p)),
       ...given("memo", p.memo),
       ...given("transferAccountId", p.transfer_account_id),
       ...given("transferTransactionId", p.transfer_transaction_id),
@@ -535,7 +558,7 @@ function transactionSteps(
           accountId: t.account_id,
           date: isoDate(t.date),
           amount: t.amount,
-          ...given("payeeId", t.payee_id),
+          ...given("payeeId", payeeOf(t)),
           ...given("categoryId", category),
           ...given("transferAccountId", t.transfer_account_id),
           ...given("transferTransactionId", t.transfer_transaction_id),
