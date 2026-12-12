@@ -230,4 +230,46 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
       error: { code: "delete.referenced" },
     });
   });
+
+  it("creates a new category with the name of a deleted one: a new id, the tombstone untouched", () => {
+    const facts = planFacts().categoryNamed(food).build();
+    const deleted = runAction(deleteCategory, stateOf(facts), {
+      categoryId: food,
+      movementIds: [],
+      movedAt: "2026-03-12T10:00:00.000Z",
+    });
+    if (!deleted.ok) throw new Error(deleted.error.message);
+    const tombstoned = stateOf({
+      ...facts,
+      categories: facts.categories.map((c) =>
+        c.id === food ? { ...c, deleted: true, hidden: true } : c,
+      ),
+    });
+    const withGroup = {
+      ...tombstoned,
+      categoryGroups: [
+        ...tombstoned.categoryGroups,
+        {
+          id: group,
+          planId: "plan",
+          name: "Needs",
+          hidden: false,
+          sortOrder: 2,
+          kind: "standard" as const,
+        },
+      ],
+    };
+    const created = runAction(createCategory, withGroup, {
+      categoryId: uuid(40),
+      groupId: group,
+      name: food,
+      sortOrder: 0,
+    });
+    expect(created).toMatchObject({
+      ok: true,
+      changes: [
+        { op: "insert", type: "Category", row: { id: uuid(40), name: food, deleted: false } },
+      ],
+    });
+  });
 });
