@@ -95,7 +95,7 @@ outcome YNAB's documentation gives for the same situation.
 
 ---
 
-### User Story 2 - Migrate a YNAB plan with identical figures (Priority: P2)
+### User Story 2 - Migrate a YNAB plan with identical figures (Priority: P4)
 
 A household member brings an existing YNAB plan across: accounts, category groups and
 categories (hidden ones included), payees, every transaction with its splits, transfers,
@@ -103,7 +103,8 @@ flags, cleared state and memos, and every month's assignments. Afterwards the pl
 for every category and every month, exactly the figures YNAB shows.
 
 **Why this priority**: it moves the household off YNAB, and it is the strongest proof of
-Story 1: years of real data, judged by YNAB's own numbers.
+Story 1: years of real data, judged by YNAB's own numbers. It comes last because it writes
+through the operations of Story 4 into the plans of Story 3.
 
 **Independent Test**: migrate a plan, then run the reconciliation against YNAB's plan and
 register exports for the same plan and date; it must report zero differences.
@@ -157,13 +158,13 @@ membership is recorded as chosen.
 
 ---
 
-### User Story 4 - Invalid facts are refused, never stored (Priority: P4)
+### User Story 4 - Invalid facts are refused, never stored (Priority: P2)
 
 Whatever records a fact (a later screen, the API, the migration), a fact that breaks a rule
 is refused with a reason, and nothing about it is stored.
 
-**Why this priority**: it protects every other story, but the rules it guards come from
-Stories 1 to 3.
+**Why this priority**: every write, the migration's included, goes through the operations
+whose refusals this story defines, so it comes right after the rules of Story 1.
 
 **Independent Test**: submit each kind of invalid fact and check that it is refused with its
 reason and that the plan's facts are unchanged.
