@@ -1,5 +1,8 @@
 import {
+  applyChanges,
   objectTypes,
+  type FactChange,
+  type PlanContents,
   schemaOf,
   type ObjectTypeName,
   isoDate,
@@ -109,21 +112,75 @@ export function planStateLoader(clock: () => Date): StateLoader<PlanState> {
     const { planId } = envelope;
     // Wiring, not input: an Action on a plan is always sent with that plan's id.
     if (planId === null) throw new Error("a plan Action was sent without a plan");
-    const facts = await loadPlanFacts(tx, planId);
+    const plans = held.get(tx) ?? new Map<string, PlanContents>();
+    held.set(tx, plans);
+    const stored = plans.get(planId) ?? (await readPlanState(tx, planId));
+    plans.set(planId, stored);
     return {
-      ...facts,
-      moneyMovements: parseRows("MoneyMovement", await rowsOf(tx, "MoneyMovement", planId)),
-      moneyMovementGroups: parseRows(
-        "MoneyMovementGroup",
-        await rowsOf(tx, "MoneyMovementGroup", planId),
-      ),
-      monthNotes: parseRows("MonthNote", await rowsOf(tx, "MonthNote", planId)),
-      members: parseRows("PlanMember", await rowsOf(tx, "PlanMember", planId)),
-      migrationSource:
-        parseRows("MigrationSource", await rowsOf(tx, "MigrationSource", planId))[0] ?? null,
-      today: isoDate(todayIn(facts.plan.timeZone, clock())),
+      ...stored,
+      today: isoDate(todayIn(stored.plan.timeZone, clock())),
       actor: envelope.actor,
     };
+  };
+}
+
+/**
+ * The plans read in each open transaction, kept current by `keepCurrent` as each Action's
+ * changes are written: a batch reads a plan once instead of once per Action, which made a
+ * full migration quadratic (307 s for the archived plan, observed 2026-12-12; SC-006).
+ * Keyed by the transaction object, so it ends with it, committed or rolled back.
+ */
+const held = new WeakMap<Transaction, Map<string, PlanContents>>();
+
+/**
+ * Brings a plan held in `tx` up to date with the changes an Action on it just wrote, as the
+ * database now stores them. Every write in a transaction is an Action on its envelope's plan
+ * (FR-004), and `applyOne` calls this after each, so a held plan never falls behind.
+ */
+export function keepCurrent(
+  tx: Transaction,
+  planId: string | null,
+  changes: readonly FactChange[],
+): void {
+  const plans = held.get(tx);
+  const stored = planId === null ? undefined : plans?.get(planId);
+  if (plans === undefined || planId === null || stored === undefined) return;
+  plans.set(planId, applyChanges(stored, changes.map(asStored)));
+}
+
+/**
+ * A change's row as a read returns it: a timestamp comes back as ISO 8601 with milliseconds.
+ * Actions write whole rows, so no column is left to a default (the schema has none).
+ */
+function asStored(change: FactChange): FactChange {
+  if (change.op === "delete") return change;
+  const fields = objectTypes[change.type].fields as Record<string, { column: string }>;
+  const row: Record<string, unknown> = { ...change.row };
+  for (const [field, spec] of Object.entries(fields)) {
+    const value = row[field];
+    if (spec.column === "timestamp" && typeof value === "string")
+      row[field] = new Date(value).toISOString();
+  }
+  return { ...change, row };
+}
+
+/** Reads one plan's facts and history from the database. */
+export async function readPlanState(
+  tx: Database | Transaction,
+  planId: string,
+): Promise<PlanContents> {
+  const facts = await loadPlanFacts(tx, planId);
+  return {
+    ...facts,
+    moneyMovements: parseRows("MoneyMovement", await rowsOf(tx, "MoneyMovement", planId)),
+    moneyMovementGroups: parseRows(
+      "MoneyMovementGroup",
+      await rowsOf(tx, "MoneyMovementGroup", planId),
+    ),
+    monthNotes: parseRows("MonthNote", await rowsOf(tx, "MonthNote", planId)),
+    members: parseRows("PlanMember", await rowsOf(tx, "PlanMember", planId)),
+    migrationSource:
+      parseRows("MigrationSource", await rowsOf(tx, "MigrationSource", planId))[0] ?? null,
   };
 }
 

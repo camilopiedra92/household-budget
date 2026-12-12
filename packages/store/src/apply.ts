@@ -9,6 +9,7 @@ import {
 import { and, eq, getTableColumns, sql, type SQL } from "drizzle-orm";
 import type { PgliteDatabase } from "drizzle-orm/pglite";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
+import { keepCurrent } from "./load.ts";
 import { columnName, operations, plans, tableName, tables } from "./schema.ts";
 
 export type Database = PgliteDatabase;
@@ -180,6 +181,7 @@ async function applyOne<S, I>(
       throw error;
     }
   }
+  keepCurrent(tx, envelope.planId, result.changes);
   await tx.insert(operations).values({
     id: envelope.operationId,
     planId: envelope.planId,
