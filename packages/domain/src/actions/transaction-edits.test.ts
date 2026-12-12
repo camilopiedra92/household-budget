@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import type { PlanFacts } from "../ontology/objects.ts";
+import { applyChanges } from "./apply-changes.ts";
 import { runAction, type FactChange } from "./define.ts";
 import { deleteTransaction, recordTransaction, updateTransaction } from "./transactions.ts";
 
@@ -10,6 +11,7 @@ const checking = uuid(1);
 const savings = uuid(2);
 const card = uuid(3);
 const tracking = uuid(4);
+const loan = uuid(7);
 const food = uuid(5);
 const fun = uuid(6);
 const plain = uuid(10);
@@ -39,6 +41,7 @@ function state() {
     .account(savings, "savings")
     .account(card, "creditCard")
     .account(tracking, "otherAsset")
+    .account(loan, "personalLoan")
     .categoryNamed(food)
     .categoryNamed(fun)
     .build();
@@ -51,7 +54,13 @@ function state() {
   });
   let facts: PlanFacts = {
     ...base,
-    payees: [payee(21, checking), payee(22, savings), payee(23, card), payee(24, tracking)],
+    payees: [
+      payee(21, checking),
+      payee(22, savings),
+      payee(23, card),
+      payee(24, tracking),
+      payee(25, loan),
+    ],
   };
   const record = (input: Record<string, unknown>) => {
     const out = runAction(recordTransaction, stateOf(facts, "2026-12-12"), input);
@@ -419,6 +428,58 @@ describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () =>
           row: { id: uuid(32), transferAccountId: tracking, categoryId: uncategorized },
         },
       ],
+    });
+  });
+
+  // Review of 295dc39 (F2): a type given with the move is checked against, and written in, the
+  // account the pair ends up in.
+  it("takes a debt type given with a move into a loan, and the move is one change per row", () => {
+    expect(
+      runAction(updateTransaction, state(), {
+        transactionId: partPair,
+        accountId: loan,
+        debtTransactionType: "interest",
+        memo: "Loan",
+      }),
+    ).toEqual({
+      ok: true,
+      changes: [
+        {
+          op: "update",
+          type: "Transaction",
+          row: { id: partPair, accountId: loan, debtTransactionType: "interest", memo: "Loan" },
+        },
+        {
+          op: "update",
+          type: "Subtransaction",
+          row: {
+            id: uuid(32),
+            transferAccountId: loan,
+            payeeId: uuid(25),
+            categoryId: state().categories.find((c) => c.kind === "uncategorized")?.id,
+            memo: "Loan",
+          },
+        },
+      ],
+    });
+  });
+
+  it("refuses a debt type given with a move out of a loan (YR-38)", () => {
+    const moved = runAction(updateTransaction, state(), {
+      transactionId: partPair,
+      accountId: loan,
+    });
+    if (!moved.ok) throw new Error(moved.error.message);
+    const inLoan = applyChanges(state(), moved.changes);
+    expect(
+      runAction(updateTransaction, inLoan, {
+        transactionId: partPair,
+        accountId: tracking,
+        debtTransactionType: "charge",
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { message: "only loan accounts carry a debt type (FR-017)" },
     });
   });
 

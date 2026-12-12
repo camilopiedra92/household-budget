@@ -634,6 +634,28 @@ function partPairEdit(state: PlanState, patch: TransactionPatch): FactChange[] {
   return changes;
 }
 
+/** Folds later updates of a row into its first, so an Action writes each row once. */
+function oneUpdatePerRow(changes: readonly FactChange[]): FactChange[] {
+  const out: FactChange[] = [];
+  const first = new Map<string, number>();
+  for (const change of changes) {
+    if (change.op !== "update") {
+      out.push(change);
+      continue;
+    }
+    const key = `${change.type}:${String(change.row["id"])}`;
+    const at = first.get(key);
+    if (at === undefined) {
+      first.set(key, out.length);
+      out.push(change);
+    } else {
+      const earlier = out[at] as Extract<FactChange, { op: "update" }>;
+      out[at] = { ...earlier, row: { ...earlier.row, ...change.row } };
+    }
+  }
+  return out;
+}
+
 /**
  * A split part's pair moved to another account, as the split's own edit: its part then
  * transfers there and the pair keeps its id (web app "Move to Account", lab YR-33, 2026-12-12,
@@ -692,7 +714,8 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
           `${locked.map(([key]) => key).join(", ")} of a split part's pair change through its split`,
         );
       }
-      const account = state.accounts.find((a) => a.id === pair["accountId"]);
+      // A type given with a move belongs to the account the pair ends up in.
+      const account = state.accounts.find((a) => a.id === (patch.accountId ?? pair["accountId"]));
       if (
         patch.debtTransactionType != null &&
         (account === undefined || !loanAccountTypes.includes(account.type))
@@ -711,7 +734,10 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
       const pair = state.transactions.find((t) => t.id === patch.transactionId);
       if (accountId === undefined || accountId === pair?.accountId) return partPairEdit(state, own);
       const { split, input } = movedPartPair(state, patch.transactionId, accountId);
-      return [...diff(state, split, transactionChanges(state, input)), ...partPairEdit(state, own)];
+      return oneUpdatePerRow([
+        ...diff(state, split, transactionChanges(state, input)),
+        ...partPairEdit(state, own),
+      ]);
     }
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) throw new Error(tx.message);
