@@ -1,0 +1,56 @@
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { openDatabase } from "@ynab-v2/store";
+import { migrate } from "./cli.ts";
+import { createYnabReader, readMigrationConfig } from "./ynab-client.ts";
+
+/** Entry point: parses the arguments and wires the real YNAB and the local database. */
+
+const localData = path.join(import.meta.dirname, "..", "..", "..", "local-data");
+const usage = `usage: pnpm migrate --ynab-plan <id> [--owner-name <name>] [--time-zone <IANA zone>]`;
+
+async function main(argv: readonly string[]): Promise<number> {
+  const [command, ...rest] = argv;
+  if (command !== "migrate") {
+    process.stderr.write(`${usage}\n`);
+    return 1;
+  }
+  const { values } = parseArgs({
+    args: rest,
+    options: {
+      "ynab-plan": { type: "string" },
+      "owner-name": { type: "string" },
+      "time-zone": { type: "string" },
+    },
+  });
+  const ynabPlanId = values["ynab-plan"];
+  if (ynabPlanId === undefined) {
+    process.stderr.write(`${usage}\n`);
+    return 1;
+  }
+  const database = await openDatabase(path.join(localData, "db"));
+  try {
+    const result = await migrate(
+      {
+        ynabPlanId,
+        // The plan's zone; this machine's unless given (FR-014).
+        timeZone: values["time-zone"] ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...(values["owner-name"] === undefined ? {} : { ownerName: values["owner-name"] }),
+      },
+      {
+        reader: createYnabReader(readMigrationConfig(process.env)),
+        db: database.db,
+        clock: () => new Date(),
+        newId: randomUUID,
+      },
+    );
+    if (result.stdout !== "") process.stdout.write(`${result.stdout}\n`);
+    if (result.stderr !== "") process.stderr.write(`${result.stderr}\n`);
+    return result.code;
+  } finally {
+    await database.client.close();
+  }
+}
+
+process.exitCode = await main(process.argv.slice(2));

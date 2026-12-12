@@ -9,16 +9,24 @@ Run right after exporting the plan from YNAB. It saves `months.json` (YNAB's mon
 including `to_be_budgeted`), `server-knowledge.json` and `currency-format.json` (the plan's
 `currency_format`) into the export folder. Read-only.
 
-## `pnpm migrate --ynab-plan <ynab-plan-id> [--plan <plan-id>]`
+## `pnpm migrate --ynab-plan <ynab-plan-id> [--owner-name <name>] [--time-zone <zone>]`
 
+- The plan keeps YNAB's id. Its owner is the YNAB user behind the token, whose YNAB user id is
+  their person id (research.md R14). On the first run, when that person does not exist yet,
+  `--owner-name` gives their display name; without it the run stops with exit `1`.
+- `--time-zone` is the plan's IANA time zone, which YNAB's API does not expose (FR-014); it
+  defaults to this machine's.
 - Reads the YNAB plan through the API. The first run is a full read; later runs send
   `last_knowledge_of_server`.
 - Maps the plan to Actions and applies them as one batch (all or nothing).
-- Prints a JSON summary to stdout: `{ planId, created, updated, deleted, serverKnowledge }`.
-  An unchanged plan gives 0, 0, 0 (SC-004).
+- Prints a JSON summary to stdout:
+  `{ planId, created, updated, deleted, serverKnowledge, durationMs }`, counting fact rows
+  (the run's own `MigrationSource` record is not counted). An unchanged plan gives 0, 0, 0
+  (SC-004).
 - Exit codes:
   - `0` applied;
-  - `1` refused, with the Action errors on stderr and nothing applied;
+  - `1` refused, with the refused step and its error on stderr and nothing applied, or the
+    owner's name missing on a first run;
   - `2` the YNAB API failed (429 is reported with its retry time).
 
 ## `pnpm reconcile --plan <plan-id> --export <dir> [--ynab-plan <id>]`

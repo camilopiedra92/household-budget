@@ -90,6 +90,9 @@ importers:
       '@ynab-v2/domain':
         specifier: workspace:*
         version: link:../domain
+      '@ynab-v2/store':
+        specifier: workspace:*
+        version: link:../store
       '@ynab-v2/ynab-api':
         specifier: workspace:*
         version: link:../ynab-api

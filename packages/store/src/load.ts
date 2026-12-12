@@ -126,3 +126,29 @@ export function planStateLoader(clock: () => Date): StateLoader<PlanState> {
     };
   };
 }
+
+/** A plan's state as its Actions see it, or null when no such plan is stored. */
+export async function findPlanState(
+  db: Database,
+  planId: string,
+  actor: string,
+  clock: () => Date,
+): Promise<PlanState | null> {
+  return db.transaction(async (tx) => {
+    const [found] = await tx
+      .select({ id: column(tables.Plan, "id") })
+      .from(tables.Plan)
+      .where(eq(column(tables.Plan, "id"), planId));
+    if (found === undefined) return null;
+    return planStateLoader(clock)(tx, { operationId: planId, planId, actor, input: null });
+  });
+}
+
+/** Whether a person with this id exists. */
+export async function personExists(db: Database, personId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: column(tables.Person, "id") })
+    .from(tables.Person)
+    .where(eq(column(tables.Person, "id"), personId));
+  return rows.length > 0;
+}

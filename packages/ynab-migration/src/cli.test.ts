@@ -1,0 +1,120 @@
+import { openDatabase } from "@ynab-v2/store";
+import { RateLimited } from "@ynab-v2/ynab-api";
+import { describe, expect, it } from "vitest";
+import type { MoneyMovement, PlanDetail } from "ynab";
+import { migrate, type MigrateIo } from "./cli.ts";
+import { id, richPlan, tx } from "./ynab-fixtures.ts";
+import type { YnabReader } from "./ynab-client.ts";
+
+/** Synthetic data only (constitution VII). */
+const owner = id(1);
+const planId = id(2);
+const now = new Date("2026-12-12T15:00:00.000Z");
+let next = 9000;
+
+/** A YNAB that serves the rich synthetic plan, then whatever delta a test sets. */
+function fakeYnab() {
+  const { p, movements } = richPlan();
+  const state = {
+    full: p,
+    delta: { id: planId } as unknown as PlanDetail,
+    knowledge: 7,
+    movements: movements as unknown as MoneyMovement[],
+    asked: [] as (number | undefined)[],
+    failure: null as Error | null,
+  };
+  const reader: YnabReader = {
+    plan: (_planId, knowledge) => {
+      state.asked.push(knowledge);
+      if (state.failure !== null) return Promise.reject(state.failure);
+      return Promise.resolve({
+        plan: knowledge === undefined ? state.full : state.delta,
+        serverKnowledge: state.knowledge,
+      });
+    },
+    moneyMovements: () => Promise.resolve(state.movements),
+    moneyMovementGroups: () => Promise.resolve([]),
+    userId: () => Promise.resolve(owner),
+  };
+  return { state, reader };
+}
+
+async function setup() {
+  const database = await openDatabase();
+  const ynab = fakeYnab();
+  const io: MigrateIo = {
+    reader: ynab.reader,
+    db: database.db,
+    clock: () => now,
+    newId: () => id(++next),
+  };
+  const run = (extra: { ownerName?: string } = { ownerName: "Ana" }) =>
+    migrate({ ynabPlanId: planId, timeZone: "America/Bogota", ...extra }, io);
+  const query = async <R>(sql: string) => (await database.client.query<R>(sql)).rows;
+  return { ynab, run, query };
+}
+
+describe("pnpm migrate (T043, contracts/migration-cli.md)", () => {
+  it("applies a first run with no refusal, keeping YNAB's movements and writing no others (US2-AS1)", async () => {
+    const { run, query } = await setup();
+    const result = await run();
+    expect(result.code).toBe(0);
+    const summary = JSON.parse(result.stdout) as Record<string, unknown>;
+    expect(summary).toMatchObject({ planId, deleted: 0, serverKnowledge: 7 });
+    expect(summary["created"]).toBeGreaterThan(0);
+    expect(typeof summary["durationMs"]).toBe("number");
+    expect(await query("select id, source from money_movements")).toEqual([
+      { id: id(91), source: "migration" },
+    ]);
+    expect(await query("select id, display_name from persons")).toEqual([
+      { id: owner, display_name: "Ana" },
+    ]);
+  });
+
+  it("sends the stored knowledge and changes nothing on a re-run of an unchanged plan (SC-004)", async () => {
+    const { ynab, run } = await setup();
+    await run();
+    const again = await run({});
+    expect(again.code).toBe(0);
+    expect(JSON.parse(again.stdout)).toMatchObject({ created: 0, updated: 0, deleted: 0 });
+    expect(ynab.state.asked).toEqual([undefined, 7]);
+  });
+
+  it("leaves the plan and its server knowledge as they were when an Action is refused (US2-AS5)", async () => {
+    const { ynab, run, query } = await setup();
+    await run();
+    ynab.state.knowledge = 8;
+    ynab.state.delta = {
+      id: planId,
+      transactions: [
+        tx(60, 30, -1_000, { category_id: id(23) }),
+        tx(61, 30, -1_000, { category_id: id(99) }),
+      ],
+    } as unknown as PlanDetail;
+    const result = await run({});
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("ref.missing");
+    expect(
+      await query("select id from transactions where id in ($1)".replace("$1", `'${id(60)}'`)),
+    ).toEqual([]);
+    expect(await query("select server_knowledge from migration_sources")).toEqual([
+      { server_knowledge: 7 },
+    ]);
+  });
+
+  it("asks for the owner's name on a first run whose owner does not exist yet, writing nothing", async () => {
+    const { run, query } = await setup();
+    const result = await run({});
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("--owner-name");
+    expect(await query("select id from plans")).toEqual([]);
+  });
+
+  it("exits 2 with the retry time when YNAB limits the rate", async () => {
+    const { ynab, run } = await setup();
+    ynab.state.failure = new RateLimited(1200);
+    const result = await run();
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("1200");
+  });
+});

@@ -32,11 +32,11 @@ pnpm ynab-snapshot --ynab-plan <plan-id> --out local-data/exports/<date>
 ## 3. Migrate and reconcile (SC-001, SC-003)
 
 ```bash
-pnpm migrate --ynab-plan <plan-id>
+pnpm migrate --ynab-plan <plan-id> --owner-name "<your name>"
 pnpm reconcile --plan <planId from the output> --export local-data/exports/<date>
 ```
 
-Expected: `0 differences`, exit code 0. Exit code 3 means YNAB changed after the export:
+`--owner-name` is needed only the first time. Expected: `0 differences`, exit code 0. Exit code 3 means YNAB changed after the export:
 repeat step 2.
 
 For the archived plan (SC-002), run steps 2 and 3 with

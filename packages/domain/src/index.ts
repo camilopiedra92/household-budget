@@ -19,3 +19,4 @@ export * from "./actions/payees.ts";
 export * from "./actions/transactions.ts";
 export * from "./actions/assignments.ts";
 export * from "./actions/persons.ts";
+export { migrationActor } from "./actions/actor.ts";
