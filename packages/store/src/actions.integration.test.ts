@@ -338,17 +338,18 @@ describe("every Action through the store (T035)", () => {
     expect(await counts()).toEqual(beforePayee);
   });
 
-  it("refuses an operation id reused for another plan, Action or input, revealing nothing (review F2)", async () => {
+  it("refuses an operation id reused for another plan, Action, input or actor, revealing nothing (review F2)", async () => {
     const { run, counts } = await setup();
     const id = uuid(600);
     await run(upsertPayee, { payeeId: uuid(601), name: "Other plan payee" }, otherPlan, person, id);
     const before = await counts();
-    for (const [action, input, planId] of [
-      [setMonthNote, { month: "2026-12", note: "x" }, plan],
-      [upsertPayee, { payeeId: uuid(601), name: "Other plan payee" }, plan],
-      [upsertPayee, { payeeId: uuid(601), name: "Renamed" }, otherPlan],
+    for (const [action, input, planId, actor] of [
+      [setMonthNote, { month: "2026-12", note: "x" }, plan, person],
+      [upsertPayee, { payeeId: uuid(601), name: "Other plan payee" }, plan, person],
+      [upsertPayee, { payeeId: uuid(601), name: "Renamed" }, otherPlan, person],
+      [upsertPayee, { payeeId: uuid(601), name: "Other plan payee" }, otherPlan, uuid(2)],
     ] as const) {
-      const result = await run(action as Action<PlanState, unknown>, input, planId, person, id);
+      const result = await run(action as Action<PlanState, unknown>, input, planId, actor, id);
       expect(result).toEqual({
         ok: false,
         operationId: id,

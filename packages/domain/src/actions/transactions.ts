@@ -228,7 +228,8 @@ const onBudget = (state: PlanState, accountId: string) =>
 
 /**
  * The whole transaction in the other account that pairs a transfer or a transfer part. It
- * starts uncleared and approved, with no flag (register YR-32, pending lab check).
+ * starts uncleared and approved; a whole transfer's pair shares its flag, a part's pair starts
+ * with none (register YR-32, YR-33, lab 2026-12-12).
  */
 function pairRow(
   state: PlanState,
@@ -446,7 +447,6 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
   return next;
 }
 
-/** The state a pair keeps as its own when the other side is edited (register YR-32). */
 /**
  * What each side of a transfer keeps as its own on an edit. Memo and flag are shared: an edit
  * on either side shows on both (lab YR-32, 2026-12-12); cleared is each side's own, observed
@@ -488,7 +488,12 @@ function diff(
       continue;
     }
     const isPair = pairs.some((p) => p.id === id);
-    const ofPart = parts.some((p) => p.transferTransactionId === id);
+    // Its role after the edit decides: a split part's pair keeps its own flag, also when it
+    // was a whole transfer's pair before; a whole transfer's pair shares the flag.
+    const ofPart = after.some(
+      (c) =>
+        c.op === "insert" && c.type === "Subtransaction" && c.row["transferTransactionId"] === id,
+    );
     const row: Record<string, unknown> = { ...change.row };
     if (isPair) for (const field of pairOwnFields) row[field] = prior[field];
     // A split part's pair keeps its flag; the part has none to share (lab YR-33, 2026-12-12).
@@ -500,7 +505,6 @@ function diff(
   return [...deletes, ...writes];
 }
 
-/** Edits a transaction, its parts and its pairs together (FR-015, FR-016, FR-017). */
 /** What may change on a split part's pair; the rest changes through its split (YR-33). */
 const partPairFields = new Set(["transactionId", "memo", "cleared", "approved", "flagColor"]);
 
@@ -530,13 +534,16 @@ function partPairEdit(state: PlanState, patch: TransactionPatch): FactChange[] {
   return changes;
 }
 
+/** Edits a transaction, its parts and its pairs together (FR-015, FR-016, FR-017). */
 export const updateTransaction = defineAction<PlanState, TransactionPatch>({
   name: "updateTransaction",
   input: transactionPatch,
   preconditions: (state, patch) => {
     if (isSplitPartPair(state, patch.transactionId)) {
+      const pair = state.transactions.find((t) => t.id === patch.transactionId) as unknown as Row;
+      // A field resent at its current value changes nothing, so a client may send the whole row.
       const locked = Object.entries(patch).filter(
-        ([key, value]) => value !== undefined && !partPairFields.has(key),
+        ([key, value]) => value !== undefined && !partPairFields.has(key) && pair[key] !== value,
       );
       return locked.length === 0
         ? checkRef(state.transactions, patch.transactionId, state.plan.id, "Transaction")

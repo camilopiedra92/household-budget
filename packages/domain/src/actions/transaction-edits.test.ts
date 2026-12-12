@@ -266,6 +266,65 @@ describe("updateTransaction on a split", () => {
   });
 });
 
+describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () => {
+  const flagged = (id: string, flagColor: string) => {
+    const st = state();
+    return {
+      ...st,
+      transactions: st.transactions.map((t) => (t.id === id ? { ...t, flagColor } : t)),
+    } as typeof st;
+  };
+
+  it("shares the flag once a split becomes a whole transfer", () => {
+    const out = runAction(updateTransaction, state(), {
+      transactionId: parent,
+      subtransactions: [],
+      transferAccountId: savings,
+      transferTransactionId: partPair,
+      flagColor: "red",
+    });
+    const pairWrite = out.ok
+      ? out.changes.find(
+          (c) => c.op === "update" && c.type === "Transaction" && c.row["id"] === partPair,
+        )
+      : undefined;
+    expect(pairWrite?.op === "update" && pairWrite.row["flagColor"]).toBe("red");
+  });
+
+  it("keeps the pair's flag once a whole transfer becomes a split part", () => {
+    const out = runAction(updateTransaction, flagged(b, "purple"), {
+      transactionId: a,
+      transferAccountId: null,
+      transferTransactionId: null,
+      subtransactions: [
+        { subtransactionId: uuid(41), amount: -30_000, categoryId: fun },
+        {
+          subtransactionId: uuid(42),
+          amount: -20_000,
+          transferAccountId: savings,
+          transferTransactionId: b,
+        },
+      ],
+    });
+    expect(out.ok).toBe(true);
+    const pairWrite = out.ok
+      ? out.changes.find((c) => c.op === "update" && c.type === "Transaction" && c.row["id"] === b)
+      : undefined;
+    expect(pairWrite?.op === "update" && "flagColor" in pairWrite.row).toBe(false);
+  });
+
+  it("accepts a split part's pair edit that resends locked fields at their current value", () => {
+    expect(
+      runAction(updateTransaction, state(), {
+        transactionId: partPair,
+        date: "2026-12-10",
+        amount: 10_000,
+        memo: "x",
+      }),
+    ).toMatchObject({ ok: true });
+  });
+});
+
 describe("deleteTransaction", () => {
   it("deletes a transfer and its pair", () => {
     expect(runAction(deleteTransaction, state(), { transactionId: b })).toEqual({

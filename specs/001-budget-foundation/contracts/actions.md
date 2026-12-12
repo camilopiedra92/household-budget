@@ -24,7 +24,7 @@ English text for logs; screens localise them by `code`.
 | Code                          | When                                                                                                                                                                      |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `amount.precision`            | the amount is not a multiple of the plan's step                                                                                                                           |
-| `amount.unsafe`               | the amount is outside ±(2^53−1) milliunits                                                                                                                                |
+| `amount.unsafe`               | the amount, or a sum an Action would store (the change an `assign` records, the amounts `deleteCategory` merges into `reassignTo`), is outside ±(2^53−1) milliunits       |
 | `split.parts`                 | a split has fewer than two parts                                                                                                                                          |
 | `category.system`             | `assign` or `moveMoney` targets the Uncategorized or Ready to Assign inflow category, or a system or payment category or group is deleted directly                        |
 | `name.taken`                  | an open account in the plan already has that name (data-model Account.name)                                                                                               |
