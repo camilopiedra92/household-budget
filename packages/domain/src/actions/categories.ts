@@ -43,7 +43,7 @@ export const updateCategoryGroup = defineAction<PlanState, z.infer<typeof groupU
   name: "updateCategoryGroup",
   input: groupUpdate,
   preconditions: (state, input) =>
-    checkRef(state.categoryGroups, input.groupId, state.plan.id, "category group"),
+    checkRef(state.categoryGroups, input.groupId, state.plan.id, "CategoryGroup"),
   apply: (state, input): FactChange[] => {
     const group = state.categoryGroups.find((g) => g.id === input.groupId);
     if (group === undefined) throw new Error("checked by the preconditions");
@@ -63,7 +63,7 @@ export const deleteCategoryGroup = defineAction<PlanState, z.infer<typeof groupD
   name: "deleteCategoryGroup",
   input: groupDelete,
   preconditions: (state, input) => {
-    const missing = checkRef(state.categoryGroups, input.groupId, state.plan.id, "category group");
+    const missing = checkRef(state.categoryGroups, input.groupId, state.plan.id, "CategoryGroup");
     if (missing) return missing;
     const group = state.categoryGroups.find((g) => g.id === input.groupId);
     if (group?.kind !== "standard")
@@ -109,7 +109,7 @@ export const createCategory = defineAction<PlanState, z.infer<typeof categoryInp
   name: "createCategory",
   input: categoryInput,
   preconditions: (state, input) =>
-    checkRef(state.categoryGroups, input.groupId, state.plan.id, "category group") ??
+    checkRef(state.categoryGroups, input.groupId, state.plan.id, "CategoryGroup") ??
     categoryNameTaken(state, input.groupId, input.name),
   apply: (state, input): FactChange[] => [
     {
@@ -158,10 +158,10 @@ export const updateCategory = defineAction<PlanState, z.infer<typeof categoryUpd
   name: "updateCategory",
   input: categoryUpdate,
   preconditions: (state, input) =>
-    checkRef(state.categories, input.categoryId, state.plan.id, "category") ??
+    checkRef(state.categories, input.categoryId, state.plan.id, "Category") ??
     (input.groupId === undefined
       ? null
-      : checkRef(state.categoryGroups, input.groupId, state.plan.id, "category group")) ??
+      : checkRef(state.categoryGroups, input.groupId, state.plan.id, "CategoryGroup")) ??
     sameNameInGroup(state, input),
   apply: (state, input): FactChange[] => {
     const category = state.categories.find((c) => c.id === input.categoryId);
@@ -200,7 +200,7 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
   name: "deleteCategory",
   input: categoryDelete,
   preconditions: (state, input) => {
-    const missing = checkRef(state.categories, input.categoryId, state.plan.id, "category");
+    const missing = checkRef(state.categories, input.categoryId, state.plan.id, "Category");
     if (missing) return missing;
     const category = state.categories.find((c) => c.id === input.categoryId);
     if (category?.deleted === true)
@@ -222,7 +222,7 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
       };
     }
     if (input.reassignTo !== undefined) {
-      const bad = checkRef(state.categories, input.reassignTo, state.plan.id, "category");
+      const bad = checkRef(state.categories, input.reassignTo, state.plan.id, "Category");
       if (bad) return bad;
       const target = state.categories.find((c) => c.id === input.reassignTo);
       if (target?.kind !== "standard" || target.deleted || target.id === id) {

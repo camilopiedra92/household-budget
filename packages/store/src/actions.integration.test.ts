@@ -1,0 +1,309 @@
+import {
+  assign,
+  createAccount,
+  createCategory,
+  createCategoryGroup,
+  createPlan,
+  deleteTransaction,
+  moveMoney,
+  objectTypes,
+  recordMoneyMovement,
+  recordMoneyMovementGroup,
+  recordTransaction,
+  setMonthNote,
+  updatePlanSettings,
+  updateTransaction,
+  type Action,
+  type ObjectTypeName,
+  type PlanState,
+} from "@ynab-v2/domain";
+import { describe, expect, it } from "vitest";
+import { applyAction, type Envelope } from "./apply.ts";
+import { openDatabase } from "./db.ts";
+import { planStateLoader } from "./load.ts";
+import { tableName } from "./schema.ts";
+
+/** Synthetic ids only (constitution VII). */
+const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+const person = uuid(1);
+const plan = uuid(2);
+const otherPlan = uuid(3);
+const checking = uuid(10);
+const savings = uuid(11);
+const group = uuid(20);
+const food = uuid(21);
+const fun = uuid(22);
+const otherFood = uuid(23);
+const movedAt = "2026-12-12T15:00:00.000Z";
+// 10:00 in Bogotá: today is 2026-12-12 in the plan's time zone.
+const load = planStateLoader(() => new Date(movedAt));
+
+let opCounter = 1000;
+const nextOp = () => uuid(++opCounter);
+
+async function setup() {
+  const database = await openDatabase();
+  await database.client.query("insert into persons (id, display_name) values ($1, 'Ana')", [
+    person,
+  ]);
+  const run = async <I>(
+    action: Action<PlanState, I>,
+    input: unknown,
+    planId = plan,
+    actor = person,
+    operationId = nextOp(),
+  ) => {
+    const envelope: Envelope = { operationId, planId, actor, input };
+    return applyAction(database.db, action, load, envelope);
+  };
+  const ok = async <I>(
+    action: Action<PlanState, I>,
+    input: unknown,
+    planId = plan,
+    actor = person,
+  ) => {
+    const result = await run(action, input, planId, actor);
+    if (!result.ok) throw new Error(`${action.name}: ${result.error.code} ${result.error.message}`);
+    return result;
+  };
+  for (const [id, n] of [
+    [plan, 30],
+    [otherPlan, 40],
+  ] as const) {
+    const created = await applyAction(database.db, createPlan, () => Promise.resolve(null), {
+      operationId: nextOp(),
+      planId: id,
+      actor: person,
+      input: {
+        planId: id,
+        ownerId: person,
+        name: "Home",
+        currency: "COP",
+        timeZone: "America/Bogota",
+        firstMonth: "2026-12",
+        dateFormat: "DD/MM/YYYY",
+        internalGroupId: uuid(n),
+        readyToAssignCategoryId: uuid(n + 1),
+        uncategorizedCategoryId: uuid(n + 2),
+      },
+    });
+    if (!created.ok) throw new Error(created.error.message);
+  }
+  await ok(createAccount, {
+    accountId: checking,
+    name: "Checking",
+    type: "checking",
+    transferPayeeId: uuid(12),
+  });
+  await ok(createAccount, {
+    accountId: savings,
+    name: "Savings",
+    type: "savings",
+    transferPayeeId: uuid(13),
+  });
+  await ok(createCategoryGroup, { groupId: group, name: "Needs" });
+  await ok(createCategory, { categoryId: food, groupId: group, name: "Food" });
+  await ok(createCategory, { categoryId: fun, groupId: group, name: "Fun" });
+  await ok(createCategoryGroup, { groupId: uuid(24), name: "Needs" }, otherPlan);
+  await ok(createCategory, { categoryId: otherFood, groupId: uuid(24), name: "Food" }, otherPlan);
+
+  const counts = async () => {
+    const out: Record<string, number> = {};
+    for (const type of [...Object.keys(objectTypes), "Operation"] as ObjectTypeName[]) {
+      const table = tableName(type);
+      out[table] = Number(
+        (await database.client.query<{ n: number }>(`select count(*)::int as n from ${table}`))
+          .rows[0]?.n,
+      );
+    }
+    return out;
+  };
+  return { ...database, run, ok, counts };
+}
+
+const tx = (n: number, extra: Record<string, unknown> = {}) => ({
+  transactionId: uuid(n),
+  accountId: checking,
+  date: "2026-12-10",
+  amount: -10_000,
+  cleared: "uncleared",
+  approved: true,
+  ...extra,
+});
+
+describe("every Action through the store (T035)", () => {
+  it("applies each Action's changes to the database, in an order its keys accept", async () => {
+    const { ok, client } = await setup();
+    await ok(recordTransaction, tx(100, { categoryId: food }));
+    await ok(
+      recordTransaction,
+      tx(101, { transferAccountId: savings, transferTransactionId: uuid(102) }),
+    );
+    await ok(
+      recordTransaction,
+      tx(103, {
+        amount: -30_000,
+        subtransactions: [
+          { subtransactionId: uuid(104), amount: -20_000, categoryId: fun },
+          {
+            subtransactionId: uuid(105),
+            amount: -10_000,
+            transferAccountId: savings,
+            transferTransactionId: uuid(106),
+          },
+        ],
+      }),
+    );
+    await ok(updateTransaction, { transactionId: uuid(102), amount: 70_000 });
+    await ok(updateTransaction, {
+      transactionId: uuid(103),
+      subtransactions: [],
+      categoryId: food,
+    });
+    await ok(deleteTransaction, { transactionId: uuid(101) });
+    await ok(
+      recordTransaction,
+      tx(107, {
+        amount: -3_000,
+        subtransactions: [
+          { subtransactionId: uuid(108), amount: -1_000, categoryId: fun },
+          {
+            subtransactionId: uuid(109),
+            amount: -2_000,
+            transferAccountId: savings,
+            transferTransactionId: uuid(115),
+          },
+        ],
+      }),
+    );
+    await ok(deleteTransaction, { transactionId: uuid(107) });
+    await ok(assign, {
+      categoryId: food,
+      month: "2026-12",
+      amount: 100_000,
+      movementId: uuid(110),
+      movedAt,
+    });
+    await ok(assign, {
+      categoryId: food,
+      month: "2026-12",
+      amount: 80_000,
+      movementId: uuid(111),
+      movedAt,
+    });
+    await ok(moveMoney, {
+      month: "2026-12",
+      fromCategoryId: food,
+      toCategoryId: fun,
+      amount: 80_000,
+      movementId: uuid(112),
+      movedAt,
+    });
+    await ok(
+      recordMoneyMovementGroup,
+      { groupId: uuid(113), month: "2026-12", createdAt: movedAt },
+      plan,
+      `migration:ynab:${person}`,
+    );
+    await ok(
+      recordMoneyMovement,
+      {
+        movementId: uuid(114),
+        month: "2026-12",
+        fromCategoryId: null,
+        toCategoryId: fun,
+        amount: 1_000,
+        movedAt,
+        source: "migration",
+        groupId: uuid(113),
+      },
+      plan,
+      `migration:ynab:${person}`,
+    );
+    await ok(setMonthNote, { month: "2026-12", note: "Trip" });
+    await ok(setMonthNote, { month: "2026-12", note: "" });
+    await ok(updatePlanSettings, { flagNames: { red: "Urgent" } });
+
+    const rows = async (sql: string) => (await client.query<Record<string, unknown>>(sql)).rows;
+    expect(await rows("select id from transactions order by id")).toEqual([
+      { id: uuid(100) },
+      { id: uuid(103) },
+    ]);
+    expect(await rows("select count(*)::int as n from subtransactions")).toEqual([{ n: 0 }]);
+    expect(await rows(`select category_id, amount from assignments order by category_id`)).toEqual([
+      { category_id: fun, amount: 80_000 },
+    ]);
+    expect(
+      await rows("select source, amount from money_movements order by moved_at, amount"),
+    ).toHaveLength(4);
+    expect(await rows("select count(*)::int as n from month_notes")).toEqual([{ n: 0 }]);
+    expect(await rows("select flag_names from plans where id = '" + plan + "'")).toEqual([
+      { flag_names: { red: "Urgent" } },
+    ]);
+  });
+
+  it("leaves every table untouched and writes no Operation when an Action is refused (SC-008)", async () => {
+    const { run, counts } = await setup();
+    const before = await counts();
+    const refusals: [Action<PlanState, never>, unknown, string, string?][] = [
+      [
+        recordTransaction as never,
+        tx(200, { categoryId: food, amount: -10_005 }),
+        "amount.precision",
+      ],
+      [
+        recordTransaction as never,
+        tx(201, { categoryId: food, date: "2026-12-13" }),
+        "date.future",
+      ],
+      [
+        recordTransaction as never,
+        tx(202, { categoryId: food, transferAccountId: savings, transferTransactionId: uuid(203) }),
+        "transfer.category",
+      ],
+      [
+        recordTransaction as never,
+        tx(204, {
+          subtransactions: [
+            { subtransactionId: uuid(205), amount: -1_000, categoryId: food },
+            { subtransactionId: uuid(206), amount: -2_000, categoryId: fun },
+          ],
+        }),
+        "split.sum",
+      ],
+      [
+        assign as never,
+        { categoryId: uuid(31), month: "2026-12", amount: 1_000, movementId: uuid(207), movedAt },
+        "category.system",
+      ],
+      [
+        recordMoneyMovement as never,
+        {
+          movementId: uuid(208),
+          month: "2026-12",
+          fromCategoryId: null,
+          toCategoryId: food,
+          amount: 1_000,
+          movedAt,
+          source: "manual_assign",
+        },
+        "actor.migrationOnly",
+      ],
+      [updatePlanSettings as never, { currency: "USD" }, "input.invalid"],
+    ];
+    for (const [action, input, code] of refusals) {
+      expect(await run(action, input), code).toMatchObject({ ok: false, error: { code } });
+    }
+    expect(await counts()).toEqual(before);
+  });
+
+  it("applies a repeated operation id once (US4-AS5)", async () => {
+    const { run, client } = await setup();
+    const id = uuid(400);
+    const first = await run(recordTransaction, tx(401, { categoryId: food }), plan, person, id);
+    const again = await run(recordTransaction, tx(401, { categoryId: food }), plan, person, id);
+    expect(first.ok && again.ok).toBe(true);
+    expect(again).toEqual(first);
+    expect((await client.query("select id from transactions")).rows).toHaveLength(1);
+  });
+});

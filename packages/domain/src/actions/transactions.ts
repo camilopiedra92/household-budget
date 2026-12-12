@@ -73,7 +73,7 @@ function pairedLoan(state: PlanState, categoryId: string): string | null {
 }
 
 function checkCategory(state: PlanState, categoryId: string): ActionError | null {
-  const missing = checkRef(state.categories, categoryId, state.plan.id, "category");
+  const missing = checkRef(state.categories, categoryId, state.plan.id, "Category");
   if (missing) return missing;
   if (state.categories.find((c) => c.id === categoryId)?.deleted === true) {
     return { code: "ref.missing", message: "the category is deleted" };
@@ -110,7 +110,7 @@ function checkTransferLeg(
   if (otherId === account.id) return invalid("a transfer needs two different accounts");
   if (leg.payeeId != null)
     return invalid("a transfer's payee is the other account's transfer payee");
-  const missing = checkRef(state.accounts, otherId, state.plan.id, "account");
+  const missing = checkRef(state.accounts, otherId, state.plan.id, "Account");
   const other = state.accounts.find((a) => a.id === otherId);
   if (missing || other === undefined) return missing;
   const budgetSides = [account, other].filter((a) => isOnBudget(a.type)).length;
@@ -146,7 +146,7 @@ function checkLeg(state: PlanState, account: Account, leg: Leg): ActionError | n
     if (pairedLoan(state, leg.categoryId) !== null) return pairedCategory;
   }
   if (leg.payeeId != null) {
-    const missing = checkRef(state.payees, leg.payeeId, state.plan.id, "payee");
+    const missing = checkRef(state.payees, leg.payeeId, state.plan.id, "Payee");
     if (missing) return missing;
     if (state.payees.find((p) => p.id === leg.payeeId)?.transferAccountId != null) {
       return invalid("a transfer payee is set by recording a transfer");
@@ -205,7 +205,7 @@ export function checkTransaction(state: PlanState, input: TransactionInput): Act
     };
   }
   const account = state.accounts.find((a) => a.id === input.accountId);
-  const missingAccount = checkRef(state.accounts, input.accountId, state.plan.id, "account");
+  const missingAccount = checkRef(state.accounts, input.accountId, state.plan.id, "Account");
   if (missingAccount || account === undefined) return missingAccount;
   if (input.debtTransactionType != null && !loanAccountTypes.includes(account.type)) {
     return invalid("only loan accounts carry a debt type (FR-017)");
@@ -352,7 +352,7 @@ function isSplitPartPair(state: PlanState, id: string): boolean {
 }
 
 function findTransaction(state: PlanState, id: string): TransactionRow | ActionError {
-  const missing = checkRef(state.transactions, id, state.plan.id, "transaction");
+  const missing = checkRef(state.transactions, id, state.plan.id, "Transaction");
   const tx = state.transactions.find((t) => t.id === id);
   if (missing || tx === undefined)
     return missing ?? { code: "ref.missing", message: "no such transaction" };
@@ -447,8 +447,9 @@ const pairOwnFields = ["cleared", "approved", "flagColor", "debtTransactionType"
 
 /**
  * Turns the rows a transaction owns before and after an edit into the fewest changes:
- * deletes first (parts before the pairs they reference), then updates of changed fields
- * and inserts, in the order transactionChanges writes them.
+ * deletes, then updates of changed fields and inserts. Parts are deleted before their parent:
+ * that foreign key is checked per statement. Pairs may go in any order, since their foreign
+ * keys are checked at commit (store migration 0001).
  */
 function diff(
   state: PlanState,

@@ -16,3 +16,5 @@ export * from "./engine/state.ts";
 export * from "./actions/categories.ts";
 export * from "./actions/payees.ts";
 export * from "./actions/transactions.ts";
+export * from "./actions/assignments.ts";
+export * from "./actions/refs.ts";

@@ -2,12 +2,14 @@ import {
   objectTypes,
   schemaOf,
   type ObjectTypeName,
+  isoDate,
   type PlanFacts,
+  type PlanState,
   type RowOf,
 } from "@ynab-v2/domain";
 import { eq, getTableColumns, inArray } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
-import type { Database, Transaction } from "./apply.ts";
+import type { Database, Envelope, StateLoader, Transaction } from "./apply.ts";
 import { tables } from "./schema.ts";
 
 function column(table: PgTable, name: string): AnyPgColumn {
@@ -84,5 +86,40 @@ export async function loadPlanFacts(
     transactions,
     subtransactions,
     assignments: parseRows("Assignment", await rowsOf(db, "Assignment", planId)),
+  };
+}
+
+/** Today's date in a time zone, as YYYY-MM-DD (en-CA formats dates that way). */
+function todayIn(timeZone: string, now: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+/**
+ * The loader for every PlanState Action: the plan's facts and history, today in the plan's
+ * time zone (FR-014), and the actor the server authenticated. The clock is a parameter so
+ * tests fix it; the domain itself reads none (constitution IV).
+ */
+export function planStateLoader(clock: () => Date): StateLoader<PlanState> {
+  return async (tx: Transaction, envelope: Envelope): Promise<PlanState> => {
+    const facts = await loadPlanFacts(tx, envelope.planId);
+    return {
+      ...facts,
+      moneyMovements: parseRows(
+        "MoneyMovement",
+        await rowsOf(tx, "MoneyMovement", envelope.planId),
+      ),
+      moneyMovementGroups: parseRows(
+        "MoneyMovementGroup",
+        await rowsOf(tx, "MoneyMovementGroup", envelope.planId),
+      ),
+      monthNotes: parseRows("MonthNote", await rowsOf(tx, "MonthNote", envelope.planId)),
+      today: isoDate(todayIn(facts.plan.timeZone, clock())),
+      actor: envelope.actor,
+    };
   };
 }

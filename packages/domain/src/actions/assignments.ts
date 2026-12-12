@@ -38,7 +38,7 @@ function checkAmount(state: PlanState, amount: number): ActionError | null {
  * (research R8 H1, H5, H6).
  */
 function checkAssignable(state: PlanState, categoryId: string): ActionError | null {
-  const missing = checkRef(state.categories, categoryId, state.plan.id, "category");
+  const missing = checkRef(state.categories, categoryId, state.plan.id, "Category");
   if (missing) return missing;
   const category = state.categories.find((c) => c.id === categoryId);
   if (category?.deleted === true)
@@ -254,13 +254,13 @@ export const recordMoneyMovement = defineAction<PlanState, HistoryInput>({
         state.moneyMovementGroups,
         input.groupId,
         state.plan.id,
-        "movement group",
+        "MoneyMovementGroup",
       );
       if (missing) return missing;
     }
     for (const side of [input.fromCategoryId, input.toCategoryId]) {
       const missing =
-        side === null ? null : checkRef(state.categories, side, state.plan.id, "category");
+        side === null ? null : checkRef(state.categories, side, state.plan.id, "Category");
       if (missing) return missing;
     }
     return null;

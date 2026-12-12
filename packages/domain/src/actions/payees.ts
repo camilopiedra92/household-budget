@@ -53,7 +53,7 @@ export const deletePayee = defineAction<PlanState, z.infer<typeof deleteInput>>(
   name: "deletePayee",
   input: deleteInput,
   preconditions: (state, input) => {
-    const missing = checkRef(state.payees, input.payeeId, state.plan.id, "payee");
+    const missing = checkRef(state.payees, input.payeeId, state.plan.id, "Payee");
     if (missing) return missing;
     const payee = state.payees.find((p) => p.id === input.payeeId);
     const used =
