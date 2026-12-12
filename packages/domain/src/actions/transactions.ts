@@ -342,3 +342,178 @@ export const recordTransaction = defineAction<PlanState, TransactionInput>({
   preconditions: checkTransaction,
   apply: transactionChanges,
 });
+
+type TransactionRow = RowOf<"Transaction">;
+type Row = Readonly<Record<string, unknown>>;
+
+/** The pair a split part created: it changes only through its split, so the total stays whole. */
+function isSplitPartPair(state: PlanState, id: string): boolean {
+  return state.subtransactions.some((s) => s.transferTransactionId === id);
+}
+
+function findTransaction(state: PlanState, id: string): TransactionRow | ActionError {
+  const missing = checkRef(state.transactions, id, state.plan.id, "transaction");
+  const tx = state.transactions.find((t) => t.id === id);
+  if (missing || tx === undefined)
+    return missing ?? { code: "ref.missing", message: "no such transaction" };
+  if (isSplitPartPair(state, id)) {
+    return invalid("this transaction pairs part of a split: change it through that split");
+  }
+  return tx;
+}
+
+/** Every row a transaction owns: itself, its parts, and the pairs of it and of its parts. */
+function ownedRows(state: PlanState, tx: TransactionRow) {
+  const parts = state.subtransactions.filter((s) => s.transactionId === tx.id);
+  const pairIds = new Set(
+    [tx.transferTransactionId, ...parts.map((p) => p.transferTransactionId)].filter(
+      (id) => id !== null,
+    ),
+  );
+  return { parts, pairs: state.transactions.filter((t) => pairIds.has(t.id)) };
+}
+
+/** The input that would record this transaction as it stands, to merge an edit into. */
+function currentInput(state: PlanState, tx: TransactionRow): TransactionInput {
+  const { parts, pairs } = ownedRows(state, tx);
+  const pairOf = (id: string | null) => pairs.find((p) => p.id === id);
+  const budgetSideCategory = (own: string | null, pairId: string | null) =>
+    onBudget(state, tx.accountId) ? own : (pairOf(pairId)?.categoryId ?? null);
+  const isTransfer = tx.transferAccountId !== null;
+  return {
+    transactionId: tx.id,
+    accountId: tx.accountId,
+    date: tx.date,
+    amount: tx.amount,
+    payeeId: isTransfer ? null : tx.payeeId,
+    categoryId: isTransfer
+      ? budgetSideCategory(tx.categoryId, tx.transferTransactionId)
+      : tx.categoryId,
+    transferAccountId: tx.transferAccountId,
+    transferTransactionId: tx.transferTransactionId,
+    memo: tx.memo,
+    cleared: tx.cleared,
+    approved: tx.approved,
+    flagColor: tx.flagColor,
+    ...(tx.debtTransactionType === null ? {} : { debtTransactionType: tx.debtTransactionType }),
+    ...(parts.length === 0
+      ? {}
+      : {
+          subtransactions: parts.map((p) => ({
+            subtransactionId: p.id,
+            amount: p.amount,
+            categoryId:
+              p.transferAccountId === null
+                ? p.categoryId
+                : budgetSideCategory(p.categoryId, p.transferTransactionId),
+            payeeId: p.transferAccountId === null ? p.payeeId : null,
+            memo: p.memo,
+            transferAccountId: p.transferAccountId,
+            transferTransactionId: p.transferTransactionId,
+          })),
+        }),
+  };
+}
+
+const transactionPatch = transactionInput
+  .omit({ transactionId: true, subtransactions: true })
+  .partial()
+  .extend({
+    transactionId: f.id().schema,
+    /** Replaces the parts; an empty list makes the transaction whole again. */
+    subtransactions: z.array(partInput).optional(),
+  });
+type TransactionPatch = z.infer<typeof transactionPatch>;
+
+function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): TransactionInput {
+  const { subtransactions, ...fields } = patch;
+  // Absent and undefined both mean "unchanged"; null clears. fromEntries loses the key types.
+  const defined = Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  ) as Partial<Omit<TransactionInput, "subtransactions">>;
+  const next: TransactionInput = { ...currentInput(state, tx), ...defined };
+  // Ending a transfer ends its pair, unless the edit names a new one.
+  if (patch.transferAccountId === null && patch.transferTransactionId === undefined) {
+    next.transferTransactionId = null;
+  }
+  if (subtransactions === undefined) return next;
+  if (subtransactions.length > 0) return { ...next, subtransactions };
+  delete next.subtransactions;
+  return next;
+}
+
+/** The state a pair keeps as its own when the other side is edited (register YR-32). */
+const pairOwnFields = ["cleared", "approved", "flagColor", "debtTransactionType", "memo"] as const;
+
+/**
+ * Turns the rows a transaction owns before and after an edit into the fewest changes:
+ * deletes first (parts before the pairs they reference), then updates of changed fields
+ * and inserts, in the order transactionChanges writes them.
+ */
+function diff(
+  state: PlanState,
+  before: TransactionRow,
+  after: readonly FactChange[],
+): FactChange[] {
+  const { parts, pairs } = ownedRows(state, before);
+  const old = new Map<string, Row>(
+    [before, ...pairs, ...parts].map((r) => [r.id, r as unknown as Row]),
+  );
+  const keep = new Set(after.map((c) => (c.op === "insert" ? String(c.row["id"]) : "")));
+  const deletes: FactChange[] = [
+    ...parts
+      .filter((p) => !keep.has(p.id))
+      .map((p): FactChange => ({ op: "delete", type: "Subtransaction", key: { id: p.id } })),
+    ...[before, ...pairs]
+      .filter((t) => !keep.has(t.id))
+      .map((t): FactChange => ({ op: "delete", type: "Transaction", key: { id: t.id } })),
+  ];
+  const writes: FactChange[] = [];
+  for (const change of after) {
+    if (change.op !== "insert") continue;
+    const id = String(change.row["id"]);
+    const prior = old.get(id);
+    if (prior === undefined) {
+      writes.push(change);
+      continue;
+    }
+    const isPair = pairs.some((p) => p.id === id);
+    const row: Record<string, unknown> = { ...change.row };
+    if (isPair) for (const field of pairOwnFields) row[field] = prior[field];
+    const changed = Object.entries(row).filter(([key, value]) => prior[key] !== value);
+    if (changed.length > 0)
+      writes.push({ op: "update", type: change.type, row: { id, ...Object.fromEntries(changed) } });
+  }
+  return [...deletes, ...writes];
+}
+
+/** Edits a transaction, its parts and its pairs together (FR-015, FR-016, FR-017). */
+export const updateTransaction = defineAction<PlanState, TransactionPatch>({
+  name: "updateTransaction",
+  input: transactionPatch,
+  preconditions: (state, patch) => {
+    const tx = findTransaction(state, patch.transactionId);
+    if ("code" in tx) return tx;
+    return checkTransaction(state, merged(state, tx, patch));
+  },
+  apply: (state, patch) => {
+    const tx = findTransaction(state, patch.transactionId);
+    if ("code" in tx) throw new Error(tx.message);
+    return diff(state, tx, transactionChanges(state, merged(state, tx, patch)));
+  },
+});
+
+/** Deletes a transaction with its parts and every pair they made (FR-015, FR-016). */
+export const deleteTransaction = defineAction<PlanState, { transactionId: string }>({
+  name: "deleteTransaction",
+  input: z.object({ transactionId: f.id().schema }),
+  preconditions: (state, input) => {
+    const tx = findTransaction(state, input.transactionId);
+    return "code" in tx ? tx : null;
+  },
+  apply: (state, input) => {
+    const tx = findTransaction(state, input.transactionId);
+    if ("code" in tx) throw new Error(tx.message);
+    return diff(state, tx, []);
+  },
+});

@@ -1,0 +1,252 @@
+import { describe, expect, it } from "vitest";
+import { planFacts } from "../engine/facts-builder.ts";
+import { stateOf } from "../engine/state.ts";
+import type { PlanFacts } from "../ontology/objects.ts";
+import { runAction, type FactChange } from "./define.ts";
+import { deleteTransaction, recordTransaction, updateTransaction } from "./transactions.ts";
+
+const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+const checking = uuid(1);
+const savings = uuid(2);
+const food = uuid(5);
+const fun = uuid(6);
+const plain = uuid(10);
+const a = uuid(11);
+const b = uuid(12);
+const parent = uuid(13);
+const partPair = uuid(14);
+
+/** Inserts only: enough to build fixtures through the Actions themselves. */
+function withChanges(facts: PlanFacts, changes: readonly FactChange[]): PlanFacts {
+  const next = {
+    ...facts,
+    transactions: [...facts.transactions],
+    subtransactions: [...facts.subtransactions],
+  };
+  for (const c of changes) {
+    if (c.op !== "insert") throw new Error("fixture builder takes inserts only");
+    if (c.type === "Transaction") next.transactions.push(c.row as never);
+    if (c.type === "Subtransaction") next.subtransactions.push(c.row as never);
+  }
+  return next;
+}
+
+function state() {
+  const base = planFacts()
+    .account(checking, "checking")
+    .account(savings, "savings")
+    .categoryNamed(food)
+    .categoryNamed(fun)
+    .build();
+  const payee = (n: number, account: string) => ({
+    id: uuid(n),
+    planId: "plan",
+    name: `Transfer : ${account}`,
+    transferAccountId: account,
+    hidden: false,
+  });
+  let facts: PlanFacts = { ...base, payees: [payee(21, checking), payee(22, savings)] };
+  const record = (input: Record<string, unknown>) => {
+    const out = runAction(recordTransaction, stateOf(facts, "2026-12-12"), input);
+    if (!out.ok) throw new Error(out.error.message);
+    facts = withChanges(facts, out.changes);
+  };
+  const common = { date: "2026-12-10", cleared: "cleared", approved: true };
+  record({
+    ...common,
+    transactionId: plain,
+    accountId: checking,
+    amount: -5_000,
+    categoryId: food,
+    memo: "Lunch",
+    flagColor: "red",
+  });
+  record({
+    ...common,
+    transactionId: a,
+    accountId: checking,
+    amount: -50_000,
+    transferAccountId: savings,
+    transferTransactionId: b,
+  });
+  record({
+    ...common,
+    transactionId: parent,
+    accountId: checking,
+    amount: -30_000,
+    subtransactions: [
+      { subtransactionId: uuid(31), amount: -20_000, categoryId: fun },
+      {
+        subtransactionId: uuid(32),
+        amount: -10_000,
+        transferAccountId: savings,
+        transferTransactionId: partPair,
+      },
+    ],
+  });
+  // The pair side was reconciled by hand in its own account.
+  facts = {
+    ...facts,
+    transactions: facts.transactions.map((t) =>
+      t.id === b ? { ...t, cleared: "reconciled", flagColor: "blue" } : t,
+    ),
+  };
+  return stateOf(facts, "2026-12-12");
+}
+
+describe("updateTransaction", () => {
+  it("writes only what changed, keeping the rest", () => {
+    expect(runAction(updateTransaction, state(), { transactionId: plain, memo: "Dinner" })).toEqual(
+      {
+        ok: true,
+        changes: [{ op: "update", type: "Transaction", row: { id: plain, memo: "Dinner" } }],
+      },
+    );
+  });
+
+  it("keeps a transfer's pair in step, without touching the pair's own state", () => {
+    expect(
+      runAction(updateTransaction, state(), {
+        transactionId: a,
+        amount: -70_000,
+        date: "2026-12-11",
+      }),
+    ).toEqual({
+      ok: true,
+      changes: [
+        { op: "update", type: "Transaction", row: { id: a, amount: -70_000, date: "2026-12-11" } },
+        { op: "update", type: "Transaction", row: { id: b, amount: 70_000, date: "2026-12-11" } },
+      ],
+    });
+  });
+
+  it("edits from the pair's side as well", () => {
+    expect(runAction(updateTransaction, state(), { transactionId: b, amount: 60_000 })).toEqual({
+      ok: true,
+      changes: [
+        { op: "update", type: "Transaction", row: { id: b, amount: 60_000 } },
+        { op: "update", type: "Transaction", row: { id: a, amount: -60_000 } },
+      ],
+    });
+  });
+
+  it("deletes the pair when a transfer becomes an ordinary transaction", () => {
+    const out = runAction(updateTransaction, state(), {
+      transactionId: a,
+      transferAccountId: null,
+      categoryId: food,
+    });
+    expect(out).toEqual({
+      ok: true,
+      changes: [
+        { op: "delete", type: "Transaction", key: { id: b } },
+        {
+          op: "update",
+          type: "Transaction",
+          row: {
+            id: a,
+            transferAccountId: null,
+            transferTransactionId: null,
+            payeeId: null,
+            categoryId: food,
+          },
+        },
+      ],
+    });
+  });
+
+  it("re-runs the recording checks on the result", () => {
+    expect(
+      runAction(updateTransaction, state(), { transactionId: a, categoryId: food }),
+    ).toMatchObject({ ok: false, error: { code: "transfer.category" } });
+    expect(
+      runAction(updateTransaction, state(), { transactionId: plain, date: "2026-12-13" }),
+    ).toMatchObject({ ok: false, error: { code: "date.future" } });
+  });
+
+  it("refuses an unknown transaction, or the pair of a split part (edited through its split)", () => {
+    expect(
+      runAction(updateTransaction, state(), { transactionId: uuid(99), memo: "x" }),
+    ).toMatchObject({ ok: false, error: { code: "ref.missing" } });
+    expect(
+      runAction(updateTransaction, state(), { transactionId: partPair, memo: "x" }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+  });
+});
+
+describe("updateTransaction on a split", () => {
+  it("keeps a transfer part's pair in step when the part changes", () => {
+    const parts = [
+      { subtransactionId: uuid(31), amount: -15_000, categoryId: fun },
+      {
+        subtransactionId: uuid(32),
+        amount: -15_000,
+        transferAccountId: savings,
+        transferTransactionId: partPair,
+      },
+    ];
+    expect(
+      runAction(updateTransaction, state(), { transactionId: parent, subtransactions: parts }),
+    ).toEqual({
+      ok: true,
+      changes: [
+        { op: "update", type: "Transaction", row: { id: partPair, amount: 15_000 } },
+        { op: "update", type: "Subtransaction", row: { id: uuid(31), amount: -15_000 } },
+        { op: "update", type: "Subtransaction", row: { id: uuid(32), amount: -15_000 } },
+      ],
+    });
+  });
+
+  it("makes a split whole again with an empty list of parts", () => {
+    expect(
+      runAction(updateTransaction, state(), {
+        transactionId: parent,
+        subtransactions: [],
+        categoryId: food,
+      }),
+    ).toEqual({
+      ok: true,
+      changes: [
+        { op: "delete", type: "Subtransaction", key: { id: uuid(31) } },
+        { op: "delete", type: "Subtransaction", key: { id: uuid(32) } },
+        { op: "delete", type: "Transaction", key: { id: partPair } },
+        { op: "update", type: "Transaction", row: { id: parent, categoryId: food } },
+      ],
+    });
+  });
+});
+
+describe("deleteTransaction", () => {
+  it("deletes a transfer and its pair", () => {
+    expect(runAction(deleteTransaction, state(), { transactionId: b })).toEqual({
+      ok: true,
+      changes: [
+        { op: "delete", type: "Transaction", key: { id: b } },
+        { op: "delete", type: "Transaction", key: { id: a } },
+      ],
+    });
+  });
+
+  it("deletes a split's parts first, then their pairs and the parent (FR-016)", () => {
+    expect(runAction(deleteTransaction, state(), { transactionId: parent })).toEqual({
+      ok: true,
+      changes: [
+        { op: "delete", type: "Subtransaction", key: { id: uuid(31) } },
+        { op: "delete", type: "Subtransaction", key: { id: uuid(32) } },
+        { op: "delete", type: "Transaction", key: { id: parent } },
+        { op: "delete", type: "Transaction", key: { id: partPair } },
+      ],
+    });
+  });
+
+  it("refuses the pair of a split part, and an unknown transaction", () => {
+    expect(runAction(deleteTransaction, state(), { transactionId: partPair })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
+    expect(runAction(deleteTransaction, state(), { transactionId: uuid(99) })).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing" },
+    });
+  });
+});
