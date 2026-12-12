@@ -47,18 +47,22 @@ describe("web-app recipes of feature 002 (research R12)", () => {
       expect(recipe.readings.length, recipe.id).toBeGreaterThan(0);
       expect(recipe.hypothesis.length, recipe.id).toBeGreaterThan(0);
       if (recipe.expected !== "pending") {
-        for (const label of Object.keys(recipe.expected)) {
-          expect(recipe.readings, `${recipe.id} ${label}`).toContain(label);
-        }
+        // Once run, every reading is recorded and nothing else is.
+        expect(Object.keys(recipe.expected).sort(), recipe.id).toEqual([...recipe.readings].sort());
       }
     }
   });
 
   it("carry no ids: the Lab plan's id comes from local-data/.env (constitution VII)", () => {
     for (const recipe of webRecipes) {
-      const text = [recipe.question, recipe.hypothesis, ...recipe.steps, ...recipe.readings].join(
-        " ",
-      );
+      const observed = recipe.expected === "pending" ? [] : Object.values(recipe.expected);
+      const text = [
+        recipe.question,
+        recipe.hypothesis,
+        ...recipe.steps,
+        ...recipe.readings,
+        ...observed,
+      ].join(" ");
       expect(UUID.test(text), recipe.id).toBe(false);
     }
   });

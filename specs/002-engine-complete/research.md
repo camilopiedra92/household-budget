@@ -90,7 +90,8 @@ Rows `YR-39` onward in `docs/ynab-reference.md` record each rule as it is built.
   - any target on Ready to Assign or Uncategorized;
   - a yearly target without a date (the editor always saves one). The migration keeps such a
     target when YNAB holds it.
-- **Creation month on edit** (hypothesis, client code `:148648-148667`; Lab L-85):
+- **Creation month on edit** (client code `:148648-148667`; Lab L-85 agrees, 2026-12-12: an
+  amount edit reset it to the viewed month, a day-only edit kept it; register YR-44):
   - a new target takes the viewed month;
   - an edit keeps it only when the new date is not before it and the target stays an undated
     needed-for-spending one with the same cadence and amount, stays dated, or stays weekly;
@@ -155,13 +156,15 @@ plans' oracle re-checks the figures the API publishes (R11).
 
 ## R4. Snooze, the month's total of targets and expected income
 
-- **Snooze** (hypothesis, client code and support article agree; Lab L-87): the target's part
-  of underfunded is zero; overspending and upcoming outflows still count toward the category's
+- **Snooze** (client code and support article agree; Lab L-87 and L-90 agree for the apps'
+  figures, 2026-12-12; register YR-43): the target's part of underfunded is zero; overspending and upcoming outflows still count toward the category's
   total underfunded (R7); it still counts in the month's total of targets; not on a card
   payment target. YNAB's API gives one `goal_snoozed_at` timestamp; its month is the month the
-  snooze applies to.
-- **Month's total of targets ("Cost to Be Me")** (hypothesis, client code; the support article
-  gives no formula):
+  snooze applies to. YNAB's API keeps the target's part in `goal_under_funded` while snoozed
+  (L-87: 100 published, 20 in the apps), so the API's figure (R3) ignores the snooze.
+- **Month's total of targets ("Cost to Be Me")** (client code; the support article gives no
+  formula; Lab L-87 and L-90 agree on what counts: a snoozed target in, a target not yet valid
+  out):
   - always the current calendar month, ignoring snooze, skipping hidden categories and
     categories whose creation month is later;
   - a monthly "refill up to" counts its full amount;
@@ -179,14 +182,16 @@ plans' oracle re-checks the figures the API publishes (R11).
   plans' `date_next` is the oracle):
   - **Day steps**: daily 1, weekly 7, every other week 14, every 4 weeks 28.
   - **Month steps**: monthly 1, every other month 2, every 3 months 3, every 4 months 4, twice a
-    year 6, yearly 12, every other year 24. Each lands on the anchor day clamped to its month's
-    end, so a monthly schedule on the 31st returns to the 31st after a short month (analysis
-    engine: 1,119 of 1,119 upcoming figures, settled for its plan).
+    year 6. Each lands on the anchor (`dateFirst`'s day) clamped to its month's end, so a
+    monthly schedule on the 31st returns to the 31st after a short month (analysis engine:
+    1,119 of 1,119 upcoming figures, settled for its plan; Lab L-80 agrees).
+  - **Year steps**: yearly 1, every other year 2, added to the previous date with no return to
+    the anchor (client `:144512-144588`; Lab L-80, 2026-12-12; register YR-39).
   - **Twice a month**: the anchor day and 15 days later; an anchor after the 15th runs on day −
     15 and on the day; the later date is clamped to the month's end.
   - **Never**: one occurrence.
-  - **29 February on a yearly schedule**: hypothesis, the 28th in a common year (the clamp
-    rule); Lab L-80.
+  - **29 February on a yearly schedule**: the 28th from its first common year on, and it stays
+    there in later leap years (L-80: 2029, 2030, 2031, then 2032-02-28).
 - **Upcoming**: per month and category, the amount, count and first date of occurrences after
   today and in the month; a split spreads by part (analysis test
   `test_each_split_lands_in_its_subcategory`). These are YNAB's sync fields
@@ -207,15 +212,20 @@ plans' oracle re-checks the figures the API publishes (R11).
     schedule's `dateNext`; otherwise it refuses with `schedule.stale`.
   - That Action creates the transaction dated `occurrenceDate` (or skips it), then advances
     `dateNext` one period, or deletes a one-off schedule.
-  - With `now: true` it is "Enter now": the same occurrence, dated today and approved.
+  - With `now: true` it is "Enter now": the same occurrence, dated today and approved (L-80).
+  - **Dates** (Lab L-86, 2026-12-12; register YR-41): a person's schedule takes a next date from
+    2000-01-01 to ten years after today, as YNAB's web app does; outside it is refused with
+    `schedule.date`. Kept ours: YNAB's web app saves a later date silently as a transaction
+    dated today. YNAB's public API takes a narrower range (one week back, five years ahead);
+    the migration keeps YNAB's dates whatever they are.
   - An entered occurrence (hypothesis, client code `:144603-144710` and support article):
     cleared in a cash account, else uncleared; approved in a loan account or when entered now,
     else awaiting approval; no category where its category is hidden.
 - **Rationale**: the engine stays pure; the schedule's `dateNext` makes entry idempotent (a
   replay returns its first result by operation id; a second device's entry of the same date
   finds `dateNext` moved and is refused).
-- **Pending (Lab L-81)**: whether an occurrence awaiting approval counts in figures before
-  approval; hypothesis, yes, as any unapproved transaction (feature 001).
+- **Awaiting approval** (Lab L-81, 2026-12-12; register YR-40): an entered occurrence awaiting
+  approval counts in every figure, as any unapproved transaction (feature 001).
 - **Alternatives considered**:
   - YNAB's client id `"{scheduleId}_{date}"` stored on the transaction: rejected; our ids carry
     entry order (decision 0005), and `dateNext` already prevents a duplicate.
@@ -239,7 +249,8 @@ plans' oracle re-checks the figures the API publishes (R11).
   - underfunded: raise assigned by the category's total underfunded: the target's underfunded
     as the apps show it (zero when snoozed) plus what brings available after upcoming outflows
     back to zero (client `:140364-140383`).
-- **Order and caps** (hypothesis; Lab L-90): as the spec's Clarifications state. The whole month covers visible,
+- **Order and caps** (client code; Lab L-90, 2026-12-12, settles card last, date before
+  category order and the partial last entry; register YR-45): as the spec's Clarifications state. The whole month covers visible,
   unhidden categories and stops when Ready to Assign is spent, funding the last entry partly;
   a selection funds in full, even past Ready to Assign.
 - **Source** (kept ours): each option writes the source named for it in our enum. YNAB's
@@ -275,10 +286,14 @@ plans' oracle re-checks the figures the API publishes (R11).
 
 ## R9. Loans: terms, interest, escrow and payoff
 
-- **Terms**: facts since feature 001 (`Account.loanDetails`), each a dated series keyed by ISO
-  date; the term in effect on a date is the latest entry not after it. Observed shapes (real
-  plan probe, 2026-12-12): rates are integers equal to the percentage × 1000; minimum payments
-  and escrow are milliunits. Feature 002 adds `setLoanTerms`.
+- **Terms**: facts since feature 001 (`Account.loanDetails`), each a series keyed by the ISO
+  date of the first day of the month it applies from; the terms of a month are the latest
+  entry not after its first day. A change made in a month replaces that month's entry and
+  applies to the whole month (Lab L-84 and L-89, 2026-12-12: a loan created mid-December was
+  keyed `2026-12-01`, and a rate changed later that month replaced the same key, "for December
+  and going forward"; register YR-48). Observed shapes (real plan probe and Lab, 2026-12-12):
+  rates are integers equal to the percentage × 1000; minimum payments and escrow are
+  milliunits. Feature 002 adds `setLoanTerms`.
 - **Interest and escrow**:
   - Two figures, two sources. The support article says a month's first payment carries the
     whole month's interest. YNAB's figures (real plans, read 2026-12-12, shapes only) show the
@@ -293,17 +308,33 @@ plans' oracle re-checks the figures the API publishes (R11).
     `recordTransaction` writes nothing extra; `updateLoanBalance` first writes, for each month
     with a non-zero estimate and no interest (or escrow) entry yet, one such entry of that
     estimate, with no payee and no category as YNAB's, then measures the adjustment. The migration carries YNAB's entries as facts.
-  - The estimate (hypothesis; Lab L-84): balance × rate / 1,200,000 with the balance before the
-    month's first day and the terms in effect on the month's first payment, rounded half toward
-    +∞ as the client's `gy` (`Math.round`; loan balances are negative, so −2.5 rounds to −2),
-    exact in `BigInt`; none in the loan's first month or in a month without a payment (support
-    article). Conflict: YNAB's four real entries are 0.90 to 1.00 times this, so the balance
-    used, the day count or the rounding differs; L-84 settles it before T034 is built.
-  - Terms that change mid-month: the term in effect on the month's first payment (hypothesis;
-    Lab L-89).
+  - The estimate (Lab L-84, 2026-12-12; register YR-47): interest is balance × rate /
+    1,200,000 with the balance before the month's first payment and the month's terms; escrow
+    is the month's escrow amount. Both exist from the month's first payment on, the loan's
+    first month included (a loan opened mid-December at 10,000 and 12% showed 100.00 after its
+    first payment, none before it; a mortgage of 1,000 at 6% with escrow 20 showed 5.00 and
+    20.00), and once per month (a second payment left it unchanged). The hypothesis "none in
+    the loan's first month" was wrong. YNAB's API `balance` includes the month's estimates as
+    uncleared; `cleared_balance` does not, so the reconciliation compares a loan's balance with
+    them added. Rounding: half toward +∞ as the client's `gy` (`Math.round`; loan balances are
+    negative, so −2.5 rounds to −2), exact in `BigInt`; the Lab amounts were whole, so the
+    rounding is untested. Open conflict C-11: YNAB's four real entries are 0.90 to 1.00 times
+    the balance before the month × rate / 12; the real plans' reconciliation settles the basis
+    and rounding before T034 is built.
+  - "Update Balance" (Lab L-84, L-89; register YR-49): every entry of the loan becomes
+    reconciled and the month's estimate shows as reconciled interest; the adjustment has debt
+    type `balanceAdjustment`, no category, the payee and memo of R10. Whether that interest
+    becomes a transaction YNAB's API lists is open (C-12: none listed right after; re-read on or
+    after 2027-01-01); the real plans' entries dated the 1st suggest it does. Kept ours: when
+    the rate changes in the same update, YNAB measured its adjustment against a re-estimate at
+    the new rate it did not write (L-89: lender 9,650, adjustment +50, balance left at 9,550);
+    ours writes the month's unwritten estimate at the month's terms first and then measures the
+    adjustment, so the balance lands on the lender's figure.
+  - Escrow on a personal loan: YNAB's form offers none; escrow is a mortgage's (L-84).
 - **Payoff** (with today's terms):
   - months to payoff and total interest: a month-by-month integer simulation, as the client's
-    `fy`;
+    `fy`, on the payment net of escrow (Lab L-84 and L-89: 40, 39, 52 and 13 months, each
+    `ceil(−ln(1 − r·B/(P − escrow)) / ln(1 + r))`; register YR-50);
   - payment for a payoff date: the client's closed form `P·r / (1 − (1+r)^−n)` evaluated as an
     exact rational in `BigInt`, rounded up to the step;
   - "never": a payment equal to the first month's interest (the client's Constant state, the
@@ -319,17 +350,24 @@ plans' oracle re-checks the figures the API publishes (R11).
 - **Decision**: `reconcileAccount(account, bankBalance, today)` is one Action (hypothesis,
   client code and support article agree):
   - when the cleared balance differs, it first records an adjustment for the difference:
-    payee "Reconciliation Balance Adjustment", dated today, reconciled itself;
-    categorised to Ready to Assign on a cash account and with no category on a tracking
-    account;
-  - then every cleared transaction becomes reconciled.
+    payee "Reconciliation Balance Adjustment", memo "Entered automatically by YNAB", dated
+    today, reconciled itself; categorised to Ready to Assign on a budget account, credit cards
+    included, and with no category on a tracking or loan account (client
+    `wrapper.pretty.js:156700-156745`; Lab L-82, L-83);
+  - except that an account whose only transaction is a zero "Starting Balance" dated today
+    takes the difference in that entry (client `:156687-156698`; Lab L-82, Card B);
+  - then every cleared transaction becomes reconciled; uncleared ones stay as they are, and a
+    second reconcile the same day adds nothing (Lab L-83).
   - `updateLoanBalance` on a loan measures the working balance; its adjustment has no category,
     and every transaction, uncleared included, becomes reconciled.
   - A reconciled transaction cannot return to cleared or uncleared through any Action.
-- **Conflict on a credit card** (Lab L-82): the support article says the plan is unaffected
-  (wins meanwhile: no category); the client categorises the adjustment to Ready to Assign.
-- **Pending (Lab L-83)**: reconciling twice in a day, and with uncleared transactions present.
-- **Payee name** (hypothesis, client code's payee label; Lab L-83 observes it): YNAB stores the
+- **A credit card** (settled, Lab L-82, 2026-12-12; register YR-46): the client was right on
+  the category, Ready to Assign; the adjustment then moves Ready to Assign by feature 001's
+  rules (YR-8), so on a card in debt it moves nothing, which is what the support article
+  describes ("the plan is unaffected"). Observed: −10 on a card owing 40 and +5 on one owing 5
+  left Ready to Assign and the payment category unchanged. A card in credit is untested: the
+  card's reconcile reads the bank figure as owed. No special case in the engine.
+- **Payee name** (client code's payee label; Lab L-82 and L-83 observed it): YNAB stores the
   English name; ours too, so the migration and the Lab compare
   equal. Showing it in the plan's language is feature 003's display concern (kept ours if it
   ever differs from YNAB).
@@ -354,6 +392,10 @@ plans' oracle re-checks the figures the API publishes (R11).
   `goal_target_date`, `goal_months_to_budget`, `goal_under_funded` (against the API's
   underfunded, R3), `goal_overall_funded`, `goal_overall_left` and `goal_percentage_complete`;
   each schedule's `date_next`; and each month's `age_of_money`.
+  - A loan's account `balance` from YNAB includes the month's interest and escrow estimates
+    once its first payment is recorded (Lab L-84); feature 001's balance comparison therefore
+    adds the engine's estimates for a loan before comparing, and compares `cleared_balance`
+    as it stands.
   - Not published by the public API (SDK 5.1.0 models checked 2026-12-12): need this month,
     expected completion, upcoming figures and averages. They are proven by acceptance tests and
     by a local-only comparison with the analysis's YNAB-derived values for its plan, whose
@@ -385,6 +427,12 @@ a finding.
 | L-89 | A loan's rate changed mid-month: which rate does the month's interest use?                                                                         | the rate in effect on the month's first payment                                                                     |
 | L-90 | Each auto-assign option, and underfunded's order and partial last entry (SC-006)                                                                   | as R7 and the Clarifications state (client code)                                                                    |
 
+- **Verdicts** (T007, 2026-12-12): every recipe ran in the web app and was read back through
+  the API; each verdict is a row L-80 to L-90 in `docs/ynab-reference.md`, with register rows
+  YR-39 to YR-50 and open conflicts C-11 and C-12. Hypotheses corrected: the yearly family's
+  dates (R5), the loan estimate's basis and first month, and terms keyed by month (R9), and the
+  card adjustment's category (R10). Untested, with the reason: a card in credit (the web app
+  reads a card's bank figure as owed) and the interest estimate's rounding (whole amounts).
 - **Privacy**: the recipes are committed code. They hold no real ids, names or amounts; the
   Lab plan's id comes from `local-data/.env`, and their amounts are synthetic.
 - **Rate**: within 200 requests per hour; each recipe prints its count.

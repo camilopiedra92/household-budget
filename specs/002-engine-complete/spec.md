@@ -26,16 +26,20 @@ oracle or Lab question that settles it, research R12), or **conflict**.
 - Q: Does a monthly schedule on the 31st come back to the 31st after a short month? → A: Yes:
   each occurrence is the anchor day clamped to its month's end (independent analysis' engine,
   1,119 of 1,119 upcoming figures matched; client code clamps to month end). Settled for the
-  analysis's plan; the real plans' next dates re-check it.
+  analysis's plan; the real plans' next dates re-check it. The yearly family (yearly, every
+  other year) instead adds years to the previous date: a schedule from 29 February falls on the
+  28th from its first common year on and stays there (Lab L-80, 2026-12-12).
 - Q: How does an occurrence enter the register? → A: On its date it is entered automatically,
   uncleared (cleared in a cash account), awaiting approval (approved in a loan account); not in
   a closed account, and not when it is more than 12 months overdue; with no category when its
   category is hidden. An occurrence more than 12 months overdue is skipped and the schedule still
-  advances. "Enter now" enters the next occurrence dated today and approved. Hypothesis: client
-  code and the support article agree; Lab L-81 settles whether an unapproved occurrence counts.
-- Q: Which dates may a schedule take? → A: Hypothesis: a next date from 2000-01-01 to ten
-  years after today (client code); the public API's limit is five years. Lab L-86 settles the
-  web app's range.
+  advances. "Enter now" enters the next occurrence dated today and approved. Settled: an entry
+  awaiting approval counts in every figure (Lab L-81) and "Enter now" dates it today, approved
+  (Lab L-80); the rest is a hypothesis where client code and the support article agree.
+- Q: Which dates may a schedule take? → A: A next date from 2000-01-01 to ten years after
+  today, as YNAB's web app takes (Lab L-86, 2026-12-12; client code agrees); the public API
+  takes one week back to five years ahead. YNAB's web app records a later date silently as a
+  transaction dated today; ours refuses it with its reason (kept ours, register YR-41).
 - Q: What does Age of Money count? → A: The level-A rule, which matched YNAB's own figures 11 of
   11 months: income categorised to Ready to Assign in budget cash accounts feeds a first-in,
   first-out pool; every cash outflow from those accounts, transfers and card payments included,
@@ -53,8 +57,8 @@ oracle or Lab question that settles it, research R12), or **conflict**.
   it (research R11).
 - Q: What does a snooze change? → A: Only the target's part of underfunded is zero that month;
   overspending and upcoming outflows still count, and the month's total of targets still
-  includes it. Hypothesis: client code and the support article agree; Lab L-87 settles YNAB's
-  published figure.
+  includes it. Settled for the apps' figures (Lab L-87, L-90); YNAB's API keeps publishing the
+  target's part in `goal_under_funded` while snoozed (Lab L-87).
 - Q: What does auto-assign "underfunded" fund, and in what order? → A: Each category's target
   underfunded (zero when snoozed) plus what brings available after upcoming outflows back to
   zero. Entries are ordered by, in turn: (1) overspent before not overspent; (2) other
@@ -63,7 +67,8 @@ oracle or Lab question that settles it, research R12), or **conflict**.
   of" counting as the month's first day; (5) category order. A weekly target is one entry per
   remaining week. With no selection it covers the visible, unhidden categories and stops when
   Ready to Assign is spent, funding the last entry partly; with a selection it funds in full.
-  Hypothesis: client code, consistent with the support article's five tiers; Lab L-90 settles it (SC-006).
+  Settled by Lab L-90 (2026-12-12) for tiers 2 and 4 and the partial last entry; tiers 1, 3
+  and 5 are consistent with it and rest on client code and the support article's five tiers.
 - Q: How is the month's total of targets ("Cost to Be Me") computed? → A: Always for the
   current calendar month, ignoring snooze, skipping hidden categories: a monthly "refill up to"
   counts its full amount, a weekly target its amount times the number of its weekday in that month, any other
@@ -71,13 +76,17 @@ oracle or Lab question that settles it, research R12), or **conflict**.
   month with no further assignment, and shows only when higher. Hypothesis: client code; the
   support article is silent on the formula.
 - Q: What does reconciling with a difference record? → A: An adjustment dated today with the
-  payee "Reconciliation Balance Adjustment", for the difference from the cleared balance, itself
-  reconciled; then every cleared transaction becomes reconciled. On a cash account it is
-  categorised to Ready to Assign; on a tracking or loan account it has no category. A loan's
-  balance update measures the working balance and reconciles uncleared transactions too.
-  Hypothesis: client code and the support article agree on these. Conflict on a credit card:
-  the support article says the plan is unaffected, the client categorises it to Ready to
-  Assign; the article wins until Lab L-82 settles it.
+  payee "Reconciliation Balance Adjustment" and the memo "Entered automatically by YNAB", for
+  the difference from the cleared balance, itself reconciled; then every cleared transaction
+  becomes reconciled and uncleared ones stay as they are. On a budget account, credit cards
+  included, it is categorised to Ready to Assign and moves it as feature 001's rules move any
+  such amount (register YR-8): on a card in debt it moves nothing, which is what the support
+  article describes. On a tracking or loan account it has no category. An account whose only
+  transaction is a zero "Starting Balance" dated today takes the difference in that entry
+  instead. A second reconcile the same day adds nothing. A loan's balance update measures the
+  working balance and reconciles uncleared transactions too. Settled by Lab L-82 and L-83
+  (2026-12-12) with YNAB's client code; a card in credit is untested, because the web app
+  reads a card's bank figure as owed.
 - Q: Which breakdown lines are hidden? → A: A Ready to Assign line is hidden when zero; the
   available breakdown hides none, and a credit card payment category shows its activity in
   place of the two spending lines. Settled for the Ready to Assign breakdown (Lab plan,
@@ -268,10 +277,10 @@ cases and compare balances, states and Ready to Assign with YNAB's documentation
 2. **Given** a checking account whose cleared balance is 10 below the bank's, **When** it is
    reconciled to the bank's balance, **Then** a 10 inflow adjustment is recorded, Ready to
    Assign rises by 10, and the cleared transactions become reconciled.
-3. **Given** a credit card reconciled with a difference, **When** the adjustment is recorded,
-   **Then** the card balance changes and no category nor Ready to Assign does
-   ([Balance Adjustments](https://support.ynab.com/en_us/balance-adjustments-a-guide-rko4OwILs));
-   pending Lab L-82, which may change this scenario to YNAB's observed behaviour.
+3. **Given** a credit card in debt reconciled with a difference, **When** the adjustment is
+   recorded, **Then** it is categorised to Ready to Assign, the card balance changes, and
+   neither Ready to Assign nor any category does (Lab L-82;
+   [Balance Adjustments](https://support.ynab.com/en_us/balance-adjustments-a-guide-rko4OwILs)).
 4. **Given** a reconciled transaction, **When** anyone tries to unreconcile it, **Then** it is
    refused, as YNAB allows no unreconcile.
 
@@ -298,8 +307,10 @@ balances, interest entries and minimum payments with YNAB's.
    ([Handling Interest in Loan Accounts](https://support.ynab.com/en_us/handling-interest-in-loan-accounts-a-guide-r1Y17LAkj);
    research R9: YNAB's figures for the real plans show interest only as entries written by a
    balance update).
-2. **Given** a loan in its first month, or a month without a payment, **When** the month's
-   figures are computed, **Then** its estimated interest is 0.
+2. **Given** a loan in a month with no payment yet, **When** the month's figures are computed,
+   **Then** its estimated interest and escrow are 0; **Given** a loan opened this month with
+   10,000 at 12%, **When** its first payment is recorded, **Then** the estimate is 100, on the
+   balance before that payment (Lab L-84).
 3. **Given** a loan with a balance, rate and payment, **When** its payoff is projected,
    **Then** it gives the months to payoff and the date; with a larger payment or a one-time
    extra payment it gives the earlier date and the interest saved; a payment that does not
@@ -360,26 +371,30 @@ nothing change.
 ### Edge Cases
 
 - A target with a due date already passed asks for nothing more (Clarifications).
-- A refill target on an overspent category: hypothesis, the level-A rule (an overspent month
-  carries no negative available into funded); Lab L-88 settles it.
+- A refill target on an overspent category: its need ignores the overspending (Lab L-88;
+  level A).
 - A target created mid-month, or edited mid-period: the creation month is kept or reset as
-  YNAB's client does (research R2); Lab L-85 settles it.
-- A yearly schedule on 29 February: hypothesis, the 28th in a common year; Lab L-80 settles it.
-- A scheduled occurrence awaiting approval: hypothesis, it counts in figures as any unapproved
-  transaction; Lab L-81 settles it.
-- A credit card reconciled with a difference: conflict (Clarifications); Lab L-82 settles it.
+  YNAB's client does (research R2; Lab L-85 agrees).
+- A yearly schedule on 29 February: the 28th from its first common year on, where it stays
+  (Lab L-80).
+- A scheduled occurrence awaiting approval counts in figures as any unapproved transaction
+  (Lab L-81).
+- A credit card reconciled with a difference: categorised to Ready to Assign, with feature
+  001's effect (Clarifications; Lab L-82).
 - A scheduled transfer, and a scheduled split as YNAB's web app allows it: the transfer side and
   the parts follow feature 001's rules once entered.
 - Age of Money when an outflow exceeds the income pool: hypothesis, the level-A rule (the
   outflow's age covers only the money it drew; an outflow that drew nothing adds no age); a
   month with no outflow keeps the previous month's figure. The real plans' `age_of_money`
   settles it.
-- The estimate's formula (balance used, day count, rounding), and a loan whose rate or
-  minimum payment changes over time: hypotheses (research R9). YNAB's four interest entries on
-  the real plans' auto loan lie between 0.90 and 1.00 times the balance before the month's first
-  day × rate / 12, so no plain monthly rule is settled; Lab L-84 and L-89 settle them.
-- Reconciling an account twice in one day, reconciling with uncleared transactions, and a loan
-  account's balance update (which locks cleared and uncleared alike).
+- The estimate's formula: the balance before the month's first payment × rate / 12 (Lab
+  L-84). YNAB's four interest entries on the real plans' auto loan lie between 0.90 and 1.00
+  times the balance before the month's first day × rate / 12: an open conflict (register C-11)
+  the real plans' reconciliation settles, rounding included. Terms changed during a month apply
+  to the whole month (Lab L-89).
+- Reconciling an account twice in one day adds nothing the second time, uncleared transactions
+  stay uncleared (Lab L-83), and a loan account's balance update locks cleared and uncleared
+  alike.
 - Auto-assign with categories hidden, with no target and no schedule, or with a snoozed target:
   skipped as YNAB documents.
 
@@ -406,7 +421,7 @@ nothing change.
   year, yearly, every other year.
 - **FR-004**: The plan MUST compute each schedule's next dates as YNAB does, including twice a
   month (Clarifications) and month ends (each occurrence on the anchor day clamped to its
-  month's last day).
+  month's last day; the yearly family steps from the previous date, Lab L-80).
 - **FR-005**: A schedule MUST change no figure before its date. Each month and category MUST
   show its upcoming scheduled amount, count and first date, as YNAB's apps compute them (its
   sync data's `upcoming_transactions*`; not published by the public API).
@@ -418,7 +433,8 @@ nothing change.
   approved, and advance the schedule. Entering the same occurrence twice MUST record it once.
   Editing a schedule MUST change only future occurrences.
 - **FR-007**: The plan MUST refuse, with a reason, a schedule whose next date falls outside the
-  range YNAB's web app accepts (Clarifications; Lab L-86), and one on a closed account, storing
+  range YNAB's web app accepts, 2000-01-01 to ten years after today (Clarifications; Lab L-86),
+  and one on a closed account, storing
   nothing. A migrated schedule keeps YNAB's dates whatever they are.
 
 **Targets**
@@ -439,7 +455,8 @@ nothing change.
 - **FR-010**: A target MUST be snoozable only in the current month, and only when valid that
   month (it exists and its creation month is not after the current month). While snoozed its part of underfunded MUST be zero, overspending and upcoming outflows
   MUST still count, it MUST still count in the month's total of targets, and it MUST ask again
-  the next month. Credit card payment targets MUST NOT be snoozable.
+  the next month. Credit card payment targets MUST NOT be snoozable. The API's figure keeps
+  the target's part while snoozed, as YNAB publishes it (Lab L-87).
 - **FR-011**: The plan MUST give each month's total of targets and, where YNAB shows it, next
   month's, as YNAB's "Cost to Be Me" computes them, and MUST record a month's expected income
   without it ever adding to Ready to Assign.
@@ -479,10 +496,12 @@ nothing change.
 **Loans**
 
 - **FR-018**: A loan account MUST hold its interest rate, minimum payment and escrow, each able
-  to change from a date on.
+  to change from a month on: a change made in a month replaces that month's terms and applies
+  to the whole month (Lab L-84, L-89).
 - **FR-019**: The plan MUST estimate each month's interest and escrow on a loan as YNAB does:
-  a month with a payment has the whole month's estimate, and the loan's first month and a month
-  without a payment have none (support article; formula a hypothesis until Lab L-84,
+  a month with a payment has the whole month's estimate, interest on the balance before the
+  month's first payment × rate / 12 and the month's escrow, the loan's first month included; a
+  month without a payment has none (Lab L-84; the real plans' entries are open conflict C-11,
   research R9). Recording a payment MUST write no transaction. Updating the loan's balance MUST
   write each month's estimate not yet written as an interest entry and, with escrow, an escrow
   entry, dated the later of the month's first day and the starting balance's date and
@@ -490,8 +509,8 @@ nothing change.
   The migration carries YNAB's entries as they are.
 - **FR-020**: The plan MUST project a loan's payoff: months to payoff and date for a payment,
   the payment for a payoff date, the effect of a one-time extra payment, and the interest saved,
-  each with the terms in effect today, and MUST report when a payment never pays the loan off
-  (it does not exceed the first month's interest).
+  each with the terms in effect today and the payment net of escrow (Lab L-84), and MUST report
+  when a payment never pays the loan off (it does not exceed the first month's interest).
 
 **Reconciliation**
 
@@ -499,11 +518,14 @@ nothing change.
   the cleared balance matches, every cleared transaction becomes reconciled; when it differs, a
   reconciliation adjustment for the difference (dated today, reconciled itself) is recorded on
   the cleared balance first. On a loan account, a balance update MUST measure the working
-  balance and lock cleared and uncleared transactions alike.
-- **FR-022**: An adjustment on a cash account MUST move Ready to Assign; on a loan or tracking
-  account it MUST change only the account balance; on a credit card it follows the
-  Clarifications' conflict until Lab L-82 settles it (support article meanwhile: only the
-  account balance). A reconciled transaction MUST NOT be unreconciled.
+  balance and lock cleared and uncleared transactions alike, and its adjustment MUST leave the
+  balance at the lender's figure, a rate changed in the same update included (kept ours, Lab
+  L-89, register YR-49). An account whose only transaction is a zero starting balance dated
+  today MUST take the difference in that entry instead (Lab L-82).
+- **FR-022**: An adjustment on a budget account, credit cards included, MUST be categorised to
+  Ready to Assign and move it as feature 001's rules move such an amount (on a card in debt,
+  not at all); on a loan or tracking account it MUST have no category and change only the
+  account balance (Lab L-82, L-83). A reconciled transaction MUST NOT be unreconciled.
 
 **Migration and the rules' standing**
 

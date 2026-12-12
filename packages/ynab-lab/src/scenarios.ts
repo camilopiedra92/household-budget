@@ -1957,14 +1957,23 @@ export const scenarios: readonly Scenario[] = [
 export const webRecipes: readonly WebRecipe[] = [
   {
     id: "L-80",
-    question: "R5: a yearly schedule anchored on 29 February, in a common year",
+    question: "R5: a yearly schedule anchored on 29 February, and a monthly one on the 31st",
     steps: [
-      "In the Lab plan, create a yearly scheduled outflow of 1.00 from Lab Checking dated 2028-02-29",
-      "Enter its occurrence now (Enter Now), then read the schedule's next date",
+      "In the Lab plan, create a yearly scheduled outflow of 1.00 from Lab Checking dated 2028-02-29 and a monthly one dated 2027-01-31",
+      "Enter the yearly one now (Enter Now) four times and the monthly one twice, reading the next date after each",
     ],
-    readings: ["next date after entering one occurrence"],
-    hypothesis: "2029-02-28: the day is clamped to the month's end (client code)",
-    expected: "pending",
+    readings: [
+      "yearly next dates",
+      "monthly next dates",
+      "entered transaction's date, state and approval",
+    ],
+    hypothesis:
+      "every step clamps the anchor day to the month's end: yearly 2029-02-28, 2030-02-28, 2031-02-28, 2032-02-29; monthly 2027-02-28, 2027-03-31; Enter Now dates today, approved (client code, R5, R6)",
+    expected: {
+      "yearly next dates": "2029-02-28, 2030-02-28, 2031-02-28, 2032-02-28",
+      "monthly next dates": "2027-02-28, 2027-03-31",
+      "entered transaction's date, state and approval": "today, uncleared, approved",
+    },
   },
   {
     id: "L-81",
@@ -1980,23 +1989,37 @@ export const webRecipes: readonly WebRecipe[] = [
       "T available this month",
     ],
     hypothesis: "awaiting approval, and it counts: activity -25.00, available 25.00 (L-10)",
-    expected: "pending",
+    expected: {
+      "entered transaction's approval state": "awaiting approval, uncleared",
+      "T activity this month": "-25.00",
+      "T available this month": "25.00",
+    },
   },
   {
     id: "L-82",
     question: "R10: a credit card reconciled with a difference",
     steps: [
-      "In the Lab plan, enter a cleared outflow of 40.00 on Lab Card A in category K",
+      "In the Lab plan, assign 40.00 to category K and enter a cleared outflow of 40.00 on Lab Card A in K",
       "Reconcile Lab Card A against a bank balance of -50.00 and accept the adjustment",
+      "Reconcile Lab Card B, which holds only a zero starting balance dated today, against -5.00, then against 0",
     ],
     readings: [
       "adjustment's amount and category",
       "Lab Card A payment category available change",
       "Ready to Assign change this month",
+      "Lab Card B entries",
+      "Ready to Assign change after Lab Card B",
     ],
     hypothesis:
       "conflict: no category and no Ready to Assign change (support article) vs Ready to Assign -10.00 (client code)",
-    expected: "pending",
+    expected: {
+      "adjustment's amount and category": "-10.00, Ready to Assign",
+      "Lab Card A payment category available change": "0",
+      "Ready to Assign change this month": "0",
+      "Lab Card B entries":
+        "the starting balance amended to -5.00, then a +5.00 adjustment to Ready to Assign",
+      "Ready to Assign change after Lab Card B": "0 this month and next",
+    },
   },
   {
     id: "L-83",
@@ -2013,51 +2036,86 @@ export const webRecipes: readonly WebRecipe[] = [
     ],
     hypothesis:
       "one adjustment of 5.00; the outflow stays uncleared; payee 'Reconciliation Balance Adjustment' (client code)",
-    expected: "pending",
+    expected: {
+      "adjustments after the second run": "one, +5.00 to Ready to Assign, reconciled",
+      "the uncleared outflow's state": "uncleared",
+      "the adjustment's payee name":
+        "Reconciliation Balance Adjustment, memo 'Entered automatically by YNAB'",
+    },
   },
   {
     id: "L-84",
-    question: "R9: a loan's monthly interest estimate and the entries Update Balance writes",
+    question: "R9: a loan's monthly interest and escrow estimates and what Update Balance writes",
     steps: [
-      "In the Lab plan, create a personal loan Lab Loan owing 10,000.00 at 12% from the first day of last month, minimum payment 300.00",
-      "Transfer 300.00 from Lab Checking to Lab Loan today",
-      "Read the loan view's interest for this month, then Update Balance to the balance it shows",
+      "In the Lab plan, create a personal loan Lab Loan 84 today owing 10,000.00 at 12%, minimum payment 300.00",
+      "Read its balance through the API, transfer 300.00 to it from Lab Checking, read the loan view's interest and the API's balances, then transfer 200.00 and read again",
+      "Update Balance and answer that the balance shown is right",
+      "On Lab Mortgage (1,000.00 owed) set 6% and an escrow of 20.00, then transfer 100.00 to it and read the view",
     ],
     readings: [
-      "interest estimate for last month",
-      "interest estimate for this month",
+      "interest estimate before a payment",
+      "interest estimate after each payment",
+      "API balance and cleared balance after the first payment",
       "entries Update Balance wrote: count, amount, date and state",
-      "Lab Loan balance after Update Balance",
+      "mortgage interest and escrow after its payment",
+      "payoff months shown",
     ],
     hypothesis:
-      "last month 0 (first month), this month 100.00; one interest entry of -100.00 dated this month's first day, reconciled (R9)",
-    expected: "pending",
+      "none in the loan's first month (support article); 100.00 a month on 10,000.00 at 12%; Update Balance writes one interest entry of -100.00, reconciled (R9)",
+    expected: {
+      "interest estimate before a payment": "none",
+      "interest estimate after each payment": "100.00, then 100.00",
+      "API balance and cleared balance after the first payment": "-9,800.00 and -10,000.00",
+      "entries Update Balance wrote: count, amount, date and state":
+        "every entry reconciled; the view shows -100.00 interest reconciled; the API lists no interest transaction (C-12)",
+      "mortgage interest and escrow after its payment": "5.00 and 20.00; API balance -925.00",
+      "payoff months shown": "40 at 9,800.00, 39 at 9,600.00; mortgage 13",
+    },
   },
   {
     id: "L-85",
     question: "R2: does editing a target keep its creation month?",
     steps: [
-      "In the Lab plan, give category G a monthly 'set aside another' target of 30.00 and read goal_creation_month through the API",
-      "Next month, change only its amount to 40.00 and read goal_creation_month again",
-      "Then change only its cadence to every 3 months and read it again",
+      "In the Lab plan, give category R a monthly 'refill up to' target of 100.00 this month and read goal_creation_month through the API",
+      "Next month, change only its amount to 120.00 and read goal_creation_month, and this month's goal_under_funded",
+      "The month after, change only its day to the 15th and read goal_creation_month again",
     ],
     readings: [
       "creation month at creation",
       "creation month after the amount edit",
-      "creation month after the cadence edit",
+      "this month's underfunded after the amount edit",
+      "creation month after the day edit",
     ],
-    hypothesis: "the amount edit resets it, the cadence edit resets it too (R2, client code)",
-    expected: "pending",
+    hypothesis:
+      "the amount edit resets it to the viewed month; a day-only edit keeps it (R2, client code)",
+    expected: {
+      "creation month at creation": "this month",
+      "creation month after the amount edit": "next month",
+      "this month's underfunded after the amount edit":
+        "none (not valid before its creation month)",
+      "creation month after the day edit": "next month (kept)",
+    },
   },
   {
     id: "L-86",
     question: "R6: which dates the web app accepts for a scheduled transaction",
     steps: [
       "In the Lab plan, open a new transaction on Lab Checking and type dates far in the past and future",
+      "Create schedules through the API a week and a day back, a week back, five years ahead and a day beyond",
     ],
-    readings: ["earliest date accepted", "latest date accepted", "what a refused date shows"],
+    readings: [
+      "earliest date accepted",
+      "latest date accepted",
+      "what a refused date shows",
+      "API range",
+    ],
     hypothesis: "2000-01-01 to ten years ahead (client code)",
-    expected: "pending",
+    expected: {
+      "earliest date accepted": "2000-01-01 (an earlier date resets to today)",
+      "latest date accepted": "ten years after today",
+      "what a refused date shows": "nothing: a later date is saved as a transaction dated today",
+      "API range": "one week back to five years ahead; outside, 400 with its reason",
+    },
   },
   {
     id: "L-87",
@@ -2073,7 +2131,11 @@ export const webRecipes: readonly WebRecipe[] = [
     ],
     hypothesis:
       "goal_under_funded 0 for the target part; underfunded offers 20.00 for the overspending (client)",
-    expected: "pending",
+    expected: {
+      goal_under_funded: "100.00 (the API keeps the target part)",
+      "month's underfunded total offered by auto-assign": "20.00 for S",
+      "S available": "-20.00",
+    },
   },
   {
     id: "L-88",
@@ -2084,31 +2146,44 @@ export const webRecipes: readonly WebRecipe[] = [
     ],
     readings: ["goal_under_funded", "need shown in the web app"],
     hypothesis: "100.00: a negative available is not carried into the need (level A)",
-    expected: "pending",
+    expected: {
+      goal_under_funded: "100.00",
+      "need shown in the web app": "100.00",
+    },
   },
   {
     id: "L-89",
     question: "R9: a loan's rate changed during the month",
     steps: [
-      "In the Lab plan, on Lab Loan from L-84, Update Balance with a new rate of 24% from this month",
-      "Read the account's debt_interest_rates through the API and the loan view's interest for this month",
+      "In the Lab plan, on Lab Loan 84 from L-84, Update Balance, answer that the balance is wrong, give 9,650.00 and a new rate of 24% kept going forward",
+      "Read the account's debt_interest_rates and transactions through the API and the loan view's interest for this month",
     ],
-    readings: ["key of the new rate entry", "interest estimate for this month"],
+    readings: [
+      "key of the new rate entry",
+      "interest for this month",
+      "adjustment written",
+      "balance after the update",
+    ],
     hypothesis:
       "the new rate takes effect from the month's first day, so this month's estimate uses 24% (client code)",
-    expected: "pending",
+    expected: {
+      "key of the new rate entry": "the month's first day, replacing that month's rate",
+      "interest for this month": "100.00, already reconciled at 12%",
+      "adjustment written": "+50.00, balance adjustment, no category, reconciled",
+      "balance after the update": "-9,550.00, not the -9,650.00 typed",
+    },
   },
   {
     id: "L-90",
     question:
       "R7: every auto-assign option, underfunded's order and its partial last entry (SC-006)",
     steps: [
-      "In the Lab plan, on a day before the month's 25th: give A a monthly 'set aside another' target of 100.00 due tomorrow and B one of 200.00 due in five days; overspend C by 30.00; schedule a 50.00 outflow in D in three days",
-      "Leave 250.00 in Ready to Assign and run Auto-Assign → Underfunded; read every category's assigned",
-      "Reset, then on a category with 40.00 assigned and 35.00 spent last month run each other option alone and read the proposal",
+      "In the Lab plan, on a day before the month's 25th: give A a monthly 'set aside another' target of 100.00 due tomorrow and B one of 200.00 due in five days; schedule a 50.00 outflow in D in three days; keep L-87's S, L-88's R and L-9's U overspent",
+      "Assign to a holding category until 400.00 is left in Ready to Assign, run Auto-Assign → Underfunded for the whole month and read every category's assigned",
+      "Next month, select K (40.00 assigned and spent this month) and T (50.00 assigned, 28.00 spent, a 25.00 schedule) and read each option's amount",
     ],
     readings: [
-      "underfunded: assigned to A, B, C and D",
+      "underfunded: assigned to A, B, D, S, R, U and the cards",
       "assigned last month",
       "spent last month",
       "average assigned",
@@ -2117,7 +2192,17 @@ export const webRecipes: readonly WebRecipe[] = [
       "reset assigned",
     ],
     hypothesis:
-      "C 30.00 first (overspent), then by date: A 100.00, D 50.00, then B the remaining 70.00; the other options as R7 states (client code)",
-    expected: "pending",
+      "S, R and U first (overspent), then by date A 100.00, D 50.00 and B the remaining 170.00; the cards last, so nothing; the other options as R7 states (client code)",
+    expected: {
+      "underfunded: assigned to A, B, D, S, R, U and the cards":
+        "A 100.00, B 170.00, D 50.00, S 20.00, R 30.00, U 30.00, cards 0",
+      "assigned last month": "K 40.00, T 50.00",
+      "spent last month": "K 40.00, T 28.00",
+      "average assigned": "K 40.00, T 50.00",
+      "average spent": "K 40.00, T 28.00",
+      "reset available":
+        "the button shows the resulting available, 0; applied on T it set assigned to -22.00, available 0 (undone)",
+      "reset assigned": "0 for both",
+    },
   },
 ];
