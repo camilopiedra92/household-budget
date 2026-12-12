@@ -17,10 +17,13 @@ export interface CategoryFlow {
  * - a transaction or part with a category counts under it, a categorised transfer to a
  *   tracking or loan account included (Lab L-9);
  * - a transfer without a category (between budget accounts) reaches no category.
- * Amounts with no category and no transfer are left for the Uncategorized rule (H6).
+ * - an amount with no category and no transfer counts under the plan's Uncategorized
+ *   category (H6, YR-11).
  */
 export function categoryFlows(facts: PlanFacts): CategoryFlow[] {
   const onBudget = new Set(facts.accounts.filter((a) => isOnBudget(a.type)).map((a) => a.id));
+  const uncategorized = facts.categories.find((c) => c.kind === "uncategorized")?.id;
+  if (uncategorized === undefined) throw new Error("the plan has no Uncategorized category");
   const partsOf = new Map<string, PlanFacts["subtransactions"][number][]>();
   for (const part of facts.subtransactions) {
     const parts = partsOf.get(part.transactionId) ?? [];
@@ -33,13 +36,10 @@ export function categoryFlows(facts: PlanFacts): CategoryFlow[] {
     const parts = partsOf.get(t.id);
     const pieces = parts ?? [t];
     for (const piece of pieces) {
-      if (piece.categoryId === null) continue;
-      flows.push({
-        date: t.date,
-        accountId: t.accountId,
-        categoryId: piece.categoryId,
-        amount: piece.amount,
-      });
+      const categoryId =
+        piece.categoryId ?? (piece.transferAccountId === null ? uncategorized : null);
+      if (categoryId === null) continue;
+      flows.push({ date: t.date, accountId: t.accountId, categoryId, amount: piece.amount });
     }
   }
   return flows;
