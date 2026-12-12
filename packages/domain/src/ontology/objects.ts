@@ -260,7 +260,8 @@ export const objectTypes = {
   ),
   Operation: objectType("Operation", {
     id: f.id(),
-    planId: f.ref("Plan"),
+    /** None for an Action on no plan, such as createPerson. */
+    planId: optional(f.ref("Plan")),
     action: f.text(),
     actor: f.text(),
     input: f.json(z.unknown()),

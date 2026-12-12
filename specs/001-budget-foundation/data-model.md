@@ -187,7 +187,7 @@ the history row, so nothing is counted twice.
 | Field     | Type      | Rules                                                                                     |
 | --------- | --------- | ----------------------------------------------------------------------------------------- |
 | id        | uuid      | chosen by the issuer; primary key                                                         |
-| planId    | ref Plan  |                                                                                           |
+| planId    | ref Plan? | none for an Action on no plan, such as `createPerson` (research.md R14)                   |
 | action    | text      | Action name                                                                               |
 | actor     | text      | person id, or `migration:ynab:<personId>` for the member who ran a migration              |
 | input     | json      | the validated Action input                                                                |

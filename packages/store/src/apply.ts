@@ -17,7 +17,8 @@ export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 /** What every caller sends: contracts/actions.md, "Envelope". */
 export interface Envelope {
   readonly operationId: string;
-  readonly planId: string;
+  /** The plan the Action targets; null for an Action on no plan, such as createPerson. */
+  readonly planId: string | null;
   /** Set by the server from the authenticated caller, never taken from a client. */
   readonly actor: string;
   readonly input: unknown;
@@ -123,10 +124,12 @@ async function applyOne<S, I>(
 ): Promise<ApplyResult> {
   // The plan row lock makes every other write to this plan wait (FR-021a). A plan being
   // created has no row yet, and nothing else can write to it.
-  const planId = column(plans, "id");
-  await tx.execute(
-    sql`select ${planId} from ${plans} where ${planId} = ${envelope.planId} for update`,
-  );
+  if (envelope.planId !== null) {
+    const planId = column(plans, "id");
+    await tx.execute(
+      sql`select ${planId} from ${plans} where ${planId} = ${envelope.planId} for update`,
+    );
+  }
   const [earlier] = (await tx
     .select({
       planId: column(operations, "planId"),
@@ -137,7 +140,7 @@ async function applyOne<S, I>(
     })
     .from(operations)
     .where(eq(column(operations, "id"), envelope.operationId))) as {
-    planId: string;
+    planId: string | null;
     action: string;
     actor: string;
     input: unknown;

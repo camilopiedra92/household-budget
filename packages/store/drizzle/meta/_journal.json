@@ -43,6 +43,13 @@
       "when": 1797084582481,
       "tag": "0005_category_group_tombstone",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797089707366,
+      "tag": "0006_operation_without_plan",
+      "breakpoints": true
     }
   ]
 }

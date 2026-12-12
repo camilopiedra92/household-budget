@@ -412,3 +412,28 @@ Moved to the project-wide register [docs/ynab-reference.md](../../docs/ynab-refe
 2026-12-12, because every later feature consults it (constitution VI, v1.1.0). In this
 feature it changed H3b, H5 and the MoneyMovement `source`. Its conflicts C-1 to C-4 stay open
 until T026b or T046 settles them.
+
+## R14. Who owns a migrated plan, and how a person comes to exist
+
+Found while building T043 (2026-12-12): a plan's `ownerId` must name a Person, nothing in this
+feature created one, and the `migrate` contract named no owner.
+
+- **Decision**:
+  - A person is created by the `createPerson` Action (id, display name). It runs on no plan
+    state, so its `Operation` row names no plan (`Operation.planId` is optional; store
+    migration `0006_operation_without_plan`).
+  - `migrate` makes the YNAB user behind the token the plan's owner. Their YNAB user id
+    (`GET /user`) is their person id, so the run's actor `migration:ynab:<personId>` and the
+    `ynab:<userId>` of migrated movements name the same person. On the first run, when that
+    person does not exist, `--owner-name` gives their display name and `createPerson` opens
+    the run's batch.
+- **Rationale**: constitution III makes Actions the only write path, and a Person is no plan's
+  fact. Sign-in (feature 002) creates people too and will reuse `createPerson`, linking its
+  identity to the same id.
+- **Alternatives considered**:
+  - _Insert the person directly in the store_: a write outside the Actions (constitution
+    III). Rejected.
+  - _A `--owner <person-id>` flag_: the owner would have to invent an id that later sign-in
+    must match, and the run's actor would no longer follow from the token. Rejected.
+  - _Record the person's Operation under the new plan_: the person exists before and apart
+    from that plan, and the row would be wrong for a second plan. Rejected.

@@ -106,22 +106,21 @@ function todayIn(timeZone: string, now: Date): string {
  */
 export function planStateLoader(clock: () => Date): StateLoader<PlanState> {
   return async (tx: Transaction, envelope: Envelope): Promise<PlanState> => {
-    const facts = await loadPlanFacts(tx, envelope.planId);
+    const { planId } = envelope;
+    // Wiring, not input: an Action on a plan is always sent with that plan's id.
+    if (planId === null) throw new Error("a plan Action was sent without a plan");
+    const facts = await loadPlanFacts(tx, planId);
     return {
       ...facts,
-      moneyMovements: parseRows(
-        "MoneyMovement",
-        await rowsOf(tx, "MoneyMovement", envelope.planId),
-      ),
+      moneyMovements: parseRows("MoneyMovement", await rowsOf(tx, "MoneyMovement", planId)),
       moneyMovementGroups: parseRows(
         "MoneyMovementGroup",
-        await rowsOf(tx, "MoneyMovementGroup", envelope.planId),
+        await rowsOf(tx, "MoneyMovementGroup", planId),
       ),
-      monthNotes: parseRows("MonthNote", await rowsOf(tx, "MonthNote", envelope.planId)),
-      members: parseRows("PlanMember", await rowsOf(tx, "PlanMember", envelope.planId)),
+      monthNotes: parseRows("MonthNote", await rowsOf(tx, "MonthNote", planId)),
+      members: parseRows("PlanMember", await rowsOf(tx, "PlanMember", planId)),
       migrationSource:
-        parseRows("MigrationSource", await rowsOf(tx, "MigrationSource", envelope.planId))[0] ??
-        null,
+        parseRows("MigrationSource", await rowsOf(tx, "MigrationSource", planId))[0] ?? null,
       today: isoDate(todayIn(facts.plan.timeZone, clock())),
       actor: envelope.actor,
     };
