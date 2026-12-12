@@ -45,7 +45,7 @@ US6 → US7 (P3) → US8 (P1, last because it proves every other story against Y
 
 **Purpose**: the named roundings, date helpers and ontology types every story uses.
 
-- [ ] T001 [P] Add the named roundings in `packages/domain/src/money/rounding.ts`: `ceilToStep` (research R3), `roundHalfAwayToStep` (R8), `roundHalfUpDays` (R8), and exact rational helpers over `BigInt` for loan maths (R9: multiply, divide, power, round half toward +∞, ceil to step)
+- [x] T001 [P] Add the named roundings in `packages/domain/src/money/rounding.ts`: `ceilToStep` (research R3), `roundHalfAwayToStep` (R8), `roundHalfUpDays` (R8), and exact rational helpers over `BigInt` for loan maths (R9: multiply, divide, power, round half toward +∞, ceil to step)
       Cases (`rounding.test.ts`): property, `ceilToStep` is the least step multiple ≥ the exact quotient, for any sign; property, `roundHalfAwayToStep` is within half a step and ties go away from zero; `roundHalfUpDays` 2.5 → 3, −2.5 → −2; rational power equals repeated multiplication; results outside the safe range throw `MoneyOverflow`
 - [ ] T002 [P] Add date helpers in `packages/domain/src/time/time.ts`: add months with the day clamped to the month's end, count a weekday's occurrences in a month, months between two months (signed)
       Cases (`time.test.ts`): 31 January + 1 month = 28 February (29 in a leap year); +2 months from 31 January = 31 March; Mondays in a four- and a five-Monday month; months between December and the next February = 2, and −1 backwards
