@@ -24,6 +24,8 @@ export interface CardMonth {
    * moved out of a card that owes it arrives as income (L-7).
    */
   readonly readyToAssign: Money;
+  /** Payments into each card from cash this month, by payment category id (C-2). */
+  readonly payments: ReadonlyMap<string, Money>;
 }
 
 interface Outflow {
@@ -119,11 +121,17 @@ export class CardLedger {
     const unfunded = this.unfundedParts(month, available);
     const payment = new Map<string, Money>();
     const credit = new Map<string, Money>();
+    const payments = new Map<string, Money>();
     let readyToAssign = ZERO;
     const move = (card: string, amount: Money) => {
       const id = this.paymentOf.get(card);
       if (id === undefined) throw new Error(`card ${card} has no payment category`);
       payment.set(id, add(payment.get(id) ?? ZERO, amount, `payment ${id}`));
+    };
+    const cashPaid = (card: string, amount: Money) => {
+      const id = this.paymentOf.get(card);
+      if (id === undefined) throw new Error(`card ${card} has no payment category`);
+      payments.set(id, add(payments.get(id) ?? ZERO, amount, `payment ${id}`));
     };
     for (const [card, list] of this.days) {
       for (const day of list) {
@@ -177,7 +185,7 @@ export class CardLedger {
         for (const t of day.transfers) {
           readyToAssign = add(
             readyToAssign,
-            this.transfer(card, day.date, balance, t, move),
+            this.transfer(card, day.date, balance, t, move, cashPaid),
             "Ready to Assign",
           );
           balance = add(balance, t.amount, `card ${card}`);
@@ -185,13 +193,14 @@ export class CardLedger {
         this.balance.set(card, balance);
       }
     }
-    return { payment, creditOverspending: credit, readyToAssign };
+    return { payment, creditOverspending: credit, readyToAssign, payments };
   }
 
   /**
    * A transfer on a card, seen from that card. Returns what it adds to Ready to Assign.
    * - Into the card from a budget account: a payment, which lowers the payment category by
-   *   all of it, even past zero (YR-5, L-2).
+   *   all of it, even past zero (YR-5, L-2); what it adds beyond the card's debt also reaches
+   *   Ready to Assign this month, all of it on a card that owes nothing (L-38, L-45).
    * - Out of a card that owes money, into a budget account or into a card not in debt: income
    *   to Ready to Assign, the payment categories untouched (L-7).
    * Anything else is unobserved (C-7).
@@ -202,13 +211,15 @@ export class CardLedger {
     balance: Money,
     t: { readonly amount: Money; readonly other: string },
     move: (card: string, amount: Money) => void,
+    cashPaid: (card: string, amount: Money) => void,
   ): Money {
     if (t.amount > 0) {
       if (this.cards.has(t.other)) return ZERO; // counted on the sending card
       if (!this.onBudget.has(t.other))
         throw new UnsettledRule("C-7", `transfer into card ${card} from off budget`);
       move(card, neg(t.amount));
-      return ZERO;
+      cashPaid(card, t.amount);
+      return positive(sub(t.amount, positive(neg(balance)), `card ${card}`));
     }
     if (balance > 0) throw new UnsettledRule("C-7", `money out of card ${card} while in credit`);
     if (!this.onBudget.has(t.other))

@@ -283,10 +283,35 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     );
     expect(r.paymentAvailable("A")).toBe(-50_000);
     expect(r.available("X")).toBe(0);
-    // EC:payment beyond available: next month the payment category starts at 0 and Ready to
-    // Assign moves only by the assignment (C-2, Lab L-2).
+    // EC:payment beyond available: the 50 beyond the debt reaches Ready to Assign this month,
+    // and next month the payment category starts at 0 with its -50 deducted (C-2, L-38).
+    expect(r.readyToAssignDelta).toBe(-50_000);
     expect(r.paymentAvailableNext("A")).toBe(0);
     expect(r.nextReadyToAssignDelta).toBe(-100_000);
+  });
+
+  it("a payment into a card that owes nothing reaches Ready to Assign until next month (C-2, L-45)", () => {
+    const r = read(transfer(plan(), "checking", "A", 50_000, "2026-12-05"));
+    expect([r.paymentAvailable("A"), r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([
+      -50_000, 50_000, 0,
+    ]);
+  });
+
+  it("paying unfunded debt leaves a red payment category, deducted next month (C-2, L-39)", () => {
+    const r = read(
+      transfer(
+        plan().transaction("A", "2026-12-01", -50_000, "X"),
+        "checking",
+        "A",
+        50_000,
+        "2026-12-05",
+      ),
+    );
+    expect([r.available("X"), r.paymentAvailable("A"), r.cash("pay-A")]).toEqual([
+      -50_000, -50_000, 50_000,
+    ]);
+    expect(r.readyToAssignDelta).toBe(0);
+    expect(r.nextReadyToAssignDelta).toBe(-50_000);
   });
 
   it("a refund of 40 on a card that owes it returns 40 from the payment category (US1-AS10)", () => {

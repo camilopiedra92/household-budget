@@ -976,4 +976,30 @@ export const scenarios: readonly Scenario[] = [
       "next Ready to Assign delta": 20_000,
     },
   },
+  {
+    id: "L-45",
+    question: "C-2: a payment into a card that owes nothing",
+    categories: [],
+    steps: [
+      { kind: "transaction", account: "checking", amount: -50_000, transferTo: "cardA", day: 5 },
+    ],
+    readings: [
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Predicted before the run (2026-12-12, lab session 4c): payment available -50, Ready to Assign +50 this month (L-38 with no debt), next month 0
+    // Observed 2026-12-12, lab session 4c: as predicted.
+    expected: {
+      "Card A payment available": -50_000,
+      "Ready to Assign delta": 50_000,
+      "next Ready to Assign delta": 0,
+    },
+  },
 ];
