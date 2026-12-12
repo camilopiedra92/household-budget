@@ -92,7 +92,7 @@ writes (FR-027).
       Cases (`client.test.ts`, fake fetch): a write to a plan other than the lab is refused before any request; the token never appears in errors or logs; a 429 surfaces its retry time
 - [x] T017b Implement the scenario runner in `packages/ynab-lab/src/runner.ts`, with every recipe of docs/ynab-reference.md "Lab scenarios" as typed data in `packages/ynab-lab/src/scenarios.ts` (recipe, readings, expected verdict or `pending`). Each scenario runs alone: it deletes the previous scenario's transactions and resets assignments first, then performs its steps and takes every reading twice, a few seconds apart, keeping it only if both agree. The `pnpm ynab-lab` command prints each reading and compares it with the recorded verdict
       Cases (`runner.test.ts`, fake API): the clean-up removes earlier transactions and zeroes assignments; two disagreeing readings are reported as unstable, not as a verdict; a recorded verdict that the fake API no longer gives fails with both values; a `pending` scenario prints its readings without failing
-- [ ] T017c Run `pnpm ynab-lab` against the Lab plan (owner's token, local only). Record every verdict (L-1 to L-11 and C-9) in docs/ynab-reference.md, with readings as synthetic lab numbers only. Correct research R8 (H2, H3, H3b, H4, H5, H6) and the spec's acceptance scenarios where YNAB disagrees, each correction citing its scenario. Mark each conflict settled or, if YNAB cannot be made to show the case, untested with the reason
+- [x] T017c Run `pnpm ynab-lab` against the Lab plan (owner's token, local only). Record every verdict (L-1 to L-11 and C-9) in docs/ynab-reference.md, with readings as synthetic lab numbers only. Correct research R8 (H2, H3, H3b, H4, H5, H6) and the spec's acceptance scenarios where YNAB disagrees, each correction citing its scenario. Mark each conflict settled or, if YNAB cannot be made to show the case, untested with the reason
 
 ---
 
@@ -206,7 +206,7 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
 ## Phase 7: Polish & Cross-Cutting Concerns
 
 - [ ] T048 Validate quickstart.md end to end and correct anything it states that a run contradicts, in `specs/001-budget-foundation/quickstart.md`
-- [ ] T049 Move decisions that bind later features out of research.md before the PR: the money representation, the facts-only rule and its enforcement, and the ontology derivation pattern, as `docs/decisions/0001-*.md` in MADR shape, linked from `CLAUDE.md`
+- [x] T049 Move decisions that bind later features out of research.md before the PR: the money representation, the facts-only rule and its enforcement, and the ontology derivation pattern, as `docs/decisions/0001-*.md` in MADR shape, linked from `CLAUDE.md`
 - [ ] T050 Close the feature
 
 ---

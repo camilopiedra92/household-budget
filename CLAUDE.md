@@ -29,4 +29,10 @@ under `specs/`.
   for every budgeting rule, never as absolute truth. Its `evidence/data` and `evidence/har`
   hold real personal data; read them locally and never copy anything from them into this repo.
 
+## Decisions
+
+Decisions later features must not reopen live in [docs/decisions/](docs/decisions/): money as
+safe-integer milliunits (0001), facts stored and balances derived (0002), one ontology that
+storage derives from (0003).
+
 @.specify/memory/constitution.md
