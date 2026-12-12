@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isoDate } from "../time/time.ts";
 import { planFacts } from "./facts-builder.ts";
-import { monthFigures, UnsettledRule } from "./monthFigures.ts";
+import { monthFigures } from "./monthFigures.ts";
 
 const today = isoDate("2026-03-12");
 const rta = (facts: ReturnType<ReturnType<typeof planFacts>["build"]>, month: string) =>
@@ -86,14 +86,5 @@ describe("Ready to Assign (FR-010, H5, docs/ynab-reference.md YR-7)", () => {
       .transaction("card", "2026-03-05", 100_000, "rta")
       .build();
     expect(rta(facts, "2026-03")).toBe(100_000);
-  });
-
-  it("refuses to guess a category-month that has card spending until C-10 is settled", () => {
-    const facts = base()
-      .account("card", "creditCard")
-      .transaction("checking", "2026-03-01", 100_000, "rta")
-      .transaction("card", "2026-03-05", -40_000, "a")
-      .build();
-    expect(() => monthFigures(facts, today)).toThrow(UnsettledRule);
   });
 });

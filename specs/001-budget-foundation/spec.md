@@ -68,7 +68,8 @@ outcome YNAB's documentation gives for the same situation.
 9. **Given** a payment of 500 from checking to a credit card, **When** figures are computed,
    **Then** the card's payment category available decreases by 500, checking decreases by
    500, the card's balance moves 500 towards zero, and no spending category changes.
-10. **Given** a refund of 40 to Groceries on a credit card, **When** figures are computed,
+10. **Given** a refund of 40 to Groceries on a credit card that owes at least 40 from
+    earlier spending, **When** figures are computed,
     **Then** Groceries available increases by 40 and the card's payment category decreases
     by 40.
 11. **Given** a transfer between two budget accounts, **When** figures are computed,
