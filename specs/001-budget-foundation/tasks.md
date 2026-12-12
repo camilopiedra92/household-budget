@@ -159,7 +159,7 @@ facts.
       Cases (`plan.test.ts`, `assignments.test.ts`): FR-017a; FR-002, `updatePlanSettings` cannot change `currency` or `currencyDecimals`; a flag name is set per colour; an empty month note removes the row; `recordMoneyMovementGroup` is refused to non-migration actors (`actor.migrationOnly`); MoneyMovementGroup rows join PlanState, and `recordMoneyMovement` refuses an unknown `groupId` (`ref.missing`), which T034 could not check without them
 - [x] T035 [US4] Wire every Action through `applyAction` and cover refusal end to end in `packages/store/src/actions.integration.test.ts`
       Cases (PGlite): SC-008, every refusal above leaves 0 facts changed and writes no Operation; US4-AS5, a duplicate operation id is applied once; FR-004, another plan's entity is answered as `ref.missing`
-- [ ] T036 Close US4 with review
+- [x] T036 Close US4 with review
 
 ---
 
