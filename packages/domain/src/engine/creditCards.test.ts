@@ -155,7 +155,14 @@ describe("refunds and a card in credit (YR-35, Lab L-1 to L-29)", () => {
           .transaction("checking", "2026-12-12", -50_000, "X")
           .transaction("A", "2026-12-12", 20_000, "X")
           .transaction("A", "2026-12-12", -30_000, null),
-      expected: { "pay A": -20_000, X: -30_000, "cash uncategorized": 20_000, next: -50_000 },
+      // The uncategorised split follows L-24 and L-76 (all credit); "cash 20" had been inferred.
+      expected: {
+        "pay A": -20_000,
+        X: -30_000,
+        "cash uncategorized": 0,
+        "credit uncategorized": 30_000,
+        next: -50_000,
+      },
     },
     {
       lab: "L-13: unfunded spending against the same day's refund",
@@ -195,7 +202,16 @@ describe("refunds and a card in credit (YR-35, Lab L-1 to L-29)", () => {
           .transaction("A", "2026-12-12", 50_000, "P")
           .transaction("A", "2026-12-12", -30_000, "S")
           .transaction("A", "2026-12-12", -40_000, "T"),
-      expected: { S: -30_000, T: 0, "pay A": -10_000, "cash S": 10_000, next: -50_000 },
+      // S's split read in the inspector on the rerun (session 7): all credit. "Cash 10" had been
+      // inferred from next month's −50, which a red payment category deducted whole also gives.
+      expected: {
+        S: -30_000,
+        T: 0,
+        "pay A": -10_000,
+        "cash S": 0,
+        "credit S": 30_000,
+        next: -50_000,
+      },
     },
     {
       lab: "L-26: funded first, not larger first",
@@ -313,6 +329,79 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     ]);
     expect(r.readyToAssignDelta).toBe(0);
     expect(r.nextReadyToAssignDelta).toBe(-50_000);
+  });
+
+  // A payment category made red by a payment from cash and a refund together: YNAB deducted
+  // all of it next month, the refund's part included (L-73, observed 2026-12-12).
+  it("a payment category red from a payment and a refund is deducted whole next month (C-2, L-73)", () => {
+    const r = read(
+      transfer(
+        plan()
+          .transaction("A", "2026-12-01", -50_000, "X")
+          .assign("S", "2026-12", 15_000)
+          .transaction("A", "2026-12-02", -15_000, "S"),
+        "checking",
+        "A",
+        30_000,
+        "2026-12-05",
+      ).transaction("A", "2026-12-06", 20_000, "R"),
+    );
+    expect([r.available("X"), r.available("R"), r.available("S")]).toEqual([-50_000, 20_000, 0]);
+    expect(r.paymentAvailable("A")).toBe(-35_000);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([-15_000, -50_000]);
+  });
+
+  // A refund pays the debt its date began with before the date's own: that part counts like a
+  // payment from cash, and the date's new spending stays credit (L-74, L-75, observed
+  // 2026-12-12, the split read in the web app's inspector).
+  it("a refund paying earlier debt reddens the payment category, deducted next month (C-2, L-74)", () => {
+    const r = read(
+      plan()
+        .transaction("A", "2026-12-01", -50_000, "X")
+        .transaction("A", "2026-12-06", 20_000, "R"),
+    );
+    expect([r.available("X"), r.credit("X"), r.available("R")]).toEqual([-50_000, 50_000, 20_000]);
+    expect(r.paymentAvailable("A")).toBe(-20_000);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -20_000]);
+  });
+
+  it("a refund pays the debt its date began with before the date's own new debt (C-2, L-75)", () => {
+    const r = read(
+      plan()
+        .transaction("A", "2026-12-01", -50_000, "X")
+        .transaction("A", "2026-12-06", -30_000, "S")
+        .transaction("A", "2026-12-06", 20_000, "R"),
+    );
+    expect([r.credit("X"), r.cash("S"), r.credit("S"), r.available("R")]).toEqual([
+      50_000, 0, 30_000, 20_000,
+    ]);
+    expect(r.paymentAvailable("A")).toBe(-20_000);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -20_000]);
+  });
+
+  // Credit a same-date refund gives is not cash: the date's spending stays credit, and the
+  // refund's payment of it reddens the payment category, deducted whole (L-76, observed
+  // 2026-12-12, the splits read in the web app's inspector).
+  it("spending a same-date refund's credit stays credit; the red payment category is deducted whole (C-2, L-76)", () => {
+    const r = read(
+      transfer(
+        plan()
+          .transaction("A", "2026-12-01", -20_000, "X")
+          .assign("T", "2026-12", 15_000)
+          .transaction("A", "2026-12-02", -15_000, "T"),
+        "checking",
+        "A",
+        35_000,
+        "2026-12-03",
+      )
+        .transaction("A", "2026-12-06", 50_000, "P")
+        .transaction("A", "2026-12-06", -30_000, "S"),
+    );
+    expect([r.credit("X"), r.available("P"), r.cash("S"), r.credit("S")]).toEqual([
+      20_000, 50_000, 0, 30_000,
+    ]);
+    expect(r.paymentAvailable("A")).toBe(-50_000);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([-15_000, -65_000]);
   });
 
   // A transfer part of a split on a card counts as the whole transfer it would be (L-50, L-51,

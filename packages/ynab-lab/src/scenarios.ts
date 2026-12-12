@@ -1699,4 +1699,144 @@ export const scenarios: readonly Scenario[] = [
       "next Ready to Assign delta": -10_000,
     },
   },
+  {
+    id: "L-73",
+    question:
+      "C-2, monthFigures: a payment category made negative by both a payment from cash and a refund: which counts first as cash overspending",
+    categories: ["X", "Y", "Z"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "X", day: 1 },
+      { kind: "assign", category: "Z", amount: 15_000 },
+      { kind: "transaction", account: "cardA", amount: -15_000, category: "Z", day: 2 },
+      { kind: "transaction", account: "checking", amount: -30_000, transferTo: "cardA", day: 5 },
+      { kind: "transaction", account: "cardA", amount: 20_000, category: "Y", day: 6 },
+    ],
+    readings: [
+      { label: "X available", kind: "category", category: "X", month: "this", field: "balance" },
+      { label: "Y available", kind: "category", category: "Y", month: "this", field: "balance" },
+      { label: "Z available", kind: "category", category: "Z", month: "this", field: "balance" },
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 7.
+    expected: {
+      "X available": -50_000,
+      "Y available": 20_000,
+      "Z available": 0,
+      "Card A payment available": -35_000,
+      "Ready to Assign delta": -15_000,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-74",
+    question:
+      "C-2, after L-73: a payment category made negative only by a refund on a later date than the unfunded spending",
+    categories: ["X", "R"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "X", day: 1 },
+      { kind: "transaction", account: "cardA", amount: 20_000, category: "R", day: 6 },
+    ],
+    readings: [
+      { label: "X available", kind: "category", category: "X", month: "this", field: "balance" },
+      { label: "R available", kind: "category", category: "R", month: "this", field: "balance" },
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 7.
+    expected: {
+      "X available": -50_000,
+      "R available": 20_000,
+      "Card A payment available": -20_000,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": -20_000,
+    },
+  },
+  {
+    id: "L-75",
+    question:
+      "C-2, after L-74: a refund on a date that also adds unfunded debt: does it pay the older debt or the date's own first",
+    categories: ["X", "S", "R"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "X", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -30_000, category: "S", day: 6 },
+      { kind: "transaction", account: "cardA", amount: 20_000, category: "R", day: 6 },
+    ],
+    readings: [
+      { label: "X available", kind: "category", category: "X", month: "this", field: "balance" },
+      { label: "S available", kind: "category", category: "S", month: "this", field: "balance" },
+      { label: "R available", kind: "category", category: "R", month: "this", field: "balance" },
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 7, S's split in the web app's inspector: credit 30, cash 0.
+    expected: {
+      "X available": -50_000,
+      "S available": -30_000,
+      "R available": 20_000,
+      "Card A payment available": -20_000,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": -20_000,
+    },
+  },
+  {
+    id: "L-76",
+    question:
+      "C-2, after L-75: a red payment category from a payment from cash and from a refund on a date that began with no debt: which counts first",
+    categories: ["X", "P", "S", "Z"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: -20_000, category: "X", day: 1 },
+      { kind: "assign", category: "Z", amount: 15_000 },
+      { kind: "transaction", account: "cardA", amount: -15_000, category: "Z", day: 2 },
+      { kind: "transaction", account: "checking", amount: -35_000, transferTo: "cardA", day: 3 },
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P", day: 6 },
+      { kind: "transaction", account: "cardA", amount: -30_000, category: "S", day: 6 },
+    ],
+    readings: [
+      { label: "X available", kind: "category", category: "X", month: "this", field: "balance" },
+      { label: "P available", kind: "category", category: "P", month: "this", field: "balance" },
+      { label: "S available", kind: "category", category: "S", month: "this", field: "balance" },
+      { label: "Z available", kind: "category", category: "Z", month: "this", field: "balance" },
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 7. Inspector: X credit 20, S credit 30 (cash 0).
+    expected: {
+      "X available": -20_000,
+      "P available": 50_000,
+      "S available": -30_000,
+      "Z available": 0,
+      "Card A payment available": -50_000,
+      "Ready to Assign delta": -15_000,
+      "next Ready to Assign delta": -65_000,
+    },
+  },
 ];

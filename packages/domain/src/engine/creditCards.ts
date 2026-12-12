@@ -23,8 +23,6 @@ export interface CardMonth {
    * moved out of a card that owes it arrives as income (L-7).
    */
   readonly readyToAssign: Money;
-  /** Payments into each card from cash this month, by payment category id (C-2). */
-  readonly payments: ReadonlyMap<string, Money>;
 }
 
 interface Outflow {
@@ -138,17 +136,11 @@ export class CardLedger {
     const unfunded = this.unfundedParts(month, available);
     const payment = new Map<string, Money>();
     const credit = new Map<string, Money>();
-    const payments = new Map<string, Money>();
     let readyToAssign = ZERO;
     const move = (card: string, amount: Money) => {
       const id = this.paymentOf.get(card);
       if (id === undefined) throw new Error(`card ${card} has no payment category`);
       payment.set(id, add(payment.get(id) ?? ZERO, amount, `payment ${id}`));
-    };
-    const cashPaid = (card: string, amount: Money) => {
-      const id = this.paymentOf.get(card);
-      if (id === undefined) throw new Error(`card ${card} has no payment category`);
-      payments.set(id, add(payments.get(id) ?? ZERO, amount, `payment ${id}`));
     };
     for (const [card, list] of this.days) {
       for (const day of list) {
@@ -170,15 +162,15 @@ export class CardLedger {
         const paid = min(inflow, add(debtBefore, newDebt, `card ${card}`));
         move(card, sub(positive(sub(newDebt, unfundedOut, `card ${card}`)), paid, `card ${card}`));
         balance = add(sub(balance, out, `card ${card}`), inflow, `card ${card}`);
-        // Unfunded spending is credit overspending up to the debt the date adds; the rest spent
-        // the card's credit and is cash. That cash goes to the date's outflows largest first,
+        // Unfunded spending is credit overspending up to the debt the date's outflows add before
+        // its inflows: credit a same-date refund gives is not cash (L-24 and L-76, read in the
+        // inspector). The rest spent the credit the card began the date with, and is cash. That cash goes to the date's outflows largest first,
         // whatever their order of entry (YR-35, L-57 to L-59): each transaction ranked on its
         // own (L-67) by its whole amount, funded part included (L-66). Equal ones go in order
         // of entry (L-68, L-69). No fact records entry time, so transaction then part ids stand
         // in for it: entry order for one device's monotonic UUIDv7 ids, a stable order the
         // same everywhere otherwise (YR-35, kept ours; docs/decisions/0005).
-        const added = positive(sub(positive(neg(balance)), debtBefore, `card ${card}`));
-        const creditDay = min(unfundedOut, added);
+        const creditDay = min(unfundedOut, newDebt);
         let cashLeft = sub(unfundedOut, creditDay, `card ${card}`);
         const largestFirst = [...day.outflows.entries()].sort(([, a], [, b]) =>
           a.amount !== b.amount
@@ -220,7 +212,7 @@ export class CardLedger {
         for (const t of day.transfers) {
           readyToAssign = add(
             readyToAssign,
-            this.transfer(card, day.date, balance, t, move, cashPaid),
+            this.transfer(card, day.date, balance, t, move),
             "Ready to Assign",
           );
           balance = add(balance, t.amount, `card ${card}`);
@@ -228,7 +220,7 @@ export class CardLedger {
         this.balance.set(card, balance);
       }
     }
-    return { payment, creditOverspending: credit, readyToAssign, payments };
+    return { payment, creditOverspending: credit, readyToAssign };
   }
 
   /**
@@ -251,7 +243,6 @@ export class CardLedger {
     balance: Money,
     t: { readonly amount: Money; readonly other: string },
     move: (card: string, amount: Money) => void,
-    cashPaid: (card: string, amount: Money) => void,
   ): Money {
     if (t.amount > 0) {
       if (this.cards.has(t.other)) return ZERO; // counted on the sending card
@@ -260,12 +251,10 @@ export class CardLedger {
         const paid = min(t.amount, owed);
         if (paid > 0) {
           move(card, neg(paid));
-          cashPaid(card, paid);
         }
         return ZERO;
       }
       move(card, neg(t.amount));
-      cashPaid(card, t.amount);
       return positive(sub(t.amount, owed, `card ${card}`));
     }
     const out = neg(t.amount);
@@ -275,7 +264,6 @@ export class CardLedger {
     const owed = positive(neg(this.openingBalance(t.other, date)));
     if (fromCredit > 0) {
       move(t.other, neg(fromCredit));
-      cashPaid(t.other, fromCredit);
     }
     const owedAfter = positive(sub(owed, fromCredit, `card ${t.other}`));
     return add(
