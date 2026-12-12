@@ -1,0 +1,53 @@
+# Contract: Actions
+
+Actions are the only write path (constitution III). Every caller sends the same envelope:
+later screens, sync, the public API, and in this feature the migration.
+
+## Envelope
+
+| Field | Type | Meaning |
+|---|---|---|
+| operationId | uuid | chosen by the issuer; a repeat returns the first result and applies nothing (FR-020) |
+| planId | uuid | the plan the Action targets |
+| actor | text | person id, or `migration:ynab` |
+| action | name | one of the Actions below |
+| input | object | validated against that Action's schema |
+
+## Result
+
+- `{ ok: true, operationId, changes }`
+- `{ ok: false, operationId, error: { code, message, details? } }`
+
+A refused Action stores nothing (FR-019). The error codes are stable strings. Messages are
+English text for logs; screens localise them by `code`.
+
+| Code | When |
+|---|---|
+| `amount.precision` | the amount is not a multiple of the currency's step |
+| `amount.unsafe` | the amount is outside the safe integer range |
+| `split.sum` | the parts do not add up to the transaction amount |
+| `date.future` | the date is after the plan's today |
+| `ref.crossPlan` | a referenced entity belongs to another plan |
+| `ref.missing` | a referenced entity does not exist |
+| `transfer.category` | a category is set on a budget↔budget transfer, or missing on a budget↔tracking/loan transfer |
+| `loan.pairedCategory` | a paired loan category is used for anything but that loan |
+| `membership.notOwner` | someone other than the owner changes membership |
+
+## Actions in this feature
+
+| Action | Input (summary) | Effect |
+|---|---|---|
+| `createPlan` | name, currency, timeZone | Plan, plus the internal group with the `readyToAssignInflow` and `uncategorized` categories |
+| `addMember` / `removeMember` | personId | PlanMember |
+| `createAccount` | id, name, type, loanDetails? | Account, its transfer payee, and the payment category for a credit card |
+| `updateAccount` | id, name?, closed?, note?, loanDetails? | Account |
+| `createCategoryGroup` / `updateCategoryGroup` | id, name, hidden, sortOrder | CategoryGroup |
+| `createCategory` / `updateCategory` | id, groupId, name, hidden, sortOrder, note? | Category |
+| `upsertPayee` | id, name | Payee |
+| `recordTransaction` | transaction fields, subtransactions? | Transaction (and its transfer pair) |
+| `updateTransaction` | id plus changed fields | Transaction (pair kept in step) |
+| `deleteTransaction` | id | removes the transaction and its pair |
+| `assign` | categoryId, month, amount | Assignment set to the amount |
+| `moveMoney` | month, from?, to?, amount | two Assignment changes plus a MoneyMovement |
+
+The migration issues these same Actions. Its batch is applied in one transaction (FR-024).
