@@ -35,9 +35,9 @@ const rateLimit: Middleware = {
       const seconds = header === null ? Number.NaN : Number(header);
       throw new RateLimited(Number.isFinite(seconds) ? seconds : null);
     }
-    // A gateway's error page carries no YNAB error body; the SDK would fail parsing it as
-    // JSON, indistinguishable from a bug.
-    if (status >= 500 && !(headers.get("content-type") ?? "").includes("json")) {
+    // An error page that is not YNAB's (a gateway's, a proxy's) carries no YNAB error body;
+    // the SDK would fail parsing it as JSON, indistinguishable from a bug.
+    if (status >= 400 && !(headers.get("content-type") ?? "").includes("json")) {
       throw new YnabApiError(String(status), `YNAB answered HTTP ${String(status)}`);
     }
     return Promise.resolve(context.response);
@@ -64,6 +64,10 @@ export async function call<T>(request: () => Promise<T>): Promise<T> {
         `could not reach YNAB${detail === "" ? "" : `: ${detail}`}`,
       );
     }
+    // Inside an SDK call the only JSON parsed is YNAB's response, so a SyntaxError is a body
+    // cut off or not JSON at all.
+    if (error instanceof SyntaxError)
+      throw new YnabApiError("response", "YNAB sent a response that is not valid JSON");
     // The SDK throws YNAB's error body on a non-2xx response; keep only its id, name and
     // detail. Anything else (a bug) propagates unchanged.
     const body =

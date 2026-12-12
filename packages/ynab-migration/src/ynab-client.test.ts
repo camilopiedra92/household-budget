@@ -176,6 +176,23 @@ describe("YNAB reader (T040, FR-027)", () => {
     expect((error as Error).message).toMatch(/HTTP 502/);
   });
 
+  it("reports any error page without YNAB's error body, and a cut-off body, as a YNAB API failure", async () => {
+    for (const response of [
+      () => new Response("<html>Forbidden</html>", { status: 403 }),
+      () =>
+        new Response('{"data": {"plan": ', {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    ]) {
+      const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(response()));
+      const error = await createYnabReader({ token, fetch })
+        .plan(plan)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(YnabApiError);
+    }
+  });
+
   it("issues only GET requests (FR-027)", async () => {
     const { fetch, requests } = recordingYnab();
     const reader = createYnabReader({ token, fetch });
