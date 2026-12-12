@@ -97,7 +97,7 @@ specs/001-budget-foundation/
 package.json             # workspace scripts: check, migrate, reconcile
 pnpm-workspace.yaml
 mise.toml                # node 26
-tsconfig.base.json
+tsconfig.json            # one strict config; tsc --noEmit (Node 26 runs .ts directly)
 eslint.config.js         # includes the purity rules for packages/domain
 .prettierrc.json
 .gitignore               # local-data/, node_modules, dist

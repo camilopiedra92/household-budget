@@ -6,8 +6,8 @@
     "node": ">=26"
   },
   "scripts": {
-    "check": "prettier --check . && eslint . && tsc -b && vitest run",
-    "check:fast": "prettier --check . && eslint . && tsc -b && vitest run --tags-filter='!bench'",
+    "check": "prettier --check . && eslint . && tsc --noEmit && vitest run",
+    "check:fast": "prettier --check . && eslint . && tsc --noEmit && vitest run --tags-filter='!bench'",
     "format": "prettier --write .",
     "migrate": "pnpm --filter @ynab-v2/ynab-migration run migrate",
     "reconcile": "pnpm --filter @ynab-v2/ynab-migration run reconcile",
