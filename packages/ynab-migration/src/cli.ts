@@ -1,11 +1,13 @@
-import { writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createPerson, migrationActor } from "@ynab-v2/domain";
+import { createPerson, isoDate, migrationActor, UnsettledRule } from "@ynab-v2/domain";
 import {
   applyBatch,
   batchItem,
   findPlanState,
+  loadPlanFacts,
   personExists,
+  planExists,
   planStateLoader,
   type BatchItem,
   type Database,
@@ -13,6 +15,7 @@ import {
 } from "@ynab-v2/store";
 import { RateLimited, YnabApiError } from "@ynab-v2/ynab-api";
 import { MigrationRefused, planToSteps } from "./map.ts";
+import { compareExport, type ExportFiles } from "./reconcile.ts";
 import type { YnabReader } from "./ynab-client.ts";
 
 /** What the migrate command talks to; tests pass a synthetic YNAB and an in-memory store. */
@@ -32,7 +35,7 @@ export interface MigrateInput {
 }
 
 export interface CommandResult {
-  readonly code: 0 | 1 | 2;
+  readonly code: 0 | 1 | 2 | 3;
   readonly stdout: string;
   readonly stderr: string;
 }
@@ -154,6 +157,74 @@ export async function snapshot(
     if (error instanceof RateLimited || error instanceof YnabApiError) {
       return failed(2, error.message);
     }
+    throw error;
+  }
+}
+
+/**
+ * Reads an export folder: YNAB's Plan.csv and Register.csv, whose names carry the export date
+ * ("<plan> as of YYYY-MM-DD HH-MM - Plan.csv"), and the three files `ynab-snapshot` saved.
+ */
+async function readExport(dir: string): Promise<ExportFiles & { readonly knowledge: number }> {
+  const entries = await readdir(dir);
+  const one = (suffix: string) => {
+    const found = entries.filter((e) => e.endsWith(suffix));
+    if (found.length !== 1)
+      throw new ExportUnreadable(`${dir} holds ${String(found.length)} files ending "${suffix}"`);
+    return found[0] ?? "";
+  };
+  const planFile = one(" - Plan.csv");
+  const stamp = / as of (\d{4}-\d{2}-\d{2}) \d{2}-\d{2} - Plan\.csv$/.exec(planFile);
+  if (stamp?.[1] === undefined) throw new ExportUnreadable(`${planFile} carries no "as of" date`);
+  const text = (name: string) => readFile(path.join(dir, name), "utf8");
+  const json = async (name: string): Promise<unknown> => JSON.parse(await text(name)) as unknown;
+  const knowledge = await json("server-knowledge.json");
+  if (typeof knowledge !== "number")
+    throw new ExportUnreadable("server-knowledge.json holds no number");
+  return {
+    planCsv: await text(planFile),
+    registerCsv: await text(one(" - Register.csv")),
+    months: (await json("months.json")) as ExportFiles["months"],
+    currencyFormat: (await json("currency-format.json")) as ExportFiles["currencyFormat"],
+    exportDate: isoDate(stamp[1]),
+    knowledge,
+  };
+}
+
+class ExportUnreadable extends Error {}
+
+/**
+ * Compares a migrated plan with YNAB's export of it (T045, FR-025, contracts/migration-cli.md).
+ * It first asks YNAB what changed since the export's server knowledge: if anything did, the
+ * export no longer describes the plan and it refuses to judge (exit 3).
+ */
+export async function reconcileCommand(
+  input: { readonly ynabPlanId: string; readonly exportDir: string },
+  io: { readonly reader: YnabReader; readonly db: Database },
+): Promise<CommandResult> {
+  try {
+    const files = await readExport(input.exportDir);
+    const { serverKnowledge } = await io.reader.plan(input.ynabPlanId, files.knowledge);
+    if (serverKnowledge !== files.knowledge)
+      return {
+        code: 3,
+        stdout: "",
+        stderr: `YNAB changed since the export (server knowledge ${String(files.knowledge)}, now ${String(serverKnowledge)}): export the plan again and rerun ynab-snapshot`,
+      };
+    if (!(await planExists(io.db, input.ynabPlanId)))
+      return failed(1, `plan ${input.ynabPlanId} is not migrated: run pnpm migrate first`);
+    const differences = compareExport(await loadPlanFacts(io.db, input.ynabPlanId), files);
+    const lines = differences.map((d) => [d.month, d.subject, d.figure, d.ynab, d.ours].join(", "));
+    return {
+      code: differences.length === 0 ? 0 : 1,
+      stdout: [...lines, `${String(differences.length)} differences`].join("\n"),
+      stderr: "",
+    };
+  } catch (error) {
+    if (error instanceof ExportUnreadable || error instanceof UnsettledRule)
+      return failed(1, error.message);
+    if (error instanceof RateLimited || error instanceof YnabApiError)
+      return failed(2, error.message);
     throw error;
   }
 }

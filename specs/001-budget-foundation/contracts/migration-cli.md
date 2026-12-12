@@ -29,31 +29,37 @@ including `to_be_budgeted`), `server-knowledge.json` and `currency-format.json` 
     owner's name missing on a first run;
   - `2` the YNAB API failed (429 is reported with its retry time).
 
-## `pnpm reconcile --plan <plan-id> --export <dir> [--ynab-plan <id>]`
+## `pnpm reconcile --ynab-plan <ynab-plan-id> --export <dir>`
 
-- First makes a delta request from `<dir>/server-knowledge.json`. If YNAB reports any change
-  since the export, it refuses to judge (exit 3) and asks for a fresh export.
-- Compares `monthFigures` with `<dir>/*Plan.csv` for every category and month: assigned,
-  activity and available, exact to the milliunit.
-  - CSV amounts are parsed as text. The symbol, its position, and the group and decimal
-    separators come from `<dir>/currency-format.json`. A negative is a leading `-` before or
-    after the symbol. The value converts to integer milliunits without floating point.
-    Anything else does not parse. A value that
-    does not parse is reported as a difference, never skipped.
-  - A Plan.csv row matches a category by (group name, category name), compared byte for byte
-    with trailing spaces included. A key that matches no category or several is reported as a
-    difference.
-- Compares account balances with `<dir>/*Register.csv`, summed per account, excluding rows
-  dated after the export date (those are scheduled transactions, per the spec's
-  Clarifications). The export date is the date in the export folder's name (YNAB names it
-  "… as of YYYY-MM-DD HH-MM"; the time zone of that stamp is assumed local and not
-  verified). It is compared as a plain date with the Register's dates, which carry no time
-  zone.
+- The plan keeps YNAB's id, so one id names both. The plan must have been migrated.
+- First makes a delta request from `<dir>/server-knowledge.json`. If YNAB's server knowledge
+  moved since the export, it refuses to judge (exit 3) and asks for a fresh export.
+- The export date is the one YNAB writes into the Plan.csv file name ("<plan> as of
+  YYYY-MM-DD HH-MM - Plan.csv"); the time zone of that stamp is assumed local and not
+  verified. The engine computes the plan as of that date.
+- Compares `monthFigures` with `<dir>/*Plan.csv` for every row: assigned, activity and
+  available, exact to the milliunit.
+  - The export (observed 2026-12-12) starts with a byte-order mark, quotes text, writes months
+    as "Mmm YYYY" and amounts unquoted as the plan's symbol and digits with its decimal
+    separator and no group separator, a negative with a leading `-` ("-$110.00"). Amounts are
+    parsed as text with the separators and symbol of `<dir>/currency-format.json`, into
+    integer milliunits without floating point. A value that does not parse is reported as a
+    difference, never skipped.
+  - A row matches a category by (group name, category name), byte for byte. YNAB files every
+    hidden category, or category of a hidden group, under a "Hidden Categories" group by its
+    own name: such a row matches a hidden category by name. Visible rows match only visible
+    categories. A key that matches no category or several is reported as a difference.
+  - The export leaves out Inflow: Ready to Assign and Uncategorized.
+- Compares account balances with `<dir>/*Register.csv`, summed per account name, excluding
+  rows dated after the export date (scheduled transactions, per the spec's Clarifications).
+  Dates are read in the plan's date format. An account of ours with a balance and no Register
+  row is a difference.
 - Compares Ready to Assign per month with `<dir>/months.json`.
-- Output: one line per difference, `month, category|account, figure, ynab, ours`, then a
-  total.
-- Exit codes: `0` when there are 0 differences, `1` otherwise, `3` when YNAB changed since
-  the export.
+- Output: one line per difference, `month, category|account, figure, ynab, ours`, then
+  `<n> differences`.
+- Exit codes: `0` when there are 0 differences, `1` otherwise (or when the export cannot be
+  read, the plan is not migrated, or the engine refuses an unobserved case), `2` when the YNAB
+  API fails, `3` when YNAB changed since the export.
 
 ## Output and privacy
 

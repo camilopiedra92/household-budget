@@ -152,3 +152,11 @@ export async function personExists(db: Database, personId: string): Promise<bool
     .where(eq(column(tables.Person, "id"), personId));
   return rows.length > 0;
 }
+
+export async function planExists(db: Database, planId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: column(tables.Plan, "id") })
+    .from(tables.Plan)
+    .where(eq(column(tables.Plan, "id"), planId));
+  return rows.length > 0;
+}

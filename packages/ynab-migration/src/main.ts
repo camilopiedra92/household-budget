@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { openDatabase } from "@ynab-v2/store";
-import { migrate, snapshot, type CommandResult } from "./cli.ts";
+import { migrate, reconcileCommand, snapshot, type CommandResult } from "./cli.ts";
 import { createYnabReader, readMigrationConfig } from "./ynab-client.ts";
 
 /** Entry point: parses the arguments and wires the real YNAB and the local database. */
@@ -11,6 +11,7 @@ const localData = path.join(import.meta.dirname, "..", "..", "..", "local-data")
 const usage = [
   "usage: pnpm migrate --ynab-plan <id> [--owner-name <name>] [--time-zone <IANA zone>]",
   "       pnpm ynab-snapshot --ynab-plan <id> --out <export folder>",
+  "       pnpm reconcile --ynab-plan <id> --export <export folder>",
 ].join("\n");
 
 function report(result: CommandResult): number {
@@ -28,6 +29,7 @@ async function main(argv: readonly string[]): Promise<number> {
       "owner-name": { type: "string" },
       "time-zone": { type: "string" },
       out: { type: "string" },
+      export: { type: "string" },
     },
   });
   const ynabPlanId = values["ynab-plan"];
@@ -40,6 +42,15 @@ async function main(argv: readonly string[]): Promise<number> {
     // pnpm runs this from the package folder; INIT_CWD is where the command was typed.
     const outDir = path.resolve(process.env["INIT_CWD"] ?? process.cwd(), values.out);
     return report(await snapshot({ ynabPlanId, outDir }, { reader }));
+  }
+  if (command === "reconcile" && values.export !== undefined) {
+    const exportDir = path.resolve(process.env["INIT_CWD"] ?? process.cwd(), values.export);
+    const database = await openDatabase(path.join(localData, "db"));
+    try {
+      return report(await reconcileCommand({ ynabPlanId, exportDir }, { reader, db: database.db }));
+    } finally {
+      await database.client.close();
+    }
   }
   if (command !== "migrate") {
     process.stderr.write(`${usage}\n`);

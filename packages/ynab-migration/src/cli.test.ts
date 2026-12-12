@@ -2,10 +2,10 @@ import { freshDatabase } from "@ynab-v2/store/testing";
 import { RateLimited } from "@ynab-v2/ynab-api";
 import { describe, expect, it } from "vitest";
 import type { MoneyMovement, PlanDetail } from "ynab";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { migrate, snapshot, type MigrateIo } from "./cli.ts";
+import { migrate, reconcileCommand, snapshot, type MigrateIo } from "./cli.ts";
 import { id, richPlan, tx } from "./ynab-fixtures.ts";
 import type { YnabReader } from "./ynab-client.ts";
 
@@ -60,7 +60,7 @@ async function setup() {
   const run = (extra: { ownerName?: string } = { ownerName: "Ana" }) =>
     migrate({ ynabPlanId: planId, timeZone: "America/Bogota", ...extra }, io);
   const query = async <R>(sql: string) => (await database.client.query<R>(sql)).rows;
-  return { ynab, run, query };
+  return { ynab, run, query, db: database.db };
 }
 
 describe("pnpm migrate (T043, contracts/migration-cli.md)", () => {
@@ -145,5 +145,64 @@ describe("pnpm ynab-snapshot (T044, contracts/migration-cli.md)", () => {
       decimal_separator: ",",
       group_separator: ".",
     });
+  });
+});
+
+describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
+  /** An export folder as YNAB and ynab-snapshot leave it, with one Plan.csv row and no Register row. */
+  async function exportFolder(knowledge: number) {
+    const dir = await mkdtemp(path.join(tmpdir(), "ynab-export-"));
+    const stem = "Casa as of 2026-11-20 10-00";
+    const quoted = (cells: string[]) => cells.map((c) => `"${c}"`).join(",");
+    await writeFile(
+      path.join(dir, `${stem} - Plan.csv`),
+      `\uFEFF${quoted(["Month", "Category Group/Category", "Category Group", "Category", "Assigned", "Activity", "Available"])}\r\n${quoted(["Nov 2026", "Credit Card Payments: Nowhere", "Credit Card Payments", "Nowhere"])},$0.00,$0.00,$0.00\r\n`,
+    );
+    await writeFile(
+      path.join(dir, `${stem} - Register.csv`),
+      `\uFEFF${quoted(["Account", "Flag", "Date", "Payee", "Category Group/Category", "Category Group", "Category", "Memo", "Outflow", "Inflow", "Cleared"])}\r\n`,
+    );
+    await writeFile(path.join(dir, "server-knowledge.json"), JSON.stringify(knowledge));
+    await writeFile(path.join(dir, "months.json"), "[]");
+    await writeFile(
+      path.join(dir, "currency-format.json"),
+      JSON.stringify({
+        decimal_separator: ".",
+        group_separator: ",",
+        currency_symbol: "$",
+        symbol_first: true,
+        decimal_digits: 2,
+      }),
+    );
+    return dir;
+  }
+
+  it("refuses to judge when YNAB changed since the export (exit 3)", async () => {
+    const { ynab, run, db } = await setup();
+    await run();
+    ynab.state.knowledge = 8;
+    const result = await reconcileCommand(
+      { ynabPlanId: planId, exportDir: await exportFolder(7) },
+      { reader: ynab.reader, db },
+    );
+    expect(result.code).toBe(3);
+    expect(result.stderr).toMatch(/changed since the export/);
+    expect(ynab.state.asked.at(-1)).toBe(7);
+  });
+
+  it("prints one line per difference and their total, and exits 1 (US2-AS6)", async () => {
+    const { ynab, run, db } = await setup();
+    await run();
+    const result = await reconcileCommand(
+      { ynabPlanId: planId, exportDir: await exportFolder(7) },
+      { reader: ynab.reader, db },
+    );
+    expect(result.code).toBe(1);
+    expect(result.stdout.split("\n")).toEqual(
+      expect.arrayContaining([
+        "2026-11, Credit Card Payments: Nowhere, category, row, no category",
+      ]),
+    );
+    expect(result.stdout).toMatch(/^\d+ differences$/m);
   });
 });
