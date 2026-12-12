@@ -64,11 +64,20 @@ export function plan(overrides: Partial<PlanDetail> = {}): PlanDetail {
         internal: true,
         deleted: false,
       },
+      // YNAB marks its card payment group internal (observed in a real plan, 2026-12-12).
       {
         id: id(11),
         name: "Credit Card Payments",
         hidden: false,
-        internal: false,
+        internal: true,
+        deleted: false,
+      },
+      // YNAB's own empty group for hidden categories; the API leaves them in their groups.
+      {
+        id: id(13),
+        name: "Hidden Categories",
+        hidden: false,
+        internal: true,
         deleted: false,
       },
       {

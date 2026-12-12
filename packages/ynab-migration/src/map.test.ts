@@ -97,6 +97,30 @@ describe("mapping a YNAB plan to Actions, structure (T041 slice 1, FR-022)", () 
     });
   });
 
+  it("keeps a user group YNAB marks internal, with its categories (observed 2026-12-12)", () => {
+    const flagged = plan();
+    flagged.category_groups = [
+      ...(flagged.category_groups ?? []),
+      { id: id(14), name: "Ocio", hidden: false, internal: true, deleted: false },
+    ];
+    flagged.categories = [...(flagged.categories ?? []), category(25, id(14), "Cine")];
+    const steps = planToSteps(read(flagged), options);
+    expect(inputOf(steps, "createCategoryGroup", 1)).toMatchObject({
+      groupId: id(14),
+      name: "Ocio",
+    });
+    expect(inputOf(steps, "createCategory", 1)).toMatchObject({
+      categoryId: id(25),
+      groupId: id(14),
+    });
+  });
+
+  it("refuses categories inside YNAB's Hidden Categories group, which the API has never shown", () => {
+    const odd = plan();
+    odd.categories = [...(odd.categories ?? []), category(26, id(13), "Old")];
+    expect(() => planToSteps(read(odd), options)).toThrow(/Hidden Categories group/);
+  });
+
   it("refuses a card whose payment category matches none, or several (register L-11)", () => {
     const renamed = plan();
     renamed.categories = (renamed.categories ?? []).map((c) =>

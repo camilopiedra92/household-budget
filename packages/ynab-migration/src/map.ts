@@ -91,6 +91,7 @@ const ynabNames = {
   readyToAssign: "Inflow: Ready to Assign",
   uncategorized: "Uncategorized",
   paymentGroup: "Credit Card Payments",
+  hiddenGroup: "Hidden Categories",
 } as const;
 
 const live = <T extends { deleted: boolean }>(rows: readonly T[] | null | undefined): T[] =>
@@ -144,10 +145,26 @@ export function planToSteps(
   const start = stored === null ? [createPlanStep(plan, options)] : [];
   const groups = plan.category_groups ?? [];
   const categories = plan.categories ?? [];
+  // YNAB's `internal` flag on a group does not mark its own groups: a real plan had it on the
+  // payment group and on a group the user made (observed 2026-12-12). YNAB's groups are found
+  // instead by what they hold: the internal categories, and the payment group's name.
   const paymentGroupId =
     stored?.categoryGroups.find((g) => g.kind === "creditCardPayments")?.id ??
-    live(groups).find((g) => !g.internal && g.name === ynabNames.paymentGroup)?.id;
-  const userGroups = groups.filter((g) => !g.internal && g.id !== paymentGroupId);
+    live(groups).find((g) => g.name === ynabNames.paymentGroup)?.id;
+  const internalGroupIds = new Set(
+    categories.filter((c) => c.internal).map((c) => c.category_group_id),
+  );
+  const hiddenGroupIds = new Set(
+    groups.filter((g) => g.internal && g.name === ynabNames.hiddenGroup).map((g) => g.id),
+  );
+  const filedHidden = live(categories).find((c) => hiddenGroupIds.has(c.category_group_id));
+  if (filedHidden !== undefined)
+    throw new MigrationRefused(
+      `the category "${filedHidden.name}" sits in YNAB's Hidden Categories group, which the API has not been seen to use`,
+    );
+  const userGroups = groups.filter(
+    (g) => g.id !== paymentGroupId && !internalGroupIds.has(g.id) && !hiddenGroupIds.has(g.id),
+  );
   const userCategories = categories.filter(
     (c) => !c.internal && c.category_group_id !== paymentGroupId,
   );
