@@ -175,3 +175,17 @@ date and YNAB's figures for this month and the next.
   half of L-9 stays a manual check.
 - Recipes live as data in `packages/ynab-lab/src/scenarios.ts`; `pnpm ynab-lab [L-n ...]`
   replays them (needs `YNAB_ACCESS_TOKEN` and `YNAB_LAB_PLAN_ID` in `local-data/.env`).
+
+## Oracle comparisons
+
+- **2026-12-12, the independent analysis's dataset** (`evidence/data`, captured as of 2026-12-12; T026b,
+  `pnpm --filter @ynab-v2/ynab-migration parity:ynab-info`). The engine's figures were compared with the
+  figures YNAB itself computed. The facts came from the payload with every derived field dropped. Compared:
+  - assigned, activity, available, and cash and credit overspending for 362 category-months;
+  - available-to-budget for 11 months;
+  - the rolling balance for 76 account-months.
+
+  Result: **no differences**. This is the oracle comparison for YR-1, YR-4, YR-5, YR-7, YR-8, YR-10, YR-11,
+  YR-12 and YR-35 over that plan's history (two credit cards, cash and card overspending, splits and
+  transfers). YNAB's Ready to Assign inflow cell is not compared as a cell; its money is the month's
+  available-to-budget (FR-009).
