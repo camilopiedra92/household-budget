@@ -8,6 +8,41 @@ import { checkRef } from "./refs.ts";
 /** Groups that are not tombstones: a deleted group is answered as a missing one. */
 const liveGroups = (state: PlanState) => state.categoryGroups.filter((g) => !g.deleted);
 
+/** Categories that are not tombstones: a deleted category is answered as a missing one. */
+const liveCategories = (state: PlanState) => state.categories.filter((c) => !c.deleted);
+
+/**
+ * System categories and groups, as YNAB's web app offers them (lab L-21, 2026-12-12,
+ * docs/ynab-reference.md YR-34): Ready to Assign, Uncategorized and their group are not shown,
+ * so nothing about them changes; a card's payment category and the Credit Card Payments group
+ * can only be hidden, and that group takes no other category. `hidden` is the field each
+ * allows; a field resent at its current value changes nothing and is accepted.
+ */
+function systemEdit(
+  row: Record<string, unknown>,
+  input: Record<string, unknown>,
+  allowed: readonly string[],
+) {
+  const changed = Object.entries(input).filter(
+    ([key, value]) =>
+      value !== undefined && !key.endsWith("Id") && !allowed.includes(key) && row[key] !== value,
+  );
+  // A category's groupId is a move; a group's own groupId only names it.
+  const moved =
+    "groupId" in row && input["groupId"] !== undefined && input["groupId"] !== row["groupId"];
+  return changed.length > 0 || moved
+    ? { code: "category.system" as const, message: "a system category or group keeps this field" }
+    : null;
+}
+
+/** Only standard groups take categories made or moved by a person (YR-34). */
+function standardGroup(state: PlanState, groupId: string | undefined) {
+  const group = state.categoryGroups.find((g) => g.id === groupId);
+  return group === undefined || group.kind === "standard"
+    ? null
+    : { code: "category.system" as const, message: "a system group takes no other category" };
+}
+
 const groupInput = z.object({
   groupId: f.id().schema,
   name: f.text().schema,
@@ -46,8 +81,13 @@ const groupUpdate = z.object({
 export const updateCategoryGroup = defineAction<PlanState, z.infer<typeof groupUpdate>>({
   name: "updateCategoryGroup",
   input: groupUpdate,
-  preconditions: (state, input) =>
-    checkRef(liveGroups(state), input.groupId, state.plan.id, "CategoryGroup"),
+  preconditions: (state, input) => {
+    const missing = checkRef(liveGroups(state), input.groupId, state.plan.id, "CategoryGroup");
+    if (missing) return missing;
+    const group = state.categoryGroups.find((g) => g.id === input.groupId);
+    if (group === undefined || group.kind === "standard") return null;
+    return systemEdit(group, input, group.kind === "creditCardPayments" ? ["hidden"] : []);
+  },
   apply: (state, input): FactChange[] => {
     const group = state.categoryGroups.find((g) => g.id === input.groupId);
     if (group === undefined) throw new Error("checked by the preconditions");
@@ -120,6 +160,7 @@ export const createCategory = defineAction<PlanState, z.infer<typeof categoryInp
   input: categoryInput,
   preconditions: (state, input) =>
     checkRef(liveGroups(state), input.groupId, state.plan.id, "CategoryGroup") ??
+    standardGroup(state, input.groupId) ??
     categoryNameTaken(state, input.groupId, input.name),
   apply: (state, input): FactChange[] => [
     {
@@ -167,12 +208,19 @@ const categoryUpdate = z.object({
 export const updateCategory = defineAction<PlanState, z.infer<typeof categoryUpdate>>({
   name: "updateCategory",
   input: categoryUpdate,
-  preconditions: (state, input) =>
-    checkRef(state.categories, input.categoryId, state.plan.id, "Category") ??
-    (input.groupId === undefined
-      ? null
-      : checkRef(liveGroups(state), input.groupId, state.plan.id, "CategoryGroup")) ??
-    sameNameInGroup(state, input),
+  preconditions: (state, input) => {
+    const missing = checkRef(liveCategories(state), input.categoryId, state.plan.id, "Category");
+    if (missing) return missing;
+    const category = state.categories.find((c) => c.id === input.categoryId);
+    if (category !== undefined && category.kind !== "standard")
+      return systemEdit(category, input, category.kind === "creditCardPayment" ? ["hidden"] : []);
+    return (
+      (input.groupId === undefined
+        ? null
+        : (checkRef(liveGroups(state), input.groupId, state.plan.id, "CategoryGroup") ??
+          standardGroup(state, input.groupId))) ?? sameNameInGroup(state, input)
+    );
+  },
   apply: (state, input): FactChange[] => {
     const category = state.categories.find((c) => c.id === input.categoryId);
     if (category === undefined) throw new Error("checked by the preconditions");

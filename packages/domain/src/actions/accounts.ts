@@ -169,7 +169,16 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
     if (input.closed !== undefined) row.closed = input.closed;
     if (input.note !== undefined) row.note = input.note;
     if (input.loanDetails !== undefined) row.loanDetails = input.loanDetails;
-    return [{ op: "update", type: "Account", row }];
+    const changes: FactChange[] = [{ op: "update", type: "Account", row }];
+    // A card's payment category carries the card's name: renaming the card renames it, the
+    // only way it changes (lab 2026-12-12, docs/ynab-reference.md YR-34).
+    const payment = state.categories.find(
+      (c) => c.kind === "creditCardPayment" && c.linkedAccountId === account.id,
+    );
+    if (payment !== undefined && input.name !== undefined && input.name !== payment.name) {
+      changes.push({ op: "update", type: "Category", row: { id: payment.id, name: input.name } });
+    }
+    return changes;
   },
 });
 

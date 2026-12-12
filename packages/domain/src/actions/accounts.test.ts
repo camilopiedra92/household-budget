@@ -156,4 +156,17 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
       error: { code: "ref.missing" },
     });
   });
+
+  it("renames a card's payment category with the card, as YNAB does (YR-34, lab 2026-12-12)", () => {
+    const card = uuid(14);
+    const state = stateOf(planFacts().account(card, "creditCard").build());
+    const result = runAction(updateAccount, state, { accountId: card, name: "Gold" });
+    expect(result.ok && result.changes).toContainEqual({
+      op: "update",
+      type: "Category",
+      row: { id: `pay-${card}`, name: "Gold" },
+    });
+    const note = runAction(updateAccount, state, { accountId: card, note: "x" });
+    expect(note.ok && note.changes.filter((c) => c.type === "Category")).toEqual([]);
+  });
 });

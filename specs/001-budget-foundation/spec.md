@@ -261,6 +261,10 @@ reason and that the plan's facts are unchanged.
   transactions, assignments and money moves. No fact MAY refer to anything in another plan.
   A reference to another plan's entity MUST be refused with the same answer as a reference
   to one that does not exist.
+- **FR-004a**: System categories MUST be kept as YNAB keeps them (register YR-34): Ready to
+  Assign, Uncategorized and their group MUST NOT be edited; a card's payment category and the
+  Credit Card Payments group MAY only be hidden, and a payment category takes its card's name
+  whenever the card is renamed; no category MAY be created in or moved into a system group.
 - **FR-005**: Accounts MUST be one of YNAB's types: budget accounts (checking, savings,
   cash, credit card, line of credit), tracking accounts (asset, liability), or loan accounts
   (mortgage, auto, student, personal, medical, other debt), with the behaviours YNAB documents

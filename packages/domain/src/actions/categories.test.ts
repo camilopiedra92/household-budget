@@ -9,6 +9,7 @@ import {
   deleteCategory,
   deleteCategoryGroup,
   updateCategory,
+  updateCategoryGroup,
 } from "./categories.ts";
 import { runAction } from "./define.ts";
 import { deletePayee, upsertPayee } from "./payees.ts";
@@ -479,6 +480,125 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     ).toMatchObject({
       ok: true,
       changes: [{ op: "insert", type: "Category", row: { name: "  Mercado  " } }],
+    });
+  });
+});
+
+describe("system categories and groups (YR-34, Lab L-21)", () => {
+  const internal = uuid(901);
+  const cardGroup = uuid(902);
+  const rta = uuid(903);
+  const uncategorized = uuid(904);
+  const payment = uuid(905);
+  const tombstone = uuid(906);
+  const system = () => {
+    const state = base();
+    const row = (
+      id: string,
+      groupId: string,
+      name: string,
+      kind: "standard" | "readyToAssignInflow" | "uncategorized" | "creditCardPayment",
+    ) => ({
+      id,
+      planId: "plan",
+      groupId,
+      name,
+      hidden: false,
+      sortOrder: 0,
+      kind,
+      linkedAccountId: kind === "creditCardPayment" ? uuid(907) : null,
+      note: null,
+      deleted: id === tombstone,
+    });
+    return {
+      ...state,
+      categoryGroups: [
+        ...state.categoryGroups,
+        {
+          id: internal,
+          planId: "plan",
+          name: "Internal",
+          hidden: false,
+          sortOrder: 0,
+          kind: "internal" as const,
+          deleted: false,
+        },
+        {
+          id: cardGroup,
+          planId: "plan",
+          name: "Credit Card Payments",
+          hidden: false,
+          sortOrder: 1,
+          kind: "creditCardPayments" as const,
+          deleted: false,
+        },
+      ],
+      categories: [
+        ...state.categories,
+        row(rta, internal, "Inflow: Ready to Assign", "readyToAssignInflow"),
+        row(uncategorized, internal, "Uncategorized", "uncategorized"),
+        row(payment, cardGroup, "Card", "creditCardPayment"),
+        row(tombstone, group, "Old", "standard"),
+      ],
+    } as typeof state;
+  };
+  const code = (result: { ok: boolean; error?: { code: string } }) =>
+    result.ok ? "ok" : result.error?.code;
+
+  it("refuses any edit of Ready to Assign, Uncategorized or their group", () => {
+    for (const categoryId of [rta, uncategorized]) {
+      expect(code(runAction(updateCategory, system(), { categoryId, name: "X" }))).toBe(
+        "category.system",
+      );
+      expect(code(runAction(updateCategory, system(), { categoryId, hidden: true }))).toBe(
+        "category.system",
+      );
+    }
+    expect(
+      code(runAction(updateCategoryGroup, system(), { groupId: internal, hidden: true })),
+    ).toBe("category.system");
+  });
+
+  it("lets a card's payment category and its group be hidden, nothing else", () => {
+    expect(code(runAction(updateCategory, system(), { categoryId: payment, hidden: true }))).toBe(
+      "ok",
+    );
+    expect(
+      code(
+        runAction(updateCategory, system(), { categoryId: payment, name: "Card", hidden: true }),
+      ),
+    ).toBe("ok");
+    expect(code(runAction(updateCategory, system(), { categoryId: payment, name: "Visa" }))).toBe(
+      "category.system",
+    );
+    expect(code(runAction(updateCategory, system(), { categoryId: payment, groupId: group }))).toBe(
+      "category.system",
+    );
+    expect(
+      code(runAction(updateCategoryGroup, system(), { groupId: cardGroup, hidden: true })),
+    ).toBe("ok");
+    expect(
+      code(runAction(updateCategoryGroup, system(), { groupId: cardGroup, name: "Cards" })),
+    ).toBe("category.system");
+  });
+
+  it("refuses a standard category created in, or moved into, a system group", () => {
+    for (const groupId of [internal, cardGroup]) {
+      expect(
+        code(runAction(createCategory, system(), { categoryId: uuid(908), groupId, name: "New" })),
+      ).toBe("category.system");
+      expect(code(runAction(updateCategory, system(), { categoryId: food, groupId }))).toBe(
+        "category.system",
+      );
+    }
+  });
+
+  it("answers an edit of a deleted category as a missing one", () => {
+    expect(
+      runAction(updateCategory, system(), { categoryId: tombstone, name: "Back" }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing", message: `no Category ${tombstone}` },
     });
   });
 });
