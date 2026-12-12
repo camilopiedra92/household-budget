@@ -33,7 +33,7 @@ as `*.test.ts`.
 
 **Purpose**: the workspace, the toolchain and the one check command (research R4, R11).
 
-- [ ] T001 Create the pnpm workspace root: `package.json` (scripts `check`, `check:fast`, `migrate`, `reconcile`, `ynab-snapshot`; no `packageManager` field), `pnpm-workspace.yaml` (`packages/*`), `mise.toml` (node 26), `.gitignore` (`local-data/`, `node_modules/`, `dist/`, `coverage/`), and the empty packages `packages/domain`, `packages/store`, `packages/ynab-migration`, each with its own `package.json` and `src/`
+- [ ] T001 Create the pnpm workspace root: `package.json` (scripts `check`, `check:fast`, `migrate`, `reconcile`, `ynab-snapshot`, `ynab-lab`; no `packageManager` field), `pnpm-workspace.yaml` (`packages/*`), `mise.toml` (node 26), `.gitignore` (`local-data/`, `node_modules/`, `dist/`, `coverage/`), and the empty packages `packages/domain`, `packages/store`, `packages/ynab-lab`, `packages/ynab-migration`, each with its own `package.json` and `src/`
 - [ ] T002 Configure TypeScript 6.0.3 in strict mode in `tsconfig.base.json` (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`), with project references from each `packages/*/tsconfig.json`
 - [ ] T003 Configure ESLint 10, type-aware typescript-eslint 8.75 and Prettier 3.10 in `eslint.config.js` and `.prettierrc.json`. Add the purity rule for `packages/domain/**` (`no-restricted-imports` for `node:*`, `fs`, `path`, `crypto`, `@electric-sql/*`, `drizzle-orm`, `ynab`; `no-restricted-globals`/`no-restricted-properties` for `Date`, `fetch`, `Math.random`, `crypto`, `process`)
       Also enable `@typescript-eslint/ban-ts-comment` (a description is required) and `@eslint-community/eslint-comments/require-description`, so an escape hatch without its reason fails (constitution IX)
@@ -92,6 +92,22 @@ exception: US1 needs only T007–T012 (see Dependencies).
       Cases (`plan.test.ts`): FR-001, one person creates two plans; FR-002, `currencyDecimals` outside 0–3 is refused; a new plan defaults `currencyDecimals` to the ISO 4217 minor unit; an unknown IANA zone is refused
 
 **Checkpoint**: Foundation ready.
+
+---
+
+## Phase 2b: YNAB behaviour lab (blocks the engine rules of US1)
+
+**Purpose**: settle every open conflict in docs/ynab-reference.md against real YNAB before
+the engine encodes it (constitution VI, research R13). The lab is its own package because it
+**writes** to YNAB, and only to the household's dedicated "Lab" plan; the migration never
+writes (FR-027).
+
+- [ ] T017a Create `packages/ynab-lab` with a minimal YNAB public-API client over the `ynab` 5.1.0 SDK in `packages/ynab-lab/src/client.ts`. It reads the token and the lab plan id from `local-data/.env`, and every write goes through one guard that refuses any plan id other than the configured lab
+      Cases (`client.test.ts`, fake fetch): a write to a plan other than the lab is refused before any request; the token never appears in errors or logs; a 429 surfaces its retry time
+- [ ] T017b Implement the scenario runner in `packages/ynab-lab/src/runner.ts`, with every recipe of docs/ynab-reference.md "Lab scenarios" as typed data in `packages/ynab-lab/src/scenarios.ts` (recipe, readings, expected verdict or `pending`). Each scenario runs alone: it deletes the previous scenario's transactions and resets assignments first, then performs its steps and takes every reading twice, a few seconds apart, keeping it only if both agree. The `pnpm ynab-lab` command prints each reading and compares it with the recorded verdict
+      Cases (`runner.test.ts`, fake API): the clean-up removes earlier transactions and zeroes assignments; two disagreeing readings are reported as unstable, not as a verdict; a recorded verdict that the fake API no longer gives fails with both values; a `pending` scenario prints its readings without failing
+- [ ] T017c Run `pnpm ynab-lab` against the Lab plan (owner's token, local only). Record every verdict (L-1 to L-11 and C-9) in docs/ynab-reference.md, with readings as synthetic lab numbers only. Correct research R8 (H2, H3, H3b, H4, H5, H6) and the spec's acceptance scenarios where YNAB disagrees, each correction citing its scenario. Mark each conflict settled or, if YNAB cannot be made to show the case, untested with the reason
+
 
 ---
 
@@ -196,8 +212,6 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
       Cases (`cli.test.ts`): the three files are written from synthetic responses; nothing is written to YNAB
 - [ ] T045 [US2] Implement `reconcile` in `packages/ynab-migration/src/reconcile.ts`: the delta check (exit 3), CSV parsing via `currency-format.json`, (group, category) byte-exact matching, Register balances up to the export date from the folder name, Ready to Assign from `months.json`, and one line per difference
       Cases (`reconcile.test.ts`, synthetic export): FR-025; US2-AS6, a seeded difference is listed with both values; a key matching two categories is a difference; Register rows after the export date are excluded; a non-empty delta exits 3; an unparsable amount is a difference, not skipped
-- [ ] T045b [US2] Implement the `ynab-lab` command in `packages/ynab-migration/src/lab.ts`: it replays every recipe in docs/ynab-reference.md "Lab scenarios" in the household's "Lab" plan through the public API, reads YNAB's figures, and compares them with the recorded verdicts (research R13). It writes only to the plan configured in `local-data/.env` as the lab, and refuses any other. Each scenario runs alone: the plan is cleaned (previous transactions deleted, assignments reset) before it, and every reading is taken twice a few seconds apart (docs/ynab-reference.md "Lab notes")
-      Cases (`lab.test.ts`, synthetic client): a recipe runs against a fake API and its reading matches; a recorded verdict that YNAB no longer gives fails with both values; a plan id other than the configured lab is refused before any write
 - [ ] T046 [US2] Run the real migration locally (never in CI) per quickstart.md steps 2–5 for both reference plans (US2-AS1 and US2-AS2). Record the outcome (or "untested") of C-1, C-2, C-3, C-4, H3b, H6, the positive-card-balance case and the debt-account inflow in docs/ynab-reference.md, updating each row's status. Record the pending checks in research R7: `deleted: true`, `to_be_budgeted`, and whether the API exposes MoneyMovement `source`. Record any hypothesis corrected, with the export, month and category that decided it (SC-005). Expected: SC-001, SC-002, SC-003 and SC-004 with 0 differences, and SC-006 under 2 minutes. Real output stays in `local-data/`
 - [ ] T047 Close US2 with review
 
@@ -213,7 +227,8 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
 
 ## Dependencies & Execution Order
 
-- **Setup (T001–T006)** → **Foundational (T007–T017)** → US1 → US4 → US3 → US2 → Polish.
+- **Setup (T001–T006)** → **Foundational (T007–T017)** → **Lab (T017a–T017c)** → US1 → US4 → US3 → US2 → Polish.
+- T017c needs the owner's YNAB personal access token in `local-data/.env`. US1's rule tasks (T018–T023) start only after T017c; T024–T026 may start after T012.
 - US1 needs only money, time and the ontology types (T007–T012), so it can start once those
   are done, while T013–T017 proceed.
 - US4 needs T013–T017. US3 needs US4's `applyAction` wiring (T035). US2 needs US1 (figures),

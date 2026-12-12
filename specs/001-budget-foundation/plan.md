@@ -117,6 +117,11 @@ packages/store/          # Postgres persistence
 ├── src/load.ts          # load a plan's facts for the engine
 └── drizzle/             # committed SQL migrations from drizzle-kit
 
+packages/ynab-lab/       # CLI: ynab-lab — replays the lab scenarios in the household's
+├── src/client.ts        #   "Lab" plan (the only package that writes to YNAB)
+├── src/scenarios.ts
+└── src/runner.ts
+
 packages/ynab-migration/ # CLI: migrate, reconcile
 ├── src/ynab-client.ts   # SDK calls, delta requests
 ├── src/map.ts           # YNAB entities → Actions (diff against current facts)
@@ -126,11 +131,12 @@ packages/ynab-migration/ # CLI: migrate, reconcile
 local-data/              # gitignored: .env (token), exports/, PGlite data
 ```
 
-**Structure Decision**: three packages, because each boundary is a rule:
+**Structure Decision**: four packages, because each boundary is a rule:
 
 - the domain must stay pure (IV) and ship to devices;
 - the store is server-only;
-- the migration is a tool that later features do not depend on.
+- the migration is a tool that later features do not depend on, and it only reads YNAB;
+- the lab is the only code that writes to YNAB, and only to the dedicated Lab plan.
 
 Feature 002 adds `apps/web` (the PWA) and the sync layer beside them.
 
