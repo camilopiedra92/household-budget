@@ -75,8 +75,14 @@ function pairedLoan(state: PlanState, categoryId: string): string | null {
 function checkCategory(state: PlanState, categoryId: string): ActionError | null {
   const missing = checkRef(state.categories, categoryId, state.plan.id, "Category");
   if (missing) return missing;
-  if (state.categories.find((c) => c.id === categoryId)?.deleted === true) {
+  const category = state.categories.find((c) => c.id === categoryId);
+  if (category?.deleted === true) {
     return { code: "ref.missing", message: "the category is deleted" };
+  }
+  // YNAB never files a transaction to a card's payment category: its web app makes that choice
+  // a transfer to the card, its API files it as Uncategorized (YR-35, lab L-72, 2026-12-12).
+  if (category?.kind === "creditCardPayment") {
+    return { code: "category.system", message: "a card's payment category takes no transaction" };
   }
   return null;
 }

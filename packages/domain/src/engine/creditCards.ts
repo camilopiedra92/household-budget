@@ -3,7 +3,6 @@ import { add, neg, sub, sum, ZERO, type Money } from "../money/money.ts";
 import { creditAccountTypes, isOnBudget, type PlanFacts } from "../ontology/objects.ts";
 import { monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
 import type { CategoryFlow } from "./activity.ts";
-import { UnsettledRule } from "./unsettled.ts";
 
 /**
  * Credit cards and lines of credit, per card and per date (docs/ynab-reference.md YR-35,
@@ -80,10 +79,8 @@ export class CardLedger {
       if (flow.categoryId === readyToAssignId) {
         day.readyToAssign.push(flow.amount);
       } else if (payments.has(flow.categoryId)) {
-        throw new UnsettledRule(
-          "YR-35",
-          `card ${flow.accountId} amount filed to a payment category`,
-        );
+        // The Action refuses it, as YNAB never stores it (YR-35, L-72).
+        throw new Error(`card ${flow.accountId} amount filed to a payment category`);
       } else if (flow.amount < 0) {
         day.outflows.push({ categoryId: flow.categoryId, amount: neg(flow.amount) });
       } else if (flow.amount > 0) day.inflows.push(flow.amount);

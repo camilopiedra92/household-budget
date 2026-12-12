@@ -28,8 +28,6 @@ export interface MonthResult {
   readonly readyToAssign: Money;
 }
 
-export { UnsettledRule } from "./unsettled.ts";
-
 export interface Figures {
   readonly months: readonly MonthResult[];
 }
