@@ -224,10 +224,11 @@ cash/credit split (**C-10**) was settled by L-14 to L-29 as register YR-35, belo
 
 **Range.** The figures start at the earliest of three months: the plan's first month
 (YNAB's `first_month` for migrated plans, the creation month otherwise), the month of the
-first transaction, and the month of the first assignment. They end at the latest of three
-months: the month after today's month (YNAB materialises one extra month, ynab_info docs/03
-§12, unverified), the last month with a non-zero assignment, and YNAB's `last_month` for a
-migrated plan. A plan with no transactions or
+first transaction, and the month of the first assignment. They end at the month after the
+later of today's month and the plan's last month: the furthest month anyone has assigned in,
+kept once that assignment is cleared (YNAB's `last_month`; register YR-36, Lab L-46 to L-48,
+2026-12-12). Assigning in a month opens the next one, so any future month can be assigned in.
+A plan with no transactions or
 assignments gives that range with every figure 0.
 
 **Terms**, for category c and month m (every sum is over amounts dated within m, split

@@ -119,6 +119,8 @@ export const objectTypes = {
     flagNames: f.json(z.partialRecord(z.enum(flagColors), z.string().min(1))),
     timeZone: f.text(),
     firstMonth: f.month(),
+    /** The furthest month anyone has assigned in, kept when that assignment is cleared (YNAB's `last_month`, register YR-36). */
+    lastMonth: f.month(),
   }),
   PlanMember: objectType(
     "PlanMember",

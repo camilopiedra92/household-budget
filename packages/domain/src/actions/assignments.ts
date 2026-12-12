@@ -7,6 +7,7 @@ import type { YearMonth } from "../time/time.ts";
 import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
+import { openThrough } from "./plan.ts";
 import { checkRef } from "./refs.ts";
 
 const invalid = (message: string): ActionError => ({ code: "input.invalid", message });
@@ -138,7 +139,9 @@ export const assign = defineAction<PlanState, AssignInput>({
   apply: (state, input) => {
     const change = setAssignment(state, input.categoryId, input.month, input.amount);
     if (change === null) return [];
-    if (isMigration(state.actor)) return [change];
+    // An assignment opens its month and so the next (YR-36, Lab L-47).
+    const opened = openThrough(state, input.month);
+    if (isMigration(state.actor)) return [change, ...opened];
     const prior = assignedIn(state, input.categoryId, input.month)?.amount ?? money(0);
     // Safe: the preconditions checked this difference in BigInt.
     const delta = sub(money(input.amount), prior, `category ${input.categoryId}`);
@@ -152,7 +155,7 @@ export const assign = defineAction<PlanState, AssignInput>({
       source: "manual_assign",
       performedBy: state.actor,
     });
-    return [change, movement];
+    return [change, movement, ...opened];
   },
 });
 
@@ -216,6 +219,7 @@ export const moveMoney = defineAction<PlanState, MoveInput>({
         source: "manual_movement",
         performedBy: state.actor,
       }),
+      ...openThrough(state, input.month),
     ];
   },
 });

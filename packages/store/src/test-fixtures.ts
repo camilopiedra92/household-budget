@@ -22,8 +22,8 @@ export async function seedPlan(client: PGliteInterface, planId = ids.plan): Prom
     [ids.person],
   );
   await client.query(
-    `insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month)
-     values ($1, 'Home', $2, 'COP', 2, $3, 'DD/MM/YYYY', '{}', 'America/Bogota', '2026-01')`,
+    `insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+     values ($1, 'Home', $2, 'COP', 2, $3, 'DD/MM/YYYY', '{}', 'America/Bogota', '2026-01', '2026-01')`,
     [planId, ids.person, JSON.stringify(copFormat)],
   );
 }

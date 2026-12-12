@@ -265,6 +265,16 @@ describe("parity with YNAB's computed figures (T026b)", () => {
     expect(result.checked).toEqual({ cells: 8, months: 2, accounts: 3 });
   });
 
+  it("takes the plan's last month as the one before the payload's last: YNAB lists one month past it (YR-36)", () => {
+    const entities = mergeSync(payloads());
+    const april = { id: "mb/2026-04", month: "2026-04-01", is_tombstone: false };
+    const facts = factsFromSync(
+      { ...entities, be_monthly_budgets: [...entities.be_monthly_budgets, april] },
+      plan,
+    );
+    expect([facts.plan.firstMonth, facts.plan.lastMonth]).toEqual(["2026-01", "2026-03"]);
+  });
+
   it("never carries YNAB's derived per-transaction amounts into the facts (constitution II)", () => {
     const [definitions, later] = payloads();
     const altered = structuredClone(definitions);

@@ -1,3 +1,4 @@
+import { addMonths } from "@ynab-v2/domain";
 import type { AccountType, IsoDate, Money, PlanFacts, RowOf, YearMonth } from "@ynab-v2/domain";
 import { z } from "zod";
 
@@ -171,17 +172,20 @@ function internalIds(entities: SyncEntities) {
  */
 export function factsFromSync(
   entities: SyncEntities,
-  plan: Omit<RowOf<"Plan">, "firstMonth">,
+  plan: Omit<RowOf<"Plan">, "firstMonth" | "lastMonth">,
 ): PlanFacts {
   const ids = internalIds(entities);
   const monthOf = new Map(entities.be_monthly_budgets.map((m) => [m.id, yearMonth(m.month)]));
   const months = [...monthOf.values()].sort();
   const firstMonth = months[0];
   if (firstMonth === undefined) throw new Error("the payload has no months");
+  // YNAB lists months through one past the plan's last month (register YR-36).
+  const last = months.at(-1) ?? firstMonth;
+  const lastMonth = last > firstMonth ? addMonths(last, -1) : firstMonth;
   // A split parent's category and an amount with no category carry no category of ours.
   const category = (id: string | null) => (id === ids.none || id === ids.split ? null : id);
   return {
-    plan: { ...plan, firstMonth },
+    plan: { ...plan, firstMonth, lastMonth },
     accounts: entities.be_accounts.map((a) => ({
       id: a.id,
       planId: plan.id,

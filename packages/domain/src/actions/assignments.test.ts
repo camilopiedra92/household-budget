@@ -134,6 +134,38 @@ describe("assign (YR-14)", () => {
   });
 });
 
+describe("months open (YR-36, Lab L-47)", () => {
+  const planRows = (result: ReturnType<typeof runAction>) =>
+    result.ok ? result.changes.filter((c) => c.type === "Plan") : [];
+  const later = { ...set(food, 10_000), month: "2027-03" };
+
+  it("an assignment in a month past the plan's last month opens it, for anyone (months ahead are allowed)", () => {
+    for (const actor of [undefined, "migration:ynab:person-1"]) {
+      expect(planRows(runAction(assign, at(facts(), actor), later))).toEqual([
+        { op: "update", type: "Plan", row: { id: "plan", lastMonth: "2027-03" } },
+      ]);
+    }
+  });
+
+  it("an assignment in an open month leaves the last month alone", () => {
+    expect(planRows(runAction(assign, at(facts()), set(food, 10_000)))).toEqual([]);
+  });
+
+  it("a move in a month past the plan's last month opens it", () => {
+    const move = {
+      month: "2027-02",
+      fromCategoryId: null,
+      toCategoryId: car,
+      amount: 10_000,
+      movementId: movement,
+      movedAt,
+    };
+    expect(planRows(runAction(moveMoney, at(facts()), move))).toEqual([
+      { op: "update", type: "Plan", row: { id: "plan", lastMonth: "2027-02" } },
+    ]);
+  });
+});
+
 describe("moveMoney (US1-AS7)", () => {
   const move = (from: string | null, to: string | null, amount: number) => ({
     month: "2026-12",

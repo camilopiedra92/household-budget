@@ -34,6 +34,7 @@ Conventions:
 | dateFormat       | text                                                                                    | YNAB's `date_format.format` for migrated plans (e.g. `DD/MM/YYYY`)                                                                                                                                                         |
 | flagNames        | map flag colour → name                                                                  | flag names are a plan setting; a transaction carries only its colour (docs/ynab-reference.md YR-28)                                                                                                                        |
 | firstMonth       | YearMonth                                                                               | YNAB's `first_month` for migrated plans, the creation month otherwise; start of the figures range (research R8)                                                                                                            |
+| lastMonth        | YearMonth                                                                               | the furthest month anyone has assigned in, kept once cleared; YNAB's `last_month` for migrated plans, the first month at creation; the figures run to the month after the later of it and today's month (register YR-36)   |
 
 ### PlanMember
 

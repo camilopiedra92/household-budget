@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { runAction } from "./define.ts";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
-import { addMember, createPlan, removeMember } from "./plan.ts";
+import { addMember, createPlan, openMonth, removeMember } from "./plan.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const input = (n: number, overrides: Record<string, unknown> = {}) => ({
@@ -65,6 +65,33 @@ describe("createPlan (FR-001, FR-002, data-model Plan)", () => {
       ok: false,
       error: { code: "input.invalid" },
     });
+  });
+});
+
+describe("months open (YR-36)", () => {
+  it("opens a new plan through its first month", () => {
+    const result = runAction(createPlan, null, input(1));
+    const plan = result.ok ? result.changes.find((c) => c.type === "Plan") : undefined;
+    expect(plan?.op === "insert" && plan.row["lastMonth"]).toBe("2026-12");
+  });
+
+  it("carries YNAB's last month for a migration: forward only, never back (L-48)", () => {
+    const state = stateOf(
+      planFacts("2026-01").lastMonth("2026-05").build(),
+      "2026-12-12",
+      "migration:ynab:person-1",
+    );
+    expect(runAction(openMonth, state, { month: "2026-07" })).toEqual({
+      ok: true,
+      changes: [{ op: "update", type: "Plan", row: { id: "plan", lastMonth: "2026-07" } }],
+    });
+    expect(runAction(openMonth, state, { month: "2026-03" })).toEqual({ ok: true, changes: [] });
+  });
+
+  it("is refused to anyone but the migration: in YNAB only an assignment opens a month (L-47)", () => {
+    const state = stateOf(planFacts("2026-01").build(), "2026-12-12");
+    const result = runAction(openMonth, state, { month: "2026-07" });
+    expect(result.ok ? null : result.error.code).toBe("actor.migrationOnly");
   });
 });
 

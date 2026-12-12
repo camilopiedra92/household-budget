@@ -39,18 +39,14 @@ const earlier = (a: YearMonth, b: YearMonth): YearMonth => (a < b ? a : b);
 
 /**
  * Range (research R8): from the earliest of the plan's first month, first transaction and
- * first assignment, to the later of the month after today's (YNAB keeps one extra month;
- * the independent analysis, docs/03 §12, unverified) and the last month with a non-zero
- * assignment.
+ * first assignment, to the month after the later of today's month and the plan's last month,
+ * the furthest month anyone has assigned in (register YR-36, Lab L-46 to L-48, 2026-12-12).
  */
 export function monthRange(facts: PlanFacts, today: IsoDate): YearMonth[] {
   let first = facts.plan.firstMonth;
-  let last = addMonths(monthOf(today), 1);
+  const last = addMonths(later(monthOf(today), facts.plan.lastMonth), 1);
   for (const t of facts.transactions) first = earlier(first, monthOf(t.date));
-  for (const a of facts.assignments) {
-    first = earlier(first, a.month);
-    if (a.amount !== 0) last = later(last, a.month);
-  }
+  for (const a of facts.assignments) first = earlier(first, a.month);
   const months: YearMonth[] = [];
   for (let m = first; m <= last; m = addMonths(m, 1)) months.push(m);
   return months;

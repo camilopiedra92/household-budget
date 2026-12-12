@@ -52,8 +52,13 @@ describe("month figures: range and rollover (H1, research R8)", () => {
     expect(cell(monthFigures(facts, today), "2026-03", "rent")?.available).toBe(50_000);
   });
 
-  it("extends the range to the last month with a non-zero assignment", () => {
+  it("runs to the month after the furthest assignment, which opens it (YR-36, L-47)", () => {
     const facts = planFacts().categoryNamed("trip").assign("trip", "2026-07", 10_000).build();
+    expect(monthFigures(facts, today).months.at(-1)?.month).toBe("2026-08");
+  });
+
+  it("runs to the month after the plan's last month, though nothing is assigned there (YR-36, L-48)", () => {
+    const facts = planFacts("2026-01").lastMonth("2026-06").build();
     expect(monthFigures(facts, today).months.at(-1)?.month).toBe("2026-07");
   });
 

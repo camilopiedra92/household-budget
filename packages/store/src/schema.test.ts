@@ -56,8 +56,8 @@ describe("tables derived from the ontology (constitution II and III)", () => {
     const group = "0195c5a0-0000-7000-8000-000000000003";
     await client.exec(`
       insert into persons (id, display_name) values ('${person}', 'Ana');
-      insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month)
-        values ('${plan}', 'Home', '${person}', 'COP', 2, '{}', 'DD/MM/YYYY', '{}', 'America/Bogota', '2026-01');
+      insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+        values ('${plan}', 'Home', '${person}', 'COP', 2, '{}', 'DD/MM/YYYY', '{}', 'America/Bogota', '2026-01', '2026-01');
       insert into category_groups (id, plan_id, name, hidden, sort_order, kind, deleted) values ('${group}', '${plan}', 'Internal', false, 0, 'internal', false);
       insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, deleted)
         values ('0195c5a0-0000-7000-8000-000000000004', '${plan}', '${group}', 'Inflow: Ready to Assign', false, 0, 'readyToAssignInflow', false);

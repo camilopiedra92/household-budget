@@ -2,6 +2,7 @@ import * as z from "zod";
 import { f } from "../ontology/fields.ts";
 import { flagColors, objectTypes, type PlanState } from "../ontology/objects.ts";
 import type { YearMonth } from "../time/time.ts";
+import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 
 const isCurrency = (code: string): boolean => Intl.supportedValuesOf("currency").includes(code);
@@ -81,6 +82,8 @@ export const createPlan = defineAction<null, z.infer<typeof input>>({
         flagNames: {},
         timeZone: plan.timeZone,
         firstMonth: plan.firstMonth,
+        // Nothing assigned yet: the months open run through the first (YR-36).
+        lastMonth: plan.firstMonth,
       },
     },
     {
@@ -167,6 +170,28 @@ export const updatePlanSettings = defineAction<PlanState, SettingsInput>({
     return [{ op: "update", type: "Plan", row: { id: plan.id, ...Object.fromEntries(changed) } }];
   },
 });
+
+/**
+ * Carries YNAB's `last_month` into a migrated plan. Only the migration may: in YNAB a month
+ * opens only when something is assigned in the month before it (YR-36, Lab L-47).
+ */
+export const openMonth = defineAction<PlanState, { month: YearMonth }>({
+  name: "openMonth",
+  input: z.object({ month: f.month().schema }),
+  preconditions: (state) =>
+    isMigration(state.actor) ? null : migrationOnly("carries YNAB's last month"),
+  apply: (state, input) => openThrough(state, input.month),
+});
+
+/**
+ * Opens the plan's months through `month`; a month once open stays open (register YR-36:
+ * YNAB's `last_month` keeps a month whose assignment was cleared, Lab L-48).
+ */
+export function openThrough(state: PlanState, month: YearMonth): FactChange[] {
+  return month > state.plan.lastMonth
+    ? [{ op: "update", type: "Plan", row: { id: state.plan.id, lastMonth: month } }]
+    : [];
+}
 
 function canonical(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);

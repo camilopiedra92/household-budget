@@ -3,6 +3,7 @@ import {
   createCategory,
   createCategoryGroup,
   createPlan,
+  openMonth,
   creditAccountTypes,
   loanAccountTypes,
   isoDate,
@@ -207,6 +208,7 @@ export function planToSteps(
       .map((p) => step(upsertPayee, { payeeId: p.id, name: p.name, hidden: p.hidden })),
     ...transactions.writes,
     ...assignSteps(plan, known, options.now),
+    ...lastMonthSteps(plan, stored),
     ...read.moneyMovementGroups
       .filter((g) => !known.movementGroups.has(g.id))
       .map((g) =>
@@ -470,6 +472,17 @@ function accountStateSteps(a: Account, known: Known): MigrationStep[] {
 
   const patch = changed(next, prior);
   return patch === null ? [] : [step(updateAccount, { accountId: a.id, ...patch })];
+}
+
+/**
+ * YNAB's `last_month`: the furthest month assigned in, kept once its assignment is cleared
+ * (register YR-36). It only moves forward; the assignments above may already have reached it.
+ */
+function lastMonthSteps(plan: PlanDetail, stored: PlanState | null): MigrationStep[] {
+  if (plan.last_month == null) return [];
+  const month = yearMonth(plan.last_month.slice(0, 7));
+  const prior = stored?.plan.lastMonth ?? yearMonth((plan.first_month ?? "").slice(0, 7));
+  return month > prior ? [step(openMonth, { month })] : [];
 }
 
 /**

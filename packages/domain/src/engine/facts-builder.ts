@@ -43,6 +43,7 @@ export class FactsBuilder {
         flagNames: {},
         timeZone: "UTC",
         firstMonth: firstMonth as YearMonth,
+        lastMonth: firstMonth as YearMonth,
       },
       accounts: [],
       categoryGroups: [
@@ -121,6 +122,12 @@ export class FactsBuilder {
     return this;
   }
 
+  /** Sets the plan's last month, as the migration does from YNAB's `last_month`. */
+  lastMonth(month: string): this {
+    this.facts.plan = { ...this.facts.plan, lastMonth: month as YearMonth };
+    return this;
+  }
+
   assign(category: string, month: string, amount: number): this {
     this.facts.assignments.push({
       planId: "plan",
@@ -128,6 +135,8 @@ export class FactsBuilder {
       month: month as YearMonth,
       amount: amount as Money,
     });
+    // As the assign action does: an assignment opens its month (YR-36).
+    if (month > this.facts.plan.lastMonth) this.lastMonth(month);
     return this;
   }
 

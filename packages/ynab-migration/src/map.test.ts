@@ -649,3 +649,25 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     });
   });
 });
+
+describe("the months YNAB has open (YR-36)", () => {
+  const actor = `migration:ynab:${owner}`;
+  const migrate = (lastMonth: string, start: ReturnType<typeof applySteps> | null = null) =>
+    applySteps(
+      planToSteps(read(plan({ last_month: lastMonth })), options, start),
+      actor,
+      "2026-12-12",
+      start,
+    );
+
+  it("carries YNAB's last month, though nothing is assigned in it (L-48)", () => {
+    expect(migrate("2027-03-01").plan.lastMonth).toBe("2027-03");
+  });
+
+  it("writes nothing on a re-run, and moves it forward when YNAB has opened more months", () => {
+    const first = migrate("2027-03-01");
+    const rerun = planToSteps(read(plan({ last_month: "2027-03-01" })), options, first);
+    expect(rerun.map((s) => s.action.name)).toEqual(["recordMigrationRun"]);
+    expect(migrate("2027-05-01", first).plan.lastMonth).toBe("2027-05");
+  });
+});
