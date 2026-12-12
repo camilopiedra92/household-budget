@@ -19,9 +19,9 @@ features 003 to 006 will call, and what the reconciliation compares with YNAB.
 | `loanPayoff(account, balance, payment, extra?)`          | months to payoff, payoff date, total interest, interest saved; or never                                                                                               | R9, FR-020          |
 | `paymentForPayoffDate(account, balance, date)`           | the payment that pays off by the date                                                                                                                                 | R9, FR-020          |
 | `reconciliationAdjustment(facts, account, bankBalance)`  | the adjustment amount and its category, or none                                                                                                                       | R10, FR-021, FR-022 |
-| `readyToAssignBreakdown(facts, today, month)`            | the lines that add to and subtract from Ready to Assign, zero lines omitted; they add up to Ready to Assign                                                           | R13, FR-001         |
+| `readyToAssignBreakdown(facts, today, month)`            | the lines that add to and subtract from Ready to Assign, a zero line marked as not applying; they add up to Ready to Assign                                           | R13, FR-001         |
 | `availableBreakdown(facts, today, month, category)`      | cash left over, assigned, cash spending, credit spending (or activity on a card category); they add up to available                                                   | R13, FR-002         |
 
 An option of `autoAssignProposal` is one of: `underfunded`, `assignedLastMonth`,
 `spentLastMonth`, `averageAssigned`, `averageSpent`, `reduceOverfunding`, `resetAvailable`,
-`resetAssigned`.
+`resetAssigned`, and for a card payment category `paidLastMonth` and `averagePaid`.

@@ -18,7 +18,7 @@ Prerequisites: `mise install`, `pnpm install`, and for the YNAB checks the token
    Run it once per real plan, each in its own hour.
 
    Expected: 0 differences in feature 001's comparisons and in the target figures, next dates
-   and Age of Money (SC-001); a second `migrate` applies nothing (SC-004).
+   and Age of Money (SC-001); a second `migrate` applies nothing (SC-002).
 
 4. **Speed**: `pnpm check` includes the timing tests (tag `bench`): each new Function for one
    month of a 6,000-transaction synthetic plan under 1 s.

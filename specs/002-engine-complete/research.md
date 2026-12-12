@@ -3,7 +3,8 @@
 Sources consulted before this plan (constitution VI), each cited where it decides:
 
 - **support.ynab.com**: 38 articles on targets, scheduled transactions, auto-assign, Age of
-  Money, loans and reconciliation; and api.ynab.com's OpenAPI v1.95.0.
+  Money, loans and reconciliation; and api.ynab.com's OpenAPI v1.95.0 (the `ynab` SDK 5.1.0's
+  models).
 - **The independent analysis** (`~/Development/ynab_info`):
   - docs 01 to 10;
   - its engine's `goals`, `schedule`, `aom`, `debt` and `periods` modules and their tests;
@@ -14,9 +15,23 @@ Sources consulted before this plan (constitution VI), each cited where it decide
 - **The Lab plan's web app**, observed 2026-12-12: the Ready to Assign breakdown, the
   category inspector, auto-assign options and the target editor.
 - **The real plans**, read-only, counts and shapes only: target types and cadences, schedule
-  frequencies, and loan fields (probe of 2026-12-12).
+  frequencies, loan fields (probe of 2026-12-12), and months per export (12 and 55, counted
+  from each `Plan.csv` on 2026-12-12).
 
 Rows `YR-39` onward in `docs/ynab-reference.md` record each rule as it is built.
+
+## R0. Where YNAB's client code stands in the order of evidence
+
+- **Decision**: YNAB's web-client code is read from the independent analysis's evidence. It
+  ranks with that analysis's level-A rules (constitution VI, item 3):
+  - a primary hypothesis where support.ynab.com is silent;
+  - below the article where they disagree;
+  - settled only by YNAB's own figures (the real plans' oracle) or the Lab plan (item 1).
+- **Labels used below**: **settled** (an oracle or the Lab agrees), **hypothesis** (with the
+  oracle or Lab question that settles it, R12) and **conflict** (with the source that wins
+  meanwhile). A hypothesis is never written as a finding.
+- **Rationale**: client code shows what YNAB's app does, but a server rule can override it, and
+  it is not observed behaviour.
 
 ## R1. Architecture: extend feature 001, nothing new in kind
 
@@ -41,287 +56,337 @@ Rows `YR-39` onward in `docs/ynab-reference.md` record each rule as it is built.
 ## R2. Targets: one definition per category, snoozes per month
 
 - **Decision**:
-  - A category has at most one Target, its current definition: kind, cadence, frequency, day,
-    amount, date, the whole-amount flag, and its creation month (YNAB's
-    `goal_creation_month`; the API gives a month, not a date).
-  - Editing a target replaces it. Its creation month changes only when YNAB's own
-    would (Lab L-85).
-  - A snooze is a fact per category and month, and only the current month accepts one
-    (FR-010).
-- **Rationale**:
-  - YNAB holds one goal per category (`goal_*` fields on the category; the analysis's schema).
-  - The analysis's engine reproduced 165 of 165 month cells from the current definition and
-    its creation month.
-  - That makes past months' figures a function of the current target and the creation-month
-    gate, not of a stored history.
-- **Mapping of YNAB's choices** (client code; API contract):
-  - "Set aside another": the needed-for-spending kind with the whole-amount flag true.
-  - "Refill up to" and "Fill up to": the same kind with the flag false.
-  - "Have a balance of": the target-balance kind, dated or not.
-  - Monthly savings and debt payment are their own kinds.
-  - A credit card payment category's target is the needed-for-spending kind, flagged as a
-    card target.
+  - A category has at most one Target, its current definition: kind, amount, cadence,
+    frequency, day, due date, the whole-amount flag, and its creation month (YNAB's
+    `goal_creation_month`; the API gives a month).
+  - A snooze is a fact per category and month; a person may write one only for the current
+    month (FR-010).
+- **Rationale**: YNAB holds one goal per category (`goal_*` on the category; the analysis's
+  schema). The analysis's engine reproduced 165 of 165 month cells from the current definition
+  and its creation month: settled for its plan; the real plans' oracle re-checks it (R11).
+- **Mapping of YNAB's choices to stored fields** (hypothesis: client code at
+  `wrapper.pretty.js:148468-148558`; the API contract agrees on each field's meaning):
+
+  | Choice                                    | kind                | wholeAmount  | cadence / frequency                | day                      | due date |
+  | ----------------------------------------- | ------------------- | ------------ | ---------------------------------- | ------------------------ | -------- |
+  | Weekly, set aside another / refill up to  | neededForSpending   | true / false | 2 / 1                              | weekday 0–6              | none     |
+  | Monthly, set aside another / refill up to | neededForSpending   | true / false | 1 / 1                              | 1–31, or none = last day | none     |
+  | Yearly, set aside another / refill up to  | neededForSpending   | true / false | 13 / 1                             | none                     | required |
+  | Custom, set aside / fill up to, repeating | neededForSpending   | true / false | 1 / 1–11 months, or 13 / 1–2 years | none                     | required |
+  | Custom, set aside / fill up to, no repeat | neededForSpending   | true / false | 0                                  | none                     | required |
+  | Custom, have a balance of, with a date    | targetBalanceByDate | none         | none                               | none                     | required |
+  | Custom, have a balance of, no date        | targetBalance       | none         | none                               | none                     | none     |
+  | Monthly savings (legacy and API)          | monthlySavings      | none         | 1 / 1                              | none                     | none     |
+  | Card: pay a specific amount monthly       | monthlySavings      | none         | 1 / 1                              | none                     | none     |
+  | Card: pay off the balance by a date       | targetBalanceByDate | none         | none                               | none                     | month    |
+  | Loan: monthly debt payment                | debtPayment         | none         | 1 / 1                              | 1–31                     | none     |
+  - "Fill up to" is "refill up to" labelled for a custom target; the stored fields are the same.
+  - A card target is recognised by its category being a card payment category, not by a field.
+
+- **What the editor cannot create** (FR-012; client code, validation and normalisation):
+  - an amount ≤ 0, except a card's pay-off target, whose amount is the card's debt;
+  - a weekly target with a date; a balance target with a cadence; a debt target with a date;
+  - a spending target on a card payment or loan category;
+  - any target on Ready to Assign or Uncategorized;
+  - a yearly target without a date (the editor always saves one). The migration keeps such a
+    target when YNAB holds it.
+- **Creation month on edit** (hypothesis, client code `:148648-148667`; Lab L-85):
+  - a new target takes the viewed month;
+  - an edit keeps it only when the new date is not before it and the target stays an undated
+    needed-for-spending one with the same cadence and amount, stays dated, or stays weekly;
+  - any other edit resets it to the viewed month.
 - **Alternatives considered**: a target history per month. Rejected: no source shows YNAB
-  keeping one, and the oracle (R11) would expose it if it did.
+  keeping one, and the oracle would expose it.
 
 ## R3. Target figures: the level-A rules, ported
 
-- **Decision**: `targetFigures(facts, category, month)` ports the level-A rules (analysis doc 03
-  §6; `goals.py`; client code at `wrapper.pretty.js:140110-140200`):
-  - **Period**:
-    - monthly savings, debt payment and undated targets use the month itself;
-    - a dated target uses its cadence block.
-  - **Months left**: `C = monthsBetween(month, periodEnd) + 1`, **not clipped**. It may be zero
-    or negative once the date has passed, and then the target asks for nothing.
-  - **Funded**:
-    - monthly savings and debt payment: assigned;
-    - others: assigned, plus at the period's first month the previous month's positive
-      available, and after that the previous month's funded;
-    - with the whole-amount flag, previous money never counts.
-  - **Need this month**: `ceilToStep(weighted / C)`, never below 0, where `weighted` is:
-    - the target amount less what was funded before this month (needed for spending);
-    - the target amount less the available, plus assigned (target balance by date).
-  - **Underfunded**: the need less assigned, never below 0, with the overspent-negative-assign
-    branch of the level-A rule.
-  - **Percentage complete**:
-    - funded over target (savings, debt and spending);
-    - funded over left plus funded (a card);
-    - available over target (balance);
-    - each floored and clamped to 0..100.
-  - **Expected completion**: for an undated balance target, the months at this month's assigned
-    (ceiling); otherwise `C`.
-  - **Creation-month gate**: before the target's creation month every figure is zero.
-  - **Weekly targets**: amount × the number of the target's weekdays in the month (client code;
-    support article). Four Mondays need 4 × 25; five need 5 × 25.
-- **Named rounding**: `ceilToStep(numerator, denominator, step)` is integer ceiling division to
-  the plan's step (1,000 milliunits in a whole-unit currency, 10 in a two-decimal one). It is
-  the level-A rule's `round_money(…, CEIL, digits)`, done without a float, with property tests
-  that the result is the least step multiple ≥ the exact quotient.
-- **Rationale**: matches YNAB's published `goal_*` fields 165 of 165 in the analysis's dataset;
-  the reconciliation repeats that check on both real plans (R11).
-- **Alternatives considered**:
-  - The analysis's §6.2 clipped `C`. Rejected: §14 and the 165/165 run use it unclipped, and
-    the negative `goal_expected_completion` values YNAB publishes need it.
+`targetFigures(facts, category, month)` ports analysis doc 03 §6, `goals.py` and the client at
+`wrapper.pretty.js:140110-140200`. Settled for the analysis's plan (165 of 165); the real
+plans' oracle re-checks the figures the API publishes (R11).
+
+- **Due date of a month's period**: the stored due date is the first; a repeating target's due
+  date for month m is the first one plus whole cadence steps until it is not before m. The API
+  publishes `goal_target_date` per month, so the oracle checks this.
+- **Period**:
+  - monthly savings, debt payment and undated targets: the month itself;
+  - a dated target whose due month is m or later: from m to the due month;
+  - a dated target whose due month is before m: from its creation month to the due month.
+- **Months left**: `C = monthsBetween(m, periodEnd) + 1`, not clipped; it may be zero or
+  negative once the due month has passed.
+- **Effective target**: the monthly amount for savings; the amount for debt payment; for a
+  card's pay-off target, the card's debt at the month's end (`|min(balance, 0)|`); otherwise
+  the amount.
+- **Funded** (`goal_overall_funded`):
+  - savings and debt payment: assigned this month;
+  - otherwise assigned this month, plus, unless the whole-amount flag is set, at the period's
+    first month the previous month's available if positive, and in later months the previous
+    month's funded.
+- **Left** (`goal_overall_left`): savings and debt: max(0, target − assigned);
+  needed for spending: max(0, target − funded); balance kinds: max(0, target − available).
+- **Need this month** (not published by the API):
+  - savings and debt: the effective target;
+  - needed for spending and balance by date: if `C ≤ 0`, zero; otherwise
+    `max(0, ceilToStep(weighted, C))`, where `weighted` is target − (funded − assigned) for
+    needed for spending, and target − available + assigned for balance by date;
+  - an undated balance target: zero.
+- **Underfunded** (API's `goal_under_funded`):
+  - savings and debt: left;
+  - needed for spending and balance by date: zero if `C ≤ 0`; if assigned is negative and
+    target − available + assigned is negative, max(0, target − available) for balance by date
+    and max(0, target − funded) for needed for spending; otherwise max(0, need − assigned);
+  - an undated balance target: zero.
+- **Underfunded as the apps show it**: as above, except that a needed-for-spending target
+  viewed in a future month ignores funding from before that month (API contract's note on
+  `goal_under_funded`; US1-8). Auto-assign and the month's totals use this figure.
+- **Percentage complete**: savings, debt and needed for spending: funded / effective target; a
+  card's pay-off target: funded / (left + funded); balance kinds: available / target. Each is
+  floored to a whole percent and clamped to 0..100; a zero denominator gives 0.
+- **Expected completion** (not published by the API): an undated balance target with left > 0
+  and assigned > 0: `ceil(left / assigned)` months; otherwise `C`.
+- **Creation-month gate**: before the creation month every figure is 0 (as `goals.py`
+  publishes), and the target does not count in that month's total of targets.
+- **Weekly targets**: amount × the number of the target's weekday in the month (client code
+  counts them; support article's example).
+- **Named roundings**: `ceilToStep(numerator, denominator)`, the least multiple of the plan's
+  step ≥ the exact quotient (the level-A `round_money(…, CEIL, digits)` without a float); the
+  percentage floors; expected completion is an integer ceiling. Each is property-tested.
+- **Alternatives considered**: the analysis's §6.2 clipped `C`. Rejected: §14 and the 165/165
+  run use it unclipped, and YNAB publishes negative expected completions.
 
 ## R4. Snooze, the month's total of targets and expected income
 
-- **Snooze**:
-  - only the target's part of underfunded is zero;
-  - overspending and upcoming outflows still count toward underfunded;
-  - the month's total of targets still counts it;
-  - not allowed on a card payment target (client code; support article).
-- **Month's total of targets ("Cost to Be Me")**:
-  - always the current calendar month, ignoring snooze, skipping hidden categories;
+- **Snooze** (hypothesis, client code and support article agree; Lab L-87): the target's part
+  of underfunded is zero; overspending and upcoming outflows still count toward the category's
+  total underfunded (R7); it still counts in the month's total of targets; not on a card
+  payment target. YNAB's API gives one `goal_snoozed_at` timestamp; its month is the month the
+  snooze applies to.
+- **Month's total of targets ("Cost to Be Me")** (hypothesis, client code; the support article
+  gives no formula):
+  - always the current calendar month, ignoring snooze, skipping hidden categories and
+    categories whose creation month is later;
   - a monthly "refill up to" counts its full amount;
-  - a weekly target counts amount × that month's target weeks;
-  - any other target counts its need this month;
-  - next month's total is given only when it is higher (client code).
-- **Expected income**: a fact per plan, never negative. It never enters Ready to Assign
-  (support article; client code).
+  - a weekly target counts amount × the number of its weekday in the month, as R3;
+  - any other target counts its need this month (R3);
+  - next month's total uses the same rules for next month with no further assignment, and is
+    given only when higher than this month's.
+- **Expected income**: a fact per plan and month, never negative, never entering Ready to
+  Assign (support article; client code).
 
-## R5. Scheduled transactions: dates
+## R5. Scheduled transactions: dates and upcoming figures
 
-- **Decision**: `nextDate(schedule, after)` per frequency, from YNAB's client
-  (`wrapper.pretty.js:144512-144560`):
+- **Decision**: `nextDate(schedule, after)` per frequency (hypothesis, client code at
+  `wrapper.pretty.js:144512-144560`; the support article agrees where it speaks; the real
+  plans' `date_next` is the oracle):
   - **Day steps**: daily 1, weekly 7, every other week 14, every 4 weeks 28.
   - **Month steps**: monthly 1, every other month 2, every 3 months 3, every 4 months 4, twice a
-    year 6, yearly 12, every other year 24.
-    - Each lands on the anchor day clamped to its month's end. A monthly schedule on the 31st
-      returns to the 31st after a short month.
-    - Analysis engine: 1,119 of 1,119 upcoming figures.
-  - **Twice a month**:
-    - on the anchor day and 15 days later;
-    - an anchor after the 15th runs on day − 15 and on the day;
-    - the later date is clamped to the month's end.
-  - **Never**: a single occurrence.
-  - **29 February on a yearly schedule**: Lab L-80 decides. The clamp rule above predicts the
-    28th in common years.
+    year 6, yearly 12, every other year 24. Each lands on the anchor day clamped to its month's
+    end, so a monthly schedule on the 31st returns to the 31st after a short month (analysis
+    engine: 1,119 of 1,119 upcoming figures, settled for its plan).
+  - **Twice a month**: the anchor day and 15 days later; an anchor after the 15th runs on day −
+    15 and on the day; the later date is clamped to the month's end.
+  - **Never**: one occurrence.
+  - **29 February on a yearly schedule**: hypothesis, the 28th in a common year (the clamp
+    rule); Lab L-80.
 - **Upcoming**: per month and category, the amount, count and first date of occurrences after
-  today and inside the month. These are YNAB's `upcoming_transactions*` fields. Splits are
-  spread by part (analysis test `test_each_split_lands_in_its_subcategory`).
-- **Alternatives considered**:
-  - **The analysis's day-learning for twice a month** (days read from YNAB's known instances).
-    Rejected for new schedules: our schedules have no YNAB instances, and the client rule
-    gives the same days. The migration keeps YNAB's next date as the schedule's anchor, so no
-    day is lost.
+  today and in the month; a split spreads by part (analysis test
+  `test_each_split_lands_in_its_subcategory`). These are YNAB's sync fields
+  `upcoming_transactions`, `upcoming_transactions_count` and
+  `upcoming_transactions_first_date` (analysis schema); the public API does not publish them.
+- **Alternatives considered**: the analysis's day-learning for twice a month. Rejected for new
+  schedules: ours have no YNAB instances, and the client rule gives the same days. The
+  migration keeps YNAB's `date_first` and `date_next`.
 
 ## R6. Scheduled transactions: entering occurrences
 
 - **Decision**:
-  - `dueOccurrences(facts, today)` lists every occurrence on or before today that is not yet
-    entered:
-    - none in a closed account;
-    - none more than 12 months overdue.
-  - The caller enters each one through the Action `enterScheduledOccurrence`. The caller is
-    feature 003's server job, or a device once online.
-  - That one Action creates the transaction and advances the schedule (or ends a one-off).
-  - The input names the occurrence date. If the schedule's next date is no longer that date,
-    the Action refuses with `schedule.stale`.
-  - An entered occurrence (client code; support article):
-    - is uncleared, but cleared in a cash account;
-    - awaits approval, but is approved in a loan account;
-    - has no category if its category is hidden.
-  - "Enter now" is `enterScheduledOccurrence` with today's date: approved, and the schedule
-    advances.
-- **Rationale**:
-  - The engine stays pure: it reports what is due; an Action writes it.
-  - A replay returns its first result by operation id (feature 001's R9).
-  - Two devices entering the same occurrence cannot both succeed.
-- **Pending (Lab L-81)**: whether an entered occurrence awaiting approval counts in the month's
-  figures before approval. Feature 001 counts unapproved transactions, which is the hypothesis.
+  - `dueOccurrences(facts, today)` lists occurrences on or before today not yet entered,
+    oldest first, in open accounts only. One more than 12 months before today is listed as a
+    skip.
+  - The caller (feature 003's server job, or a device once online) enters each through the
+    Action `enterScheduledOccurrence`, whose input names `occurrenceDate`, which must equal the
+    schedule's `dateNext`; otherwise it refuses with `schedule.stale`.
+  - That Action creates the transaction dated `occurrenceDate` (or skips it), then advances
+    `dateNext` one period, or deletes a one-off schedule.
+  - With `now: true` it is "Enter now": the same occurrence, dated today and approved.
+  - An entered occurrence (hypothesis, client code `:144603-144710` and support article):
+    cleared in a cash account, else uncleared; approved in a loan account or when entered now,
+    else awaiting approval; no category where its category is hidden.
+- **Rationale**: the engine stays pure; the schedule's `dateNext` makes entry idempotent (a
+  replay returns its first result by operation id; a second device's entry of the same date
+  finds `dateNext` moved and is refused).
+- **Pending (Lab L-81)**: whether an occurrence awaiting approval counts in figures before
+  approval; hypothesis, yes, as any unapproved transaction (feature 001).
 - **Alternatives considered**:
-  - **A link from each transaction to its schedule and date.** Rejected:
-    - YNAB's transaction carries none (API contract);
-    - the schedule's next date already makes entry idempotent.
-  - **Entering occurrences inside the engine.** Rejected: the engine writes nothing
-    (constitution IV).
+  - YNAB's client id `"{scheduleId}_{date}"` stored on the transaction: rejected; our ids carry
+    entry order (decision 0005), and `dateNext` already prevents a duplicate.
+  - A stored link from a transaction to its schedule: rejected; YNAB's transaction carries
+    none (API contract).
+  - Entering occurrences inside the engine: rejected (constitution IV).
 
 ## R7. Auto-assign
 
-- **Decision**: `autoAssignProposal(facts, month, option, scope, today)` returns the changed
-  assignments.
-  - `applyAutoAssign` records them as one MoneyMovementGroup whose movements carry the
-    option's source.
-  - **Per option** (client code at `wrapper.pretty.js:188854-188929`):
-    - assigned last month, spent last month, average assigned and average spent set assigned
-      to that figure (spending sign-flipped);
-    - reduce overfunding removes surplus down to what keeps available plus upcoming outflows at
-      zero;
-    - reset available subtracts the available;
-    - reset assigned sets zero;
-    - underfunded adds the category's total underfunded.
-  - **Total underfunded** (`:140364-140383`): the target's underfunded (zero when snoozed) plus
-    what brings available after upcoming outflows back to zero.
-  - **Order of underfunded**: as in the spec's Clarifications.
-    - The whole month covers visible, unhidden categories and stops at Ready to Assign.
-    - A selection funds in full, even past Ready to Assign.
-  - **Source**: each option writes the source named for it in our enum.
-    - YNAB's client stores two of them swapped: underfunded writes `auto_assign_due_date`, and
-      upcoming writes `auto_assign_underfunded`.
-    - We keep the honest names and record this as "kept ours" in the register; the public API
-      exposes no source.
+- **Decision**: `autoAssignProposal(facts, today, month, option, scope)` returns the changed
+  assignments; `applyAutoAssign` records them as one MoneyMovementGroup with the option's
+  source; `undoAutoAssign` records the opposite movements as a new group.
+- **Per option** (hypothesis, client code `wrapper.pretty.js:188854-188929`; the support
+  article names each; SC-006's Lab scenarios settle them):
+  - assigned last month, average assigned: set assigned to that figure;
+  - spent last month, average spent: set assigned to that outflow figure, sign-flipped;
+  - paid last month, average paid (card payment categories): the same with card payments;
+  - reduce overfunding: lower assigned by the surplus over the need this month and the upcoming
+    outflows, never leaving available after upcoming outflows below zero;
+  - reset available: lower assigned by the available; reset assigned: set assigned to zero;
+  - underfunded: raise assigned by the category's total underfunded: the target's underfunded
+    as the apps show it (zero when snoozed) plus what brings available after upcoming outflows
+    back to zero (client `:140364-140383`).
+- **Order and caps**: as the spec's Clarifications state. The whole month covers visible,
+  unhidden categories and stops when Ready to Assign is spent, funding the last entry partly;
+  a selection funds in full, even past Ready to Assign.
+- **Source** (kept ours): each option writes the source named for it in our enum. YNAB's
+  client stores two swapped (underfunded writes `auto_assign_due_date`, upcoming writes
+  `auto_assign_underfunded`); the public API exposes no source, so honest names cost nothing.
 - **Alternatives considered**: one Action per option. Rejected: the options differ only in the
-  proposal, and one Action with the option as input keeps one write path.
+  proposal.
 
-## R8. Averages
+## R8. Averages and Age of Money
 
-- **Decision** (analysis doc 03, averages; level A; matches the support article):
-  - assigned last month and spent last month;
-  - their averages over the category's months in use:
-    - the window starts at the first month with any activity or assignment;
-    - up to 12 months, the current one excluded;
-    - empty months count in the divisor.
-  - Rounded half away from zero to the plan's step.
-- **Named rounding**: `roundHalfAwayToStep`, property-tested.
+- **Averages** (analysis doc 03 §8, level A, 351 of 351, settled for its plan; the support
+  article sets the 12-month cap, which that plan's history could not distinguish):
+  - window: from the category's first month with an assignment or activity, the last 12 months
+    before this one at most, empty months included;
+  - spent = the month's outflows; card payment categories average payments instead and have
+    zero spent and assigned averages;
+  - each mean rounded half away from zero to the plan's step (`roundHalfAwayToStep`,
+    property-tested).
+  - The public API does not publish averages; they are proven by acceptance tests and, read
+    locally only, against the analysis's YNAB-derived values (R11).
+- **Age of Money** (level A, 11 of 11 months against YNAB, settled for the analysis's plan;
+  conflict with the support article on transfers; the real plans' `age_of_money` settles it):
+  - pool: inflows to budget cash accounts categorised to Ready to Assign; a transfer between
+    budget accounts is not income (it has no such category);
+  - outflows: every negative amount in those accounts, transfers and card payments included,
+    in order of date, then entry order (decision 0005);
+  - each outflow draws oldest first; its age is the amount-weighted mean of the days its money
+    waited, kept as an exact fraction; an outflow that draws nothing adds no age;
+  - a month's figure: none until more than ten ages exist; otherwise the mean of the last ten,
+    rounded half up to a whole day (`roundHalfUpDays`); a month with no outflow keeps the
+    previous figure.
 
-## R9. Loans: interest, escrow and payoff
+## R9. Loans: terms, interest, escrow and payoff
 
-- **Loan terms**: already facts since feature 001 (`Account.loanDetails`):
-  - each a dated series keyed by ISO date;
-  - observed shapes, real plan probe 2026-12-12: rates are integers, the percentage × 1000
-    (a 5-digit value); minimum payments and escrow are milliunits.
-  - Feature 002 adds the Action `setLoanTerms` for a change from a date on.
-- **Interest and escrow**:
-  - When a loan's first payment of a month is recorded, the same Action adds an interest
-    transaction and, when escrow is set, an escrow transaction.
-  - Interest is `balance × rate / 1,200,000`, rounded half up as YNAB's client does (`gy`:
-    `Math.round`), computed exactly in `BigInt` with the rounding named.
-  - None in the loan's first month or in a month without a payment (support article).
-  - **Pending (Lab L-84)**: the balance it applies to (before or after the payment), its date,
-    and the rounding observed.
-- **Payoff**:
-  - months to payoff and total interest come from a month-by-month integer simulation, as the
-    client's `fy`;
-  - the payment for a payoff date is the client's closed form `P·r / (1 − (1+r)^−n)`,
-    evaluated as an exact rational in `BigInt` and then rounded up to the step;
-  - a payment that never pays off returns "never" (the client's Infinite and Constant states).
-- **Rationale**: constitution I forbids a float on money. Exact rationals give the closed form's
-  true value, so our ceiling equals the client's wherever its float is not off by a rounding
-  error.
-- **Alternatives considered**:
-  - Floats inside the exponential, then rounding. Rejected: a float touches money.
-  - Searching for the least payment that pays off in time. Rejected: it can differ from the
-    closed form YNAB shows by the per-period rounding.
+- **Terms**: facts since feature 001 (`Account.loanDetails`), each a dated series keyed by ISO
+  date; the term in effect on a date is the latest entry not after it. Observed shapes (real
+  plan probe, 2026-12-12): rates are integers equal to the percentage × 1000; minimum payments
+  and escrow are milliunits. Feature 002 adds `setLoanTerms`.
+- **Interest and escrow** (hypothesis; Lab L-84):
+  - when a loan's first payment of a month is recorded, the same Action adds an interest
+    transaction and, when escrow is set, an escrow transaction, with the terms in effect on the
+    payment's date;
+  - interest = balance × rate / 1,200,000, rounded half toward +∞ as the client's `gy`
+    (`Math.round`); loan balances are negative, so −2.5 rounds to −2. Computed exactly in
+    `BigInt`;
+  - none in the loan's first month or in a month without a payment (support article).
+  - Open in L-84: the balance used (before the payment, hypothesis), the entries' date (the
+    payment's, hypothesis) and the rounding.
+  - Terms that change mid-month: the term in effect on the payment's date (hypothesis; Lab
+    L-89).
+- **Payoff** (with today's terms):
+  - months to payoff and total interest: a month-by-month integer simulation, as the client's
+    `fy`;
+  - payment for a payoff date: the client's closed form `P·r / (1 − (1+r)^−n)` evaluated as an
+    exact rational in `BigInt`, rounded up to the step;
+  - "never": a payment equal to the first month's interest (the client's Constant state, the
+    balance never falls) or below it (Infinite).
+  - Kept ours: the exact rational can differ from YNAB's float closed form by one step where
+    the float's error crosses a step boundary; recorded in the register.
+- **Alternatives considered**: a float in the exponential, then rounding (constitution I
+  forbids a float on money); searching for the least sufficient payment (can differ from the
+  closed form YNAB shows).
 
 ## R10. Reconciliation
 
-- **Decision**: `reconcileAccount(account, bankBalance, today)` is one Action.
-  - When the cleared balance differs, it first records an adjustment for the difference:
-    - payee "Reconciliation Balance Adjustment";
-    - dated today;
-    - categorised to Ready to Assign on a budget account; no category on a tracking account;
-    - reconciled itself.
-  - Then every cleared transaction becomes reconciled.
-  - On a loan, `updateLoanBalance` measures the working balance and reconciles uncleared
-    transactions too (client code; support article).
-  - A reconciled transaction cannot be set back to cleared or uncleared through these Actions;
-    feature 001's edit rules decide the rest.
-- **Pending (Lab L-82)**: a credit card's adjustment.
-  - The support article says the plan is unaffected; the client categorises it to Ready to
-    Assign.
+- **Decision**: `reconcileAccount(account, bankBalance, today)` is one Action (hypothesis,
+  client code and support article agree):
+  - when the cleared balance differs, it first records an adjustment for the difference:
+    payee "Reconciliation Balance Adjustment", dated today, reconciled itself;
+    categorised to Ready to Assign on a cash account and with no category on a tracking
+    account;
+  - then every cleared transaction becomes reconciled.
+  - `updateLoanBalance` on a loan measures the working balance; its adjustment has no category,
+    and every transaction, uncleared included, becomes reconciled.
+  - A reconciled transaction cannot return to cleared or uncleared through any Action.
+- **Conflict on a credit card** (Lab L-82): the support article says the plan is unaffected
+  (wins meanwhile: no category); the client categorises the adjustment to Ready to Assign.
 - **Pending (Lab L-83)**: reconciling twice in a day, and with uncleared transactions present.
-- **Payee**: "Reconciliation Balance Adjustment" is a functional label, not branding. It is
-  stored as a payee name in the plan's language, from the message catalogues in feature 003.
+- **Payee name**: YNAB stores the English name; ours too, so the migration and the Lab compare
+  equal. Showing it in the plan's language is feature 003's display concern (kept ours if it
+  ever differs from YNAB).
 
 ## R11. Migration and reconciliation against YNAB
 
-- **Decision**: the migration carries:
-  - targets, from the categories' `goal_*` fields, with `goal_creation_month` and
-    `goal_snoozed_at`;
-  - schedules and their parts, from `/scheduled_transactions`;
+- **Migration** carries, through the same Actions:
+  - targets from the categories' `goal_type`, `goal_target`, `goal_cadence`,
+    `goal_cadence_frequency`, `goal_day`, `goal_target_date`, `goal_needs_whole_amount`,
+    `goal_creation_month` and, for monthly savings, the amount YNAB keeps for it; a card target
+    is recognised by its category (R2);
+  - a TargetSnooze for the month of `goal_snoozed_at` when set;
+  - schedules and parts from `/scheduled_transactions`, with YNAB's ids;
   - loan terms (already carried).
-    The reconciliation adds:
-  - per month and category, from `/months/{month}`: `goal_months_to_budget`,
-    `goal_under_funded`, `goal_overall_funded`, `goal_overall_left` and
-    `goal_percentage_complete`;
-  - the public API publishes neither the need this month nor expected completion. Those are
-    checked against the level-A rules' acceptance examples and the Lab, not the oracle;
-  - the API notes that `goal_under_funded` differs from the apps' Underfunded for a
-    needed-for-spending target in a future month (the apps ignore earlier funding). The
-    engine gives the API's figure and the apps' figure separately, and both are tested;
-  - each schedule's `date_next`;
-  - each month's `age_of_money`.
-- **Rate limit**:
-  - one `/months/{month}` call per month of a plan;
-  - the responses are cached in `local-data/` by server knowledge, so a rerun with no change
-    costs one request;
-  - each plan runs in its own hour.
-  - The archived plan's and the active plan's month counts both fit under 200 with the
-    existing reads; the count is printed before any call.
-- **Idempotency**: re-running changes nothing. Targets, snoozes and schedules use YNAB's ids,
-  as categories and accounts do in feature 001.
+- **Idempotency** (SC-002): targets and snoozes are keyed by category (and month); schedules
+  by YNAB's id. A rerun applies only differences: a target removed in YNAB is removed
+  (`removeTarget`), a cleared snooze is removed, and a schedule deleted in YNAB is deleted.
+- **Reconciliation** compares, per month and category, from `/months/{month}`:
+  `goal_target_date`, `goal_months_to_budget`, `goal_under_funded` (against the API's
+  underfunded, R3), `goal_overall_funded`, `goal_overall_left` and `goal_percentage_complete`;
+  each schedule's `date_next`; and each month's `age_of_money`.
+  - Not published by the public API (SDK 5.1.0 models checked 2026-12-12): need this month,
+    expected completion, upcoming figures and averages. They are proven by acceptance tests and
+    by a local-only comparison with the analysis's YNAB-derived values for its plan, whose
+    output is never committed (as feature 001's T026b).
+- **Request budget**: one `/months/{month}` per month (12 for the active plan, 55 for the
+  archived one) plus feature 001's reads and one `/scheduled_transactions`; the command prints
+  the count before any call. Responses are cached under `local-data/` with the plan's server
+  knowledge from the months list's delta request (`last_knowledge_of_server`); when that
+  request returns no change, the cache is reused and the rerun costs that one request. Each
+  plan runs in its own hour.
 
-## R12. What the Lab plan settles before the rule's code
+## R12. What the Lab plan settles
 
 Each is a recipe in `packages/ynab-lab`, run in the Lab plan only. Its verdict goes into the
-register before the rule is built. Until then each is pending, with the hypothesis stated
-here, not a finding.
+register before the rule's code. Until then each is pending with the hypothesis stated, never
+a finding.
 
-| Lab  | Question                                                                       | Hypothesis (source)                                  |
-| ---- | ------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| L-80 | A yearly schedule on 29 February: which day in a common year?                  | the 28th (client clamp rule)                         |
-| L-81 | Does an entered occurrence awaiting approval count in the month's figures?     | yes, as any unapproved transaction (feature 001)     |
-| L-82 | A credit card reconciled with a difference: which category, and RTA effect?    | Ready to Assign (client code) vs none (support)      |
-| L-83 | Reconciling twice in a day; reconciling with uncleared transactions            | second run adds nothing; uncleared stay uncleared    |
-| L-84 | Loan interest: balance used, date, rounding; escrow beside it                  | before-payment balance, payment date, half up        |
-| L-85 | Editing a target mid-period: does its creation month change?                   | it changes when the kind or amount changes (open)    |
-| L-86 | Which schedule dates does the web app accept (past, ten years ahead)?          | 2000-01-01 to ten years ahead (client code)          |
-| L-87 | A snoozed target: YNAB's `goal_under_funded` and the month's underfunded total | zero target part; overspending still counts (client) |
+| Lab  | Question                                                                        | Hypothesis (source)                                   |
+| ---- | ------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| L-80 | A yearly schedule on 29 February: which day in a common year?                   | the 28th (client clamp rule)                          |
+| L-81 | Does an entered occurrence awaiting approval count in the month's figures?      | yes, as any unapproved transaction (feature 001)      |
+| L-82 | A credit card reconciled with a difference: category and Ready to Assign effect | none (support article) vs Ready to Assign (client)    |
+| L-83 | Reconciling twice in a day; reconciling with uncleared transactions             | the second run adds nothing; uncleared stay uncleared |
+| L-84 | Loan interest: balance used, date, rounding; escrow beside it                   | before-payment balance, payment date, half toward +∞  |
+| L-85 | Editing a target mid-period: is its creation month kept?                        | as R2 states (client code)                            |
+| L-86 | Which schedule dates does the web app accept?                                   | 2000-01-01 to ten years ahead (client code)           |
+| L-87 | A snoozed target: YNAB's `goal_under_funded` and the month's underfunded total  | zero target part; overspending still counts (client)  |
+| L-88 | A refill target on an overspent category: does the need include the overspend?  | no (level A: negative available is not carried)       |
+| L-89 | A loan's rate changed mid-month: which rate does the month's interest use?      | the rate in effect on the payment's date              |
 
-- **Rate**: the recipes use the public API and the web app within the 200 requests per hour.
+- **Privacy**: the recipes are committed code. They hold no real ids, names or amounts; the
+  Lab plan's id comes from `local-data/.env`, and their amounts are synthetic.
+- **Rate**: within 200 requests per hour; each recipe prints its count.
 
-## R13. Scope of the breakdowns
+## R13. The breakdowns
 
-- **Ready to Assign breakdown** (client code; Lab observation 2026-12-12):
-  - what adds: left over from last month, this month's Ready to Assign inflows, inflow from
-    debt accounts;
-  - what subtracts: last month's cash overspending, assigned this month, assigned in future
-    months (only while both are positive);
-  - the lines add up to Ready to Assign, and a zero line is hidden.
-- **Available breakdown**:
-  - cash left over (the previous month's positive available), assigned this month, cash
-    spending and credit spending; they add up to available;
-  - a card payment category shows activity in place of the two spending lines;
-  - no line is hidden.
-- Both are views over `monthFigures`: they add no rule of their own, and a property test
-  asserts each adds up to its total.
+- **Ready to Assign** (settled for the lines and their hiding: Lab plan, 2026-12-12; formulas
+  from the client at `wrapper.pretty.js:154645-154744`):
+  - additions: left over from last month (last month's Ready to Assign before future
+    assignments), this month's Ready to Assign inflows, and inflow from debt accounts (money
+    entering the plan from a loan or tracking account, YNAB's `additional_to_be_budgeted`, as
+    feature 001 already computes it);
+  - subtractions: last month's cash overspending, assigned this month, and assigned in future
+    months, which counts as min(this month's total, the sum of later months' assigned) when
+    both are positive, else zero;
+  - the lines add up to Ready to Assign; a zero line is marked as not applying.
+- **Available** (hypothesis, client `:150616-150693`): cash left over (the previous month's
+  available if positive), assigned this month, cash spending and credit spending, adding up to
+  available; a card payment category shows its activity in place of the two spending lines; no
+  line is hidden.
+- Both are views over `monthFigures`; a property test asserts each adds up to its total.

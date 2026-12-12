@@ -11,18 +11,23 @@ Also reads, through the same delta requests, and applies as Actions (research R1
 - `/scheduled_transactions`, giving each ScheduledTransaction and its parts;
 - loan terms (already carried).
 
-A second run with no change in YNAB applies nothing (SC-004).
+A second run with no change in YNAB applies nothing (SC-002).
 
 ## `reconcile`
 
 Before any request it prints how many it will make. It adds three comparisons, each reported
 as differences per month, category or schedule, with 0 expected:
 
-| Compared                                                                                                             | YNAB source                     | Ours            |
-| -------------------------------------------------------------------------------------------------------------------- | ------------------------------- | --------------- |
-| `goal_months_to_budget`, `goal_under_funded`, `goal_overall_funded`, `goal_overall_left`, `goal_percentage_complete` | `/months/{month}`, per category | `targetFigures` |
-| `date_next`                                                                                                          | `/scheduled_transactions`       | `nextDate`      |
-| `age_of_money`                                                                                                       | `/months/{month}`               | `ageOfMoney`    |
+| Compared                                                                                                                                                    | YNAB source                     | Ours            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | --------------- |
+| `goal_target_date`, `goal_months_to_budget`, `goal_under_funded` (the API's figure), `goal_overall_funded`, `goal_overall_left`, `goal_percentage_complete` | `/months/{month}`, per category | `targetFigures` |
+| `date_next`                                                                                                                                                 | `/scheduled_transactions`       | `nextDate`      |
+| `age_of_money`                                                                                                                                              | `/months/{month}`               | `ageOfMoney`    |
 
-Month responses are cached under `local-data/` by plan, month and server knowledge, so a
-rerun with no change in YNAB costs one request. The exit code is non-zero on any difference.
+Month responses are cached under `local-data/` with the plan's server knowledge from the
+months list's delta request; when it reports no change the cache is reused, so a rerun costs
+that one request (research R11). The exit code is non-zero on any difference.
+
+Need this month, expected completion, upcoming figures and averages are not published by the
+API; a local-only parity check against the independent analysis's YNAB-derived values covers
+them, and its output is never committed.
