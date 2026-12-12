@@ -181,6 +181,7 @@ describe("a later run applies exactly YNAB's differences (T042, FR-023)", () => 
           categoryId: id(24),
           cleared: "cleared",
           approved: true,
+          debtTransactionType: null,
         },
       ],
       [

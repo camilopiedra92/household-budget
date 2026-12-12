@@ -183,6 +183,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           memo: "pan",
           cleared: "reconciled",
           approved: false,
+          debtTransactionType: null,
           flagColor: "red",
         },
       ],
@@ -272,6 +273,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           transferTransactionId: id(61),
           cleared: "uncleared",
           approved: true,
+          debtTransactionType: null,
         },
       ],
       [
@@ -281,6 +283,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           memo: "cuota",
           cleared: "cleared",
           approved: false,
+          debtTransactionType: null,
           flagColor: null,
           sideOnly: true,
         },
@@ -318,6 +321,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           amount: -300_000,
           cleared: "cleared",
           approved: true,
+          debtTransactionType: null,
           subtransactions: [
             { subtransactionId: id(72), amount: -200_000, categoryId: id(23), memo: "mercado" },
             {
@@ -336,6 +340,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           memo: null,
           cleared: "uncleared",
           approved: true,
+          debtTransactionType: null,
           flagColor: null,
           sideOnly: true,
         },
@@ -698,6 +703,36 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     ]);
   });
 
+  // YNAB's API leaves none on the pair of a part it creates into a loan (lab L-54), and the
+  // migration keeps it, on every run (YR-38).
+  it("keeps no debt type on a loan side where YNAB holds none", () => {
+    const { p, movements } = richPlan();
+    const withPart = {
+      ...p,
+      transactions: [
+        ...(p.transactions ?? []),
+        tx(80, 30, -100_000),
+        tx(81, 32, 40_000, { payee_id: id(130), debt_transaction_type: null }),
+      ],
+      subtransactions: [
+        ...(p.subtransactions ?? []),
+        part(82, 80, -60_000, { category_id: id(23) }),
+        part(83, 80, -40_000, {
+          transfer_account_id: id(32),
+          payee_id: id(132),
+          transfer_transaction_id: id(81),
+          category_id: id(23),
+        }),
+      ],
+    } as PlanDetail;
+    const full = read(withPart, { moneyMovements: movements });
+    const state = applySteps(planToSteps(full, options), actor, "2026-12-12");
+    expect(state.transactions.find((t) => t.id === id(81))?.debtTransactionType).toBeNull();
+    expect(planToSteps(full, options, state).map((s) => s.action.name)).toEqual([
+      "recordMigrationRun",
+    ]);
+  });
+
   // A real plan held 6 transfers from checking to a loan whose loan side carries YNAB's
   // "payment" debt type and whose checking side carries none (2026-12-12).
   it("keeps the debt type of a transfer's other side, on every run (FR-022)", () => {
@@ -725,6 +760,51 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     const debt = (n: number) => state.transactions.find((t) => t.id === id(n))?.debtTransactionType;
     expect([debt(84), debt(85)]).toEqual([null, "payment"]);
     expect(planToSteps(full, options, state).map((s) => s.action.name)).toEqual([
+      "recordMigrationRun",
+    ]);
+  });
+
+  // An edit that moves a transfer side makes the Action write the side's debt type afresh (YR-38,
+  // lab L-55); YNAB's own value must still win, in the same run, on either side's role.
+  it("keeps YNAB's debt type on a transfer side an edit moves, from either side (YR-38)", () => {
+    const { p, movements } = richPlan();
+    const pairs = (sign: number) => [
+      tx(84, 30, -20_000 * sign, {
+        transfer_account_id: id(32),
+        payee_id: id(132),
+        transfer_transaction_id: id(85),
+        category_id: id(23),
+      }),
+      tx(85, 32, 20_000 * sign, {
+        transfer_account_id: id(30),
+        payee_id: id(130),
+        transfer_transaction_id: id(84),
+        debt_transaction_type: "payment",
+      }),
+      tx(86, 32, 30_000 * sign, {
+        transfer_account_id: id(30),
+        payee_id: id(130),
+        transfer_transaction_id: id(87),
+        debt_transaction_type: "payment",
+      }),
+      tx(87, 30, -30_000 * sign, {
+        transfer_account_id: id(32),
+        payee_id: id(132),
+        transfer_transaction_id: id(86),
+        category_id: id(23),
+      }),
+    ];
+    const plan = (sign: number) =>
+      read({ ...p, transactions: [...(p.transactions ?? []), ...pairs(sign)] } as PlanDetail, {
+        moneyMovements: movements,
+      });
+    const first = applySteps(planToSteps(plan(1), options), actor, "2026-12-12");
+    // Both signs flip in YNAB, whose loan sides keep "payment" (as one set by hand would).
+    const second = applySteps(planToSteps(plan(-1), options, first), actor, "2026-12-12", first);
+    const debt = (n: number) =>
+      second.transactions.find((t) => t.id === id(n))?.debtTransactionType;
+    expect([debt(85), debt(86)]).toEqual(["payment", "payment"]);
+    expect(planToSteps(plan(-1), options, second).map((s) => s.action.name)).toEqual([
       "recordMigrationRun",
     ]);
   });

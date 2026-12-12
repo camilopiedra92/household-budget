@@ -543,6 +543,19 @@ const textOf = (text: string | null | undefined): string | null =>
 const given = <K extends string, V>(key: K, value: V | null | undefined) =>
   (value == null || value === "" ? {} : { [key]: value }) as Partial<Record<K, V>>;
 
+/**
+ * A known transfer side whose account, sign or other account YNAB changed. The Action writes
+ * such a side's debt type afresh (YR-38, lab L-55), so the edit gives YNAB's, which wins.
+ */
+const sideMoves = (
+  t: TransactionSummaryBase,
+  k: { accountId: string; amount: number; transferAccountId: string | null },
+): boolean =>
+  t.transfer_account_id != null &&
+  (t.account_id !== k.accountId ||
+    t.transfer_account_id !== k.transferAccountId ||
+    Math.sign(t.amount) !== Math.sign(k.amount));
+
 /** JSON values compared by content, whatever their key order. */
 function canonical(value: unknown): string {
   // An absent field is undefined, which JSON.stringify returns as undefined, not a string.
@@ -663,7 +676,8 @@ function transactionSteps(
           cleared: t.cleared,
           approved: t.approved,
           ...given("flagColor", flagOf(t.flag_color)),
-          ...given("debtTransactionType", t.debt_transaction_type),
+          // YNAB's, none included: a transfer side otherwise takes the Action's (YR-38).
+          debtTransactionType: t.debt_transaction_type ?? null,
           ...(split.length === 0 ? {} : { subtransactions }),
         }),
       );
@@ -728,6 +742,7 @@ function transactionSteps(
       .sort(byPartId);
     // An empty list makes a split whole again (updateTransaction).
     if (!same(nextParts, priorParts)) patch["subtransactions"] = subtransactions;
+    if (sideMoves(t, k)) patch["debtTransactionType"] = t.debt_transaction_type ?? null;
     if ("transferTransactionId" in patch && k.transferTransactionId !== null)
       gone.add(k.transferTransactionId);
     if (Object.keys(patch).length > 0)
@@ -751,11 +766,13 @@ function transactionSteps(
           cleared: t.cleared,
           approved: t.approved,
           flagColor: own.flagColor,
-          ...given("debtTransactionType", t.debt_transaction_type),
+          debtTransactionType: own.debtTransactionType,
         };
         return [step(updateTransaction, { transactionId: t.id, ...fields, ...sideOnly })];
       }
-      const patch = changed(own, k);
+      const patch = sideMoves(t, k)
+        ? { ...changed(own, k), debtTransactionType: own.debtTransactionType }
+        : changed(own, k);
       return patch === null
         ? []
         : [step(updateTransaction, { transactionId: t.id, ...patch, ...sideOnly })];

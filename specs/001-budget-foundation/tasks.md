@@ -238,8 +238,8 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
       reconcile's two exceptions were wider than needed (LOW), fixed in ce57130. Both real
       plans migrate into an empty database, re-run with no change, and reconcile with 0
       differences in figures and facts; 363 tests pass.
-      Owner's list: a split part's pair keeps its own debt type, assumed and not observed in
-      YNAB (YR-33); the Lab plan has no loan account to observe it.
+      Owner's list: empty. Its one item, a split part's pair keeping its own debt type, was
+      observed in the Lab on 2026-12-12 with a loan account created for it (L-54, YR-38); our entry and edits write it as YNAB does (L-55, YR-38).
 
 ---
 

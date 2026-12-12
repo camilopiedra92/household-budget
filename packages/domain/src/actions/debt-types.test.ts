@@ -1,0 +1,339 @@
+import { describe, expect, it } from "vitest";
+import { planFacts } from "../engine/facts-builder.ts";
+import { stateOf } from "../engine/state.ts";
+import type { PlanState } from "../ontology/objects.ts";
+import { applyChanges } from "./apply-changes.ts";
+import { runAction } from "./define.ts";
+import { recordTransaction, updateTransaction } from "./transactions.ts";
+
+// The debt type of a transfer side (register YR-38): YNAB writes it from the side's account
+// and sign, on creation and again when an edit moves the side (lab L-54, L-55, 2026-12-12).
+
+const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+const checking = uuid(1);
+const tracking = uuid(2);
+const loan = uuid(3);
+const card = uuid(4);
+const food = uuid(5);
+const tx = uuid(10);
+const pair = uuid(11);
+
+function initial(): PlanState {
+  const facts = planFacts()
+    .account(checking, "checking")
+    .account(tracking, "otherAsset")
+    .account(loan, "personalLoan")
+    .account(card, "creditCard")
+    .categoryNamed(food)
+    .build();
+  const payee = (n: number, account: string) => ({
+    id: uuid(n),
+    planId: "plan",
+    name: `Transfer : ${account}`,
+    transferAccountId: account,
+    hidden: false,
+  });
+  return stateOf(
+    {
+      ...facts,
+      payees: [payee(21, checking), payee(22, tracking), payee(23, loan), payee(24, card)],
+    },
+    "2026-12-12",
+  );
+}
+
+const transfer = (overrides: Record<string, unknown> = {}) => ({
+  transactionId: tx,
+  accountId: checking,
+  date: "2026-12-10",
+  amount: -50_000,
+  transferAccountId: loan,
+  transferTransactionId: pair,
+  // A transfer between the budget and a tracking or loan account carries its category.
+  categoryId: food,
+  cleared: "cleared",
+  approved: true,
+  ...overrides,
+});
+
+/** Records or edits in order on one plan, failing on a refusal. */
+function run(...steps: (readonly ["record" | "update", unknown])[]) {
+  let state = initial();
+  for (const [kind, input] of steps) {
+    const out =
+      kind === "record"
+        ? runAction(recordTransaction, state, input)
+        : runAction(updateTransaction, state, input);
+    if (!out.ok) throw new Error(out.error.message);
+    state = applyChanges(state, out.changes);
+  }
+  return state;
+}
+
+/** Each live transaction's account and debt type, by id. */
+const debtTypes = (state: PlanState) =>
+  Object.fromEntries(
+    state.transactions.map((t) => [t.id, [t.accountId, t.debtTransactionType] as const]),
+  );
+
+describe("a transfer side's debt type on creation (YR-38, lab L-54, L-55d)", () => {
+  it("is payment on the loan side of a transfer into the loan, none on the other", () => {
+    expect(debtTypes(run(["record", transfer()]))).toEqual({
+      [tx]: [checking, null],
+      [pair]: [loan, "payment"],
+    });
+  });
+
+  it("is payment on the entry when it starts on the loan side", () => {
+    const entry = transfer({ accountId: loan, amount: 50_000, transferAccountId: checking });
+    expect(debtTypes(run(["record", entry]))).toEqual({
+      [tx]: [loan, "payment"],
+      [pair]: [checking, null],
+    });
+  });
+
+  it("is charge on the loan side of a transfer out of the loan, from either side", () => {
+    const fromLoan = transfer({ accountId: loan, amount: -13_000, transferAccountId: checking });
+    expect(debtTypes(run(["record", fromLoan]))).toEqual({
+      [tx]: [loan, "charge"],
+      [pair]: [checking, null],
+    });
+    expect(debtTypes(run(["record", transfer({ amount: 13_000 })]))).toEqual({
+      [tx]: [checking, null],
+      [pair]: [loan, "charge"],
+    });
+  });
+
+  it("is payment on the pair of a split part into the loan", () => {
+    const split = {
+      ...transfer({ amount: -50_000 }),
+      transferAccountId: undefined,
+      transferTransactionId: undefined,
+      categoryId: undefined,
+      subtransactions: [
+        { subtransactionId: uuid(31), amount: -30_000, categoryId: food },
+        {
+          subtransactionId: uuid(32),
+          amount: -20_000,
+          transferAccountId: loan,
+          transferTransactionId: pair,
+          categoryId: food,
+        },
+      ],
+    };
+    expect(debtTypes(run(["record", split]))).toEqual({
+      [tx]: [checking, null],
+      [pair]: [loan, "payment"],
+    });
+  });
+
+  it("is none on a transfer into a credit card (none in 211 real card transfers)", () => {
+    expect(
+      debtTypes(run(["record", transfer({ transferAccountId: card, categoryId: undefined })])),
+    ).toEqual({
+      [tx]: [checking, null],
+      [pair]: [card, null],
+    });
+  });
+
+  it("is the entry's own when it gives one, none included (the migration gives YNAB's)", () => {
+    const entry = transfer({
+      accountId: loan,
+      amount: 50_000,
+      transferAccountId: checking,
+      debtTransactionType: null,
+    });
+    expect(debtTypes(run(["record", entry]))[tx]).toEqual([loan, null]);
+  });
+});
+
+describe("a transfer side's debt type on an edit (YR-38, lab L-55)", () => {
+  it("becomes payment when the transfer's destination moves into the loan (L-55a)", () => {
+    const state = run(
+      ["record", transfer({ transferAccountId: tracking })],
+      ["update", { transactionId: tx, transferAccountId: loan }],
+    );
+    expect(debtTypes(state)[pair]).toEqual([loan, "payment"]);
+  });
+
+  it("goes when the destination moves out of the loan, and the side stays editable (L-55b)", () => {
+    const state = run(
+      ["record", transfer()],
+      ["update", { transactionId: tx, transferAccountId: tracking }],
+      ["update", { transactionId: pair, memo: "edited on its own side" }],
+    );
+    expect(debtTypes(state)[pair]).toEqual([tracking, null]);
+  });
+
+  it("becomes charge when the sign flips and money leaves the loan (L-55c)", () => {
+    const state = run(["record", transfer()], ["update", { transactionId: tx, amount: 12_000 }]);
+    expect(debtTypes(state)[pair]).toEqual([loan, "charge"]);
+  });
+
+  it("goes when the entry itself moves out of the loan", () => {
+    const entry = transfer({ accountId: loan, amount: 50_000, transferAccountId: checking });
+    const state = run(["record", entry], ["update", { transactionId: tx, accountId: tracking }]);
+    expect(debtTypes(state)[tx]).toEqual([tracking, null]);
+  });
+
+  it("stays as stored on an edit that does not move the side, none included", () => {
+    const entry = transfer({
+      accountId: loan,
+      amount: 50_000,
+      transferAccountId: checking,
+      debtTransactionType: null,
+    });
+    const state = run(["record", entry], ["update", { transactionId: tx, memo: "changed" }]);
+    expect(debtTypes(state)[tx]).toEqual([loan, null]);
+  });
+
+  it("goes from a split part's pair when the part moves out of the loan", () => {
+    const parts = (to: string) => [
+      { subtransactionId: uuid(31), amount: -30_000, categoryId: food },
+      {
+        subtransactionId: uuid(32),
+        amount: -20_000,
+        transferAccountId: to,
+        transferTransactionId: pair,
+        categoryId: food,
+      },
+    ];
+    const split = {
+      ...transfer(),
+      transferAccountId: undefined,
+      transferTransactionId: undefined,
+      categoryId: undefined,
+      subtransactions: parts(loan),
+    };
+    const state = run(
+      ["record", split],
+      ["update", { transactionId: tx, subtransactions: parts(tracking) }],
+    );
+    expect(debtTypes(state)[pair]).toEqual([tracking, null]);
+  });
+});
+
+describe("a debt type given on a split part's pair (FR-017, YR-33)", () => {
+  const splitInto = (to: string) => ({
+    ...transfer(),
+    transferAccountId: undefined,
+    transferTransactionId: undefined,
+    categoryId: undefined,
+    subtransactions: [
+      { subtransactionId: uuid(31), amount: -30_000, categoryId: food },
+      {
+        subtransactionId: uuid(32),
+        amount: -20_000,
+        transferAccountId: to,
+        transferTransactionId: pair,
+        categoryId: food,
+      },
+    ],
+  });
+
+  it("is taken on its own side in a loan: the migration gives YNAB's", () => {
+    const state = run(
+      ["record", splitInto(loan)],
+      ["update", { transactionId: pair, debtTransactionType: null, sideOnly: true }],
+    );
+    expect(debtTypes(state)[pair]).toEqual([loan, null]);
+  });
+
+  it("is refused outside a loan account, as on any entry", () => {
+    const state = run(["record", splitInto(tracking)]);
+    expect(
+      runAction(updateTransaction, state, { transactionId: pair, debtTransactionType: "payment" }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+  });
+});
+
+describe("an entry that becomes a transfer takes the rule's debt type (YR-38)", () => {
+  const plainLoan = (amount: number, debtTransactionType: string) => ({
+    transactionId: tx,
+    accountId: loan,
+    date: "2026-12-10",
+    amount,
+    categoryId: null,
+    cleared: "cleared",
+    approved: true,
+    debtTransactionType,
+  });
+
+  it("gets charge when a plain loan outflow becomes a transfer out of the loan", () => {
+    const state = run(
+      ["record", plainLoan(-50_000, "interest")],
+      [
+        "update",
+        {
+          transactionId: tx,
+          transferAccountId: checking,
+          transferTransactionId: pair,
+          categoryId: food,
+        },
+      ],
+    );
+    expect(debtTypes(state)).toEqual({ [tx]: [loan, "charge"], [pair]: [checking, null] });
+  });
+
+  it("gets payment when a plain loan entry becomes a transfer into the loan", () => {
+    const state = run(
+      ["record", plainLoan(-50_000, "charge")],
+      [
+        "update",
+        {
+          transactionId: tx,
+          amount: 50_000,
+          transferAccountId: checking,
+          transferTransactionId: pair,
+          categoryId: food,
+        },
+      ],
+    );
+    expect(debtTypes(state)[tx]).toEqual([loan, "payment"]);
+  });
+
+  it("gets charge when a split in the loan becomes a whole transfer out of it", () => {
+    const split = {
+      ...plainLoan(-50_000, "payment"),
+      subtransactions: [
+        { subtransactionId: uuid(31), amount: -20_000, categoryId: null },
+        { subtransactionId: uuid(32), amount: -30_000, categoryId: null },
+      ],
+    };
+    const state = run(
+      ["record", split],
+      [
+        "update",
+        {
+          transactionId: tx,
+          subtransactions: [],
+          transferAccountId: checking,
+          transferTransactionId: pair,
+          categoryId: food,
+        },
+      ],
+    );
+    expect(debtTypes(state)[tx]).toEqual([loan, "charge"]);
+  });
+
+  it("is not refused for a type the edit never gave when the entry leaves the loan", () => {
+    const state = run(
+      ["record", plainLoan(-50_000, "interest")],
+      [
+        "update",
+        {
+          transactionId: tx,
+          accountId: checking,
+          transferAccountId: loan,
+          transferTransactionId: pair,
+          categoryId: food,
+        },
+      ],
+    );
+    expect(debtTypes(state)).toEqual({ [tx]: [checking, null], [pair]: [loan, "payment"] });
+  });
+
+  it("carries none on a zero amount (ours: no sign to follow, not observed)", () => {
+    expect(debtTypes(run(["record", transfer({ amount: 0 })]))[pair]).toEqual([loan, null]);
+  });
+});
