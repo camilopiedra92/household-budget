@@ -295,3 +295,21 @@ export interface AnyObjectType {
 
 /** Every Object Type, in declaration order: a referenced type always precedes its referrers. */
 export const ontology: readonly AnyObjectType[] = Object.values(objectTypes);
+
+type Fields<N extends ObjectTypeName> = (typeof objectTypes)[N]["fields"];
+/** The TypeScript shape of one stored row of an Object Type, derived from its fields. */
+export type RowOf<N extends ObjectTypeName> = {
+  readonly [K in keyof Fields<N>]: Fields<N>[K] extends FieldSpec<infer T> ? T : never;
+};
+
+/** Every fact of one plan: the budgeting engine's input (data-model, research R8). */
+export interface PlanFacts {
+  readonly plan: RowOf<"Plan">;
+  readonly accounts: readonly RowOf<"Account">[];
+  readonly categoryGroups: readonly RowOf<"CategoryGroup">[];
+  readonly categories: readonly RowOf<"Category">[];
+  readonly payees: readonly RowOf<"Payee">[];
+  readonly transactions: readonly RowOf<"Transaction">[];
+  readonly subtransactions: readonly RowOf<"Subtransaction">[];
+  readonly assignments: readonly RowOf<"Assignment">[];
+}

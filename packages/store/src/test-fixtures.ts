@@ -7,6 +7,15 @@ export const ids = {
   otherPlan: "0195c5a0-0000-7000-8000-000000000003",
 };
 
+export const copFormat = {
+  isoCode: "COP",
+  decimalSeparator: ".",
+  groupSeparator: ",",
+  currencySymbol: "$",
+  symbolFirst: true,
+  displaySymbol: true,
+};
+
 export async function seedPlan(client: PGlite, planId = ids.plan): Promise<void> {
   await client.query(
     "insert into persons (id, display_name) values ($1, 'Ana') on conflict do nothing",
@@ -14,7 +23,7 @@ export async function seedPlan(client: PGlite, planId = ids.plan): Promise<void>
   );
   await client.query(
     `insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month)
-     values ($1, 'Home', $2, 'COP', 2, '{}', 'DD/MM/YYYY', '{}', 'America/Bogota', '2026-01')`,
-    [planId, ids.person],
+     values ($1, 'Home', $2, 'COP', 2, $3, 'DD/MM/YYYY', '{}', 'America/Bogota', '2026-01')`,
+    [planId, ids.person, JSON.stringify(copFormat)],
   );
 }
