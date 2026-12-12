@@ -35,7 +35,8 @@ as `*.test.ts`.
 - [ ] T001 Create the pnpm workspace root: `package.json` (scripts `check`, `check:fast`, `migrate`, `reconcile`, `ynab-snapshot`; no `packageManager` field), `pnpm-workspace.yaml` (`packages/*`), `mise.toml` (node 26), `.gitignore` (`local-data/`, `node_modules/`, `dist/`, `coverage/`), and the empty packages `packages/domain`, `packages/store`, `packages/ynab-migration`, each with its own `package.json` and `src/`
 - [ ] T002 Configure TypeScript 6.0.3 in strict mode in `tsconfig.base.json` (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`), with project references from each `packages/*/tsconfig.json`
 - [ ] T003 Configure ESLint 10, type-aware typescript-eslint 8.75 and Prettier 3.10 in `eslint.config.js` and `.prettierrc.json`. Add the purity rule for `packages/domain/**` (`no-restricted-imports` for `node:*`, `fs`, `path`, `crypto`, `@electric-sql/*`, `drizzle-orm`, `ynab`; `no-restricted-globals`/`no-restricted-properties` for `Date`, `fetch`, `Math.random`, `crypto`, `process`)
-      Cases (`eslint.config.test.ts`): constitution IV, a domain file importing `node:fs` fails lint; a domain file calling `Date.now()` fails lint; the same code under `packages/store` passes
+      Also enable `@typescript-eslint/ban-ts-comment` (a description is required) and `@eslint-community/eslint-comments/require-description`, so an escape hatch without its reason fails (constitution IX)
+      Cases (`eslint.config.test.ts`): constitution IV, a domain file importing `node:fs` fails lint; a domain file calling `Date.now()` fails lint; the same code under `packages/store` passes; constitution IX, an `eslint-disable` or `@ts-expect-error` without a description fails lint, and one with a description passes
 - [ ] T004 Configure Vitest 5.1 (workspace projects for the three packages) and fast-check 4.11 in `vitest.config.ts`. `check` runs `prettier --check`, `eslint`, `tsc -b` and `vitest run`; `check:fast` excludes the benchmark (tag `bench`)
 - [ ] T005 [P] Add CI in `.github/workflows/ci.yml`: mise-installed node, `pnpm install --frozen-lockfile`, `pnpm check`, and gitleaks over the full history (FR-026, constitution VII)
 - [ ] T006 [P] Add a `## Commands` section to `CLAUDE.md` naming `pnpm check` (what CI runs) and `pnpm check:fast`, plus a `## Where things live` line for `local-data/` (never committed)
@@ -47,10 +48,11 @@ as `*.test.ts`.
 **Purpose**: money, time, the ontology, the store and the Action machinery that every story
 uses.
 
-**⚠️ CRITICAL**: No user story work can begin until this phase is complete.
+**⚠️ CRITICAL**: No user story work can begin until this phase is complete, with one
+exception: US1 needs only T007–T012 (see Dependencies).
 
 - [ ] T007 Implement `Money` (branded safe-integer milliunits; `add`, `sub`, `neg`, `sum`, `MoneyOverflow` naming its context) in `packages/domain/src/money/money.ts`
-      Cases (`money.test.ts`): R2 an addition beyond ±(2^53−1) throws `MoneyOverflow`; `EC:edge amounts` 10^13 milliunits sums exactly; constitution I, a non-integer input is rejected at entry
+      Cases (`money.test.ts`): FR-008; R2 an addition beyond ±(2^53−1) throws `MoneyOverflow`; `EC:edge amounts` 10^13 milliunits sums exactly; constitution I, a non-integer input is rejected at entry
 - [ ] T008 Implement `allocate(total, weights)` with largest-remainder allocation in `packages/domain/src/money/allocate.ts`
       Cases (`allocate.test.ts`): R2 property, the parts always sum to the total; ties resolve deterministically by index; a negative total allocates with the same guarantee
 - [ ] T009 Implement plan precision (`stepOf(currencyDecimals)`, `fitsStep`) and exact text-to-milliunit parsing (symbol, separators and position given as a format; no floating point) in `packages/domain/src/money/precision.ts` and `packages/domain/src/money/parse.ts`, per data-model.md `Plan.currencyDecimals`
@@ -60,19 +62,19 @@ uses.
 - [ ] T011 Implement the ontology field builders (`f.id`, `f.text`, `f.bool`, `f.int`, `f.money`, `f.date`, `f.month`, `f.enum`, `f.ref`, `f.json`, optional variants), each carrying a Zod 4.6 validator and a column spec, in `packages/domain/src/ontology/fields.ts` (research R5)
       Cases (`fields.test.ts`): each builder accepts a valid value and rejects an invalid one; `f.money` rejects a non-safe-integer; `f.ref` records its target type; an optional field accepts absence
 - [ ] T012 Declare the Object Types and Link Types in `packages/domain/src/ontology/objects.ts`, field for field from data-model.md:
-      - `Person.displayName`
-      - `Plan.name`, `currency`, `currencyDecimals`, `timeZone`, `firstMonth`, `ownerId`
+      - `Person.id`, `Person.displayName`
+      - `Plan.id`, `Plan.name`, `currency`, `currencyDecimals`, `timeZone`, `firstMonth`, `ownerId`
       - `PlanMember.planId`, `personId`
-      - `Account.name`, `type`, `onBudget`, `closed`, `loanDetails`
-      - `CategoryGroup.kind`, `hidden`, `sortOrder`
-      - `Category.groupId`, `kind`, `linkedAccountId`, `hidden`
-      - `Payee.transferAccountId`
-      - `Transaction.accountId`, `date`, `amount`, `payeeId`, `categoryId`, `transferAccountId`, `transferTransactionId`, `cleared`, `approved`, `flagColor`, `flagName`
-      - `Subtransaction.transactionId`, `amount`, `categoryId`, `transferAccountId`, `transferTransactionId`
+      - `Account.id`, `Account.planId`, `Account.name`, `type`, `onBudget`, `closed`, `note`, `loanDetails`
+      - `CategoryGroup.id`, `CategoryGroup.planId`, `CategoryGroup.name`, `kind`, `hidden`, `sortOrder`
+      - `Category.id`, `Category.planId`, `Category.groupId`, `Category.name`, `kind`, `linkedAccountId`, `hidden`, `sortOrder`, `note`
+      - `Payee.id`, `Payee.planId`, `Payee.name`, `Payee.transferAccountId`
+      - `Transaction.id`, `Transaction.planId`, `Transaction.accountId`, `date`, `amount`, `payeeId`, `categoryId`, `transferAccountId`, `transferTransactionId`, `cleared`, `approved`, `flagColor`, `flagName`, `memo`
+      - `Subtransaction.id`, `Subtransaction.transactionId`, `amount`, `categoryId`, `transferAccountId`, `transferTransactionId`, `payeeId`, `memo`
       - `Assignment.categoryId`, `month`, `amount`
-      - `MoneyMovement.month`, `fromCategoryId`, `toCategoryId`, `amount`, `movedAt`
-      - `Operation.id`, `action`, `actor`, `input`, `changes`, `appliedAt`
-      - `MigrationSource.ynabPlanId`, `serverKnowledge`, `lastRunAt`
+      - `MoneyMovement.id`, `MoneyMovement.planId`, `MoneyMovement.month`, `fromCategoryId`, `toCategoryId`, `amount`, `movedAt`
+      - `Operation.id`, `Operation.planId`, `action`, `actor`, `input`, `changes`, `appliedAt`
+      - `MigrationSource.planId`, `MigrationSource.ynabPlanId`, `serverKnowledge`, `lastRunAt`
 
       Cases (`objects.test.ts`): `Account.type` accepts exactly the 13 listed types and `onBudget` follows from type; `CategoryGroup.kind` and `Category.kind` accept only their enums; `Transaction.cleared` and `flagColor` accept only their enums; `MoneyMovement.amount` must be > 0
 - [ ] T013 Derive the Drizzle 0.45.4 tables from the ontology in `packages/store/src/schema.ts`; configure drizzle-kit 0.31.11 in `packages/store/drizzle.config.ts`; generate and commit the first SQL migration in `packages/store/drizzle/`. Constraints: primary keys; foreign keys within a plan; unique (`Assignment.planId`, `categoryId`, `month`); `BIGINT` for every money field; no column for a derived figure (constitution II)
@@ -98,17 +100,23 @@ uses.
 each cited scenario.
 
 - [ ] T018 [US1] Compute the month range and rollover (H1, research R8 Range) in `packages/domain/src/engine/monthFigures.ts`
-      Cases (`monthFigures.test.ts`): US1-AS8, 100 left rolls into next month; `EC:empty plan`, figures run from `firstMonth` to today's month, all 0; `EC:month with no facts`, balances carry forward; the range extends to the last month with a non-zero assignment
+      Cases (`monthFigures.test.ts`): FR-009, FR-008; US1-AS8, 100 left rolls into next month; `EC:empty plan`, figures run from `firstMonth` to today's month, all 0; `EC:month with no facts`, balances carry forward; the range extends to the last month with a non-zero assignment
+      Every rule in this task carries a comment citing its YNAB support article, or the research R8 entry recording the oracle comparison that decided it (constitution IV, SC-005).
 - [ ] T019 [US1] Compute cash overspending and its deduction from next month (H2) in `packages/domain/src/engine/overspending.ts`
       Cases (`overspending.test.ts`): US1-AS3, −50 shown, reset to 0, next Ready to Assign −50; US1-AS13, 50 cash + 20 credit, so cash 50, credit 20, red; US1-AS15, cash −50 with a card refund +20, so cash 30, credit 0; FR-013, each overspent category reports its kind
+      Every rule in this task carries a comment citing its YNAB support article, or the research R8 entry recording the oracle comparison that decided it (constitution IV, SC-005).
 - [ ] T020 [US1] Compute Ready to Assign (H5) in `packages/domain/src/engine/readyToAssign.ts`
-      Cases (`readyToAssign.test.ts`): US1-AS4, 1,000 in with 600 + 300 assigned shows 100; US1-AS14, this month 0 with the future month negative; `EC:future assignments`, negative from the first month whose running total goes negative; H5, a split part categorised to Ready to Assign counts; US1-AS7, moving money leaves Ready to Assign unchanged; `EC:Ready to Assign negative`, not clamped
+      Cases (`readyToAssign.test.ts`): FR-010; US1-AS4, 1,000 in with 600 + 300 assigned shows 100; US1-AS14, this month 0 with the future month negative; `EC:future assignments`, negative from the first month whose running total goes negative; H5, a split part categorised to Ready to Assign counts; US1-AS7, moving money leaves Ready to Assign unchanged; `EC:Ready to Assign negative`, not clamped
+      Every rule in this task carries a comment citing its YNAB support article, or the research R8 entry recording the oracle comparison that decided it (constitution IV, SC-005).
 - [ ] T021 [US1] Compute credit card funding and payment-category activity (H3, H3b, H4) in `packages/domain/src/engine/creditCards.ts`
-      Cases (`creditCards.test.ts`): US1-AS1, 80 funded moves to the payment category; US1-AS2, 20 funded, 60 credit overspending, next month 0, Ready to Assign unchanged; US1-AS9, a payment reduces the payment category and no spending category; US1-AS10, a refund returns 40; `EC:already overspent`, nothing funded; `EC:starting debt`, the payment category starts empty; `EC:payment beyond available`, the payment category goes negative and counts as cash overspending; H3b, two cards in one category-month are funded in the first candidate's order; FR-006, a line-of-credit purchase behaves as a credit card purchase
+      Cases (`creditCards.test.ts`): FR-011; US1-AS1, 80 funded moves to the payment category; US1-AS2, 20 funded, 60 credit overspending, next month 0, Ready to Assign unchanged; US1-AS9, a payment reduces the payment category and no spending category; US1-AS10, a refund returns 40; `EC:already overspent`, nothing funded; `EC:starting debt`, the payment category starts empty; `EC:payment beyond available`, the payment category goes negative and counts as cash overspending; H3b, two cards in one category-month are funded in the first candidate's order; FR-006, a line-of-credit purchase behaves as a credit card purchase
+      Every rule in this task carries a comment citing its YNAB support article, or the research R8 entry recording the oracle comparison that decided it (constitution IV, SC-005).
 - [ ] T022 [US1] Apply splits and transfers to activity in `packages/domain/src/engine/activity.ts`
-      Cases (`activity.test.ts`): US1-AS6, a 300 split moves each category by its part; US1-AS11, a budget↔budget transfer changes no category; US1-AS12, a budget→loan transfer counts under its category; `EC:split part transfer`, a transfer part follows FR-015; `EC:inflow to a category`, raises that category's available, not Ready to Assign
+      Cases (`activity.test.ts`): FR-018 moves aside, FR-016; US1-AS6, a 300 split moves each category by its part; US1-AS11, a budget↔budget transfer changes no category; US1-AS12, a budget→loan transfer counts under its category; `EC:split part transfer`, a transfer part follows FR-015; `EC:inflow to a category`, raises that category's available, not Ready to Assign
+      Every rule in this task carries a comment citing its YNAB support article, or the research R8 entry recording the oracle comparison that decided it (constitution IV, SC-005).
 - [ ] T023 [US1] Compute the Uncategorized category (H6) in `packages/domain/src/engine/monthFigures.ts`
       Cases (`monthFigures.test.ts`): `EC:no category`, the amount is Uncategorized activity; its negative available is cash overspending and lowers next month's Ready to Assign
+      Every rule in this task carries a comment citing its YNAB support article, or the research R8 entry recording the oracle comparison that decided it (constitution IV, SC-005).
 - [ ] T024 [US1] Compute account balances in `packages/domain/src/engine/accountBalances.ts`
       Cases (`accountBalances.test.ts`): FR-012, cleared includes reconciled, uncleared separate, total = both; balances as of a date exclude later transactions; FR-005, a loan balance is the sum of its transactions; tracking accounts are computed the same way
 - [ ] T025 [US1] Guard derived sums in `packages/domain/src/engine/monthFigures.ts` and `accountBalances.ts`
@@ -155,7 +163,7 @@ facts.
 second person.
 
 - [ ] T037 [US3] Implement `addMember` and `removeMember` in `packages/domain/src/actions/plan.ts`, per data-model.md `PlanMember.personId`
-      Cases (`plan.test.ts`): US3-AS2, the owner adds a member to one plan only; US3-AS3, a non-owner changing membership gives `membership.notOwner`; removing a non-member is refused
+      Cases (`plan.test.ts`): FR-003; US3-AS2, the owner adds a member to one plan only; US3-AS3, a non-owner changing membership gives `membership.notOwner`; removing a non-member is refused
 - [ ] T038 [US3] Cover plan isolation end to end in `packages/store/src/plans.integration.test.ts`
       Cases (PGlite): US3-AS1, a COP plan and a EUR plan keep separate facts and figures; US3-AS4, every amount in each plan fits that plan's step
 - [ ] T039 Close US3 with review
@@ -172,16 +180,16 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
 - [ ] T040 [US2] Implement the YNAB client (full plan read, delta reads from `last_knowledge_of_server`, months, money movements, currency format) over the `ynab` 5.1.0 SDK in `packages/ynab-migration/src/ynab-client.ts`; the token is read from `local-data/.env` only
       Cases (`ynab-client.test.ts`, synthetic recorded responses): a delta request sends the stored knowledge; a 429 surfaces its retry time (exit 2 path); FR-027, only GET requests are issued and the token never appears in errors or logs
 - [ ] T041 [US2] Map YNAB entities to Actions for a first migration in `packages/ynab-migration/src/map.ts`: account types, internal categories, transfers, splits, flags, approval, loan details, `budgeted` → `assign` (0 skipped), money movements → `recordMoneyMovement`, `recordMigrationRun` last (data-model.md `MigrationSource.serverKnowledge`); the actor is `migration:ynab:<personId>` (data-model.md `Operation.actor`)
-      Cases (`map.test.ts`, synthetic plan): US2-AS1 shape, every synthetic entity becomes exactly one Action of the right kind; YNAB ids are kept as ids; `currencyDecimals` comes from `currency_format.decimal_digits`; scheduled transactions are not migrated (Clarifications 2026-12-12)
+      Cases (`map.test.ts`, synthetic plan): FR-022; US2-AS1 shape, every synthetic entity becomes exactly one Action of the right kind; YNAB ids are kept as ids; `currencyDecimals` comes from `currency_format.decimal_digits`; scheduled transactions are not migrated (Clarifications 2026-12-12)
 - [ ] T042 [US2] Diff a later YNAB state against stored facts in `packages/ynab-migration/src/map.ts`: updates first, then deletions in the order transactions, categories, groups, payees, accounts
-      Cases (`diff.test.ts`): US2-AS3 / SC-004, an unchanged plan yields 0 Actions; US2-AS4, one added, one edited and one deleted transaction yield exactly those Actions; `EC:category deleted in YNAB`, recategorising updates come before `deleteCategory`; `budgeted: 0` equals no row (data-model.md `Assignment.amount`)
+      Cases (`diff.test.ts`): FR-023; US2-AS3 / SC-004, an unchanged plan yields 0 Actions; US2-AS4, one added, one edited and one deleted transaction yield exactly those Actions; `EC:category deleted in YNAB`, recategorising updates come before `deleteCategory`; `budgeted: 0` equals no row (data-model.md `Assignment.amount`)
 - [ ] T043 [US2] Implement the `migrate` command in `packages/ynab-migration/src/cli.ts`: one `applyBatch`, JSON summary, exit codes 0/1/2
       Cases (`cli.test.ts`, PGlite + synthetic client): US2-AS5, a refused Action mid-batch leaves the plan and `serverKnowledge` unchanged (exit 1); a re-run prints `created 0, updated 0, deleted 0`; SC-006, the run duration is printed
 - [ ] T044 [US2] Implement the `ynab-snapshot` command in `packages/ynab-migration/src/cli.ts`, writing `months.json`, `server-knowledge.json` and `currency-format.json`
       Cases (`cli.test.ts`): the three files are written from synthetic responses; nothing is written to YNAB
 - [ ] T045 [US2] Implement `reconcile` in `packages/ynab-migration/src/reconcile.ts`: the delta check (exit 3), CSV parsing via `currency-format.json`, (group, category) byte-exact matching, Register balances up to the export date from the folder name, Ready to Assign from `months.json`, and one line per difference
-      Cases (`reconcile.test.ts`, synthetic export): US2-AS6, a seeded difference is listed with both values; a key matching two categories is a difference; Register rows after the export date are excluded; a non-empty delta exits 3; an unparsable amount is a difference, not skipped
-- [ ] T046 [US2] Run the real migration locally (never in CI) per quickstart.md steps 2–5 for both reference plans. Record in research.md: the outcome of H2's refund case, H3b, H6 and the positive-card-balance case; the `deleted: true` and `to_be_budgeted` pending checks (R7); and any hypothesis corrected with the export, month and category that decided it (SC-005). Expected: SC-001, SC-002, SC-003 and SC-004 with 0 differences, and SC-006 under 2 minutes. Real output stays in `local-data/`
+      Cases (`reconcile.test.ts`, synthetic export): FR-025; US2-AS6, a seeded difference is listed with both values; a key matching two categories is a difference; Register rows after the export date are excluded; a non-empty delta exits 3; an unparsable amount is a difference, not skipped
+- [ ] T046 [US2] Run the real migration locally (never in CI) per quickstart.md steps 2–5 for both reference plans (US2-AS1 and US2-AS2). Record in research.md: the outcome of H2's refund case, H3b, H6 and the positive-card-balance case; the `deleted: true` and `to_be_budgeted` pending checks (R7); and any hypothesis corrected with the export, month and category that decided it (SC-005). Expected: SC-001, SC-002, SC-003 and SC-004 with 0 differences, and SC-006 under 2 minutes. Real output stays in `local-data/`
 - [ ] T047 Close US2 with review
 
 ---

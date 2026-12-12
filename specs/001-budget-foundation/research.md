@@ -242,10 +242,13 @@ The rules:
   The first candidate if the oracle disagrees: available equals that month's activity alone. A transfer to a tracking or loan account counts under the category it
   carries, like any outflow. No article details this. The oracle decides it, and it is
   recorded as untested if neither reference plan holds such amounts.
-- **Invariant (property test)**: for any month, the sum of available over all categories,
-  plus Ready to Assign, equals the sum of budget-account balances dated up to that month's
-  end, plus credit overspending not yet absorbed into card debt. A failure points at a rule
-  that creates or destroys money.
+- **Invariant (property test)**: for every month m, with no future-month assignments,
+  `Σ_c available(c,m) + RTA(m) = Σ_{budget accounts a} balance(a, end of m) + Σ_{months ≤ m}
+  creditOverspending(·)`. Here credit-card balances are negative (debt), and the last term
+  adds back the credit overspending that became card debt without passing through a payment
+  category. A failure points at a rule that creates or destroys money. With future
+  assignments, `RTA(m)` is replaced by `cum(m)` (H5) in the equation. This is a hypothesis,
+  corrected by the oracle like H1 to H6.
 
 ## R9. Persisting Actions and idempotency
 
