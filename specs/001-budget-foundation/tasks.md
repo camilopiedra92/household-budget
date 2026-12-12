@@ -74,7 +74,7 @@ exception: US1 needs only T007–T012 (see Dependencies).
       Cases (`apply.test.ts`, PGlite): FR-019, a refused Action stores nothing; US4-AS5 / FR-020, the same operation id twice stores once and returns the first result; FR-021, the Operation row holds actor, input and the prior state of an updated row; US2-AS5 / FR-024, a batch whose fifth Action fails leaves every table as before; FR-021a, a second batch on the same plan waits for the first to commit
 - [x] T016 Implement `loadPlanFacts(planId)` in `packages/store/src/load.ts`, returning the engine's input shape
       Cases (`load.test.ts`, PGlite): FR-004, facts of another plan are never returned; an empty plan loads with its system categories
-- [ ] T017 Implement `createPlan` in `packages/domain/src/actions/plan.ts`: the plan (data-model.md `Plan.currencyDecimals`, `Plan.timeZone`, `Plan.firstMonth`) plus the internal group with exactly one `readyToAssignInflow` and one `uncategorized` category (data-model.md `Category.kind`)
+- [x] T017 Implement `createPlan` in `packages/domain/src/actions/plan.ts`: the plan (data-model.md `Plan.currencyDecimals`, `Plan.timeZone`, `Plan.firstMonth`) plus the internal group with exactly one `readyToAssignInflow` and one `uncategorized` category (data-model.md `Category.kind`)
       Cases (`plan.test.ts`): FR-001, one person creates two plans; FR-002, `currencyDecimals` outside 0–3 is refused; a new plan defaults `currencyDecimals` to the ISO 4217 minor unit; an unknown IANA zone is refused
 
 **Checkpoint**: Foundation ready.

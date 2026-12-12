@@ -7,3 +7,4 @@ export * from "./ontology/fields.ts";
 export * from "./ontology/objects.ts";
 export * from "./actions/define.ts";
 export * from "./actions/errors.ts";
+export * from "./actions/plan.ts";
