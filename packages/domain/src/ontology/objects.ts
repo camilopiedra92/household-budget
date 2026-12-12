@@ -1,0 +1,252 @@
+import * as z from "zod";
+import type { IsoDate } from "../time/time.ts";
+import { f, optional, type FieldSpec } from "./fields.ts";
+
+/**
+ * The persisted Object Types of data-model.md, declared once (constitution III). Storage
+ * tables (packages/store) and Action validation derive from these declarations. Only facts
+ * appear here; derived figures are Functions (constitution II).
+ */
+export interface ObjectType<F extends Record<string, FieldSpec<unknown>>> {
+  readonly name: string;
+  readonly fields: F;
+  /** Primary key columns. */
+  readonly key: readonly (keyof F & string)[];
+}
+
+const objectType = <F extends Record<string, FieldSpec<unknown>>>(
+  name: string,
+  fields: F,
+  key: readonly (keyof F & string)[] = ["id"],
+): ObjectType<F> => ({ name, fields, key });
+
+export const accountTypes = [
+  "checking",
+  "savings",
+  "cash",
+  "creditCard",
+  "lineOfCredit",
+  "otherAsset",
+  "otherLiability",
+  "mortgage",
+  "autoLoan",
+  "studentLoan",
+  "personalLoan",
+  "medicalDebt",
+  "otherDebt",
+] as const;
+export type AccountType = (typeof accountTypes)[number];
+
+const budgetAccountTypes: readonly AccountType[] = [
+  "checking",
+  "savings",
+  "cash",
+  "creditCard",
+  "lineOfCredit",
+];
+/** Credit spending happens on these; every other budget account spends cash (FR-006). */
+export const creditAccountTypes: readonly AccountType[] = ["creditCard", "lineOfCredit"];
+export const loanAccountTypes: readonly AccountType[] = [
+  "mortgage",
+  "autoLoan",
+  "studentLoan",
+  "personalLoan",
+  "medicalDebt",
+  "otherDebt",
+];
+
+/** Budget accounts are on the plan; tracking and loan accounts are not (FR-005). */
+export const isOnBudget = (type: AccountType): boolean => budgetAccountTypes.includes(type);
+
+export const flagColors = ["red", "orange", "yellow", "green", "blue", "purple"] as const;
+
+export const moneyMovementSources = [
+  "manual_assign",
+  "manual_movement",
+  "category_deletion",
+  "migration",
+  "auto_assign_underfunded",
+  "auto_assign_goal_target",
+  "auto_assign_due_date",
+  "auto_assign_upcoming",
+  "auto_assign_assigned_last_month",
+  "auto_assign_spent_last_month",
+  "auto_assign_paid_last_month",
+  "auto_assign_average_assigned",
+  "auto_assign_average_spent",
+  "auto_assign_average_paid",
+  "auto_assign_set_to_zero",
+  "auto_assign_remove_surplus",
+  "auto_assign_reset",
+] as const;
+
+const currencyFormat = z.object({
+  isoCode: z.string().min(1),
+  decimalSeparator: z.string(),
+  groupSeparator: z.string(),
+  currencySymbol: z.string(),
+  symbolFirst: z.boolean(),
+  displaySymbol: z.boolean(),
+});
+
+/** A value that changes over time, keyed by the date it takes effect (YNAB's loan fields). */
+const datedSeries = <T>(value: z.ZodType<T>): z.ZodType<Record<IsoDate, T>> =>
+  z.record(f.date().schema, value);
+
+const loanDetails = z.object({
+  interestRates: datedSeries(z.int()),
+  minimumPayments: datedSeries(f.money().schema),
+  escrowAmounts: datedSeries(f.money().schema),
+});
+
+export const objectTypes = {
+  Person: objectType("Person", { id: f.id(), displayName: f.text() }),
+  Plan: objectType("Plan", {
+    id: f.id(),
+    name: f.text(),
+    ownerId: f.ref("Person"),
+    currency: f.text(),
+    currencyDecimals: { ...f.int(), schema: z.int().min(0).max(3) },
+    currencyFormat: f.json(currencyFormat),
+    dateFormat: f.text(),
+    flagNames: f.json(z.partialRecord(z.enum(flagColors), z.string().min(1))),
+    timeZone: f.text(),
+    firstMonth: f.month(),
+  }),
+  PlanMember: objectType("PlanMember", { planId: f.ref("Plan"), personId: f.ref("Person") }, [
+    "planId",
+    "personId",
+  ]),
+  Account: objectType("Account", {
+    id: f.id(),
+    planId: f.ref("Plan"),
+    name: f.text(),
+    type: f.enum(accountTypes),
+    closed: f.bool(),
+    note: optional(f.text()),
+    lastReconciledAt: optional(f.timestamp()),
+    loanDetails: optional(f.json(loanDetails)),
+  }),
+  CategoryGroup: objectType("CategoryGroup", {
+    id: f.id(),
+    planId: f.ref("Plan"),
+    name: f.text(),
+    hidden: f.bool(),
+    sortOrder: f.int(),
+    kind: f.enum(["standard", "internal", "creditCardPayments"]),
+  }),
+  Category: objectType("Category", {
+    id: f.id(),
+    planId: f.ref("Plan"),
+    groupId: f.ref("CategoryGroup"),
+    name: f.text(),
+    hidden: f.bool(),
+    sortOrder: f.int(),
+    kind: f.enum(["standard", "readyToAssignInflow", "uncategorized", "creditCardPayment"]),
+    linkedAccountId: optional(f.ref("Account")),
+    note: optional(f.text()),
+  }),
+  Payee: objectType("Payee", {
+    id: f.id(),
+    planId: f.ref("Plan"),
+    name: f.text(),
+    transferAccountId: optional(f.ref("Account")),
+    hidden: f.bool(),
+  }),
+  Transaction: objectType("Transaction", {
+    id: f.id(),
+    planId: f.ref("Plan"),
+    accountId: f.ref("Account"),
+    date: f.date(),
+    amount: f.money(),
+    payeeId: optional(f.ref("Payee")),
+    categoryId: optional(f.ref("Category")),
+    transferAccountId: optional(f.ref("Account")),
+    transferTransactionId: optional(f.ref("Transaction")),
+    memo: optional(f.text()),
+    cleared: f.enum(["uncleared", "cleared", "reconciled"]),
+    approved: f.bool(),
+    debtTransactionType: optional(
+      f.enum([
+        "payment",
+        "refund",
+        "fee",
+        "interest",
+        "escrow",
+        "balanceAdjustment",
+        "credit",
+        "charge",
+      ]),
+    ),
+    flagColor: optional(f.enum(flagColors)),
+  }),
+  Subtransaction: objectType("Subtransaction", {
+    id: f.id(),
+    transactionId: f.ref("Transaction"),
+    amount: f.money(),
+    categoryId: optional(f.ref("Category")),
+    transferAccountId: optional(f.ref("Account")),
+    transferTransactionId: optional(f.ref("Transaction")),
+    payeeId: optional(f.ref("Payee")),
+    memo: optional(f.text()),
+  }),
+  Assignment: objectType(
+    "Assignment",
+    { planId: f.ref("Plan"), categoryId: f.ref("Category"), month: f.month(), amount: f.money() },
+    ["planId", "categoryId", "month"],
+  ),
+  MoneyMovementGroup: objectType("MoneyMovementGroup", {
+    id: f.id(),
+    planId: f.ref("Plan"),
+    month: f.month(),
+    note: optional(f.text()),
+    createdAt: f.timestamp(),
+    performedBy: optional(f.text()),
+  }),
+  MoneyMovement: objectType("MoneyMovement", {
+    id: f.id(),
+    planId: f.ref("Plan"),
+    month: f.month(),
+    fromCategoryId: optional(f.ref("Category")),
+    toCategoryId: optional(f.ref("Category")),
+    amount: f.positiveMoney(),
+    movedAt: f.timestamp(),
+    note: optional(f.text()),
+    groupId: optional(f.ref("MoneyMovementGroup")),
+    performedBy: optional(f.text()),
+    source: f.enum(moneyMovementSources),
+  }),
+  MonthNote: objectType("MonthNote", { planId: f.ref("Plan"), month: f.month(), note: f.text() }, [
+    "planId",
+    "month",
+  ]),
+  Operation: objectType("Operation", {
+    id: f.id(),
+    planId: f.ref("Plan"),
+    action: f.text(),
+    actor: f.text(),
+    input: f.json(z.unknown()),
+    changes: f.json(z.unknown()),
+    appliedAt: f.timestamp(),
+  }),
+  MigrationSource: objectType(
+    "MigrationSource",
+    {
+      planId: f.ref("Plan"),
+      ynabPlanId: f.id(),
+      serverKnowledge: f.int(),
+      lastRunAt: f.timestamp(),
+    },
+    ["planId"],
+  ),
+} as const;
+
+export type ObjectTypeName = keyof typeof objectTypes;
+
+/** The whole-row validator of an Object Type, derived from its field declarations. */
+export function schemaOf(name: ObjectTypeName): z.ZodObject {
+  const fields: Record<string, FieldSpec<unknown>> = objectTypes[name].fields;
+  return z.object(
+    Object.fromEntries(Object.entries(fields).map(([key, spec]) => [key, spec.schema])),
+  );
+}
