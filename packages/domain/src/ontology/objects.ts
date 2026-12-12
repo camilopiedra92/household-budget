@@ -324,4 +324,9 @@ export interface PlanState extends PlanFacts {
   readonly moneyMovements: readonly RowOf<"MoneyMovement">[];
   /** Today in the plan's time zone (FR-014), supplied by the caller; the domain reads no clock. */
   readonly today: IsoDate;
+  /**
+   * Who acts: a person id, or `migration:ynab:<personId>` for a migration. Set by the server
+   * from the authenticated caller, never taken from the client (contracts/actions.md).
+   */
+  readonly actor: string;
 }

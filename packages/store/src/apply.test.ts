@@ -23,8 +23,8 @@ const setNote = defineAction({
     },
   ],
 });
-const loadNote = async (tx: Transaction, input: unknown): Promise<NoteState> => {
-  const { month } = input as { month: string };
+const loadNote = async (tx: Transaction, envelope: Envelope): Promise<NoteState> => {
+  const { month } = envelope.input as { month: string };
   const rows = await tx.execute<{ note: string }>(
     sql`select note from month_notes where plan_id = ${ids.plan} and month = ${month}`,
   );

@@ -34,7 +34,11 @@ export type BatchResult =
   | { readonly ok: true; readonly results: readonly ApplyResult[] }
   | { readonly ok: false; readonly index: number; readonly error: ActionError };
 
-export type StateLoader<S> = (tx: Transaction, input: unknown) => Promise<S>;
+/**
+ * Loads what an Action needs. It gets the whole envelope: the state carries who acts
+ * (PlanState.actor), which the server sets and the client never supplies.
+ */
+export type StateLoader<S> = (tx: Transaction, envelope: Envelope) => Promise<S>;
 
 class Refused extends Error {
   readonly index: number;
@@ -97,7 +101,7 @@ async function applyOne<S, I>(
     // Idempotent replay (FR-020): the first result, nothing applied again.
     return { ok: true, operationId: envelope.operationId, changes: earlier.changes };
   }
-  const state = await load(tx, envelope.input);
+  const state = await load(tx, envelope);
   const result = runAction(action, state, envelope.input);
   if (!result.ok) throw new Refused(index, result.error);
   const applied: AppliedChange[] = [];
