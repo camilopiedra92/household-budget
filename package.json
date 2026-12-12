@@ -9,7 +9,7 @@
     "check": "prettier --check . && pnpm --filter @ynab-v2/store db:verify && eslint . && tsc --noEmit && vitest run",
     "check:fast": "prettier --check . && pnpm --filter @ynab-v2/store db:verify && eslint . && tsc --noEmit && vitest run --tags-filter='!bench'",
     "format": "prettier --write .",
-    "prepare": "git config core.hooksPath .githooks",
+    "prepare": "[ \"$(git rev-parse --show-toplevel 2>/dev/null)\" = \"$PWD\" ] && git config core.hooksPath .githooks || true",
     "migrate": "pnpm --filter @ynab-v2/ynab-migration run migrate",
     "reconcile": "pnpm --filter @ynab-v2/ynab-migration run reconcile",
     "ynab-snapshot": "pnpm --filter @ynab-v2/ynab-migration run ynab-snapshot",
