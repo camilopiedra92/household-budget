@@ -16,6 +16,9 @@ const loanDetails = objectTypes.Account.fields.loanDetails.schema;
 const isCredit = (type: AccountType): boolean => creditAccountTypes.includes(type);
 const isLoan = (type: AccountType): boolean => loanAccountTypes.includes(type);
 
+/** The name YNAB gives an account's transfer payee, kept in step with the account (YR-34). */
+const transferPayeeName = (accountName: string) => `Transfer : ${accountName}`;
+
 const nameTaken = (state: PlanState, name: string, except?: string): ActionError | null =>
   state.accounts.some((a) => !a.closed && a.name === name && a.id !== except)
     ? { code: "name.taken", message: `an open account is already named ${name}` }
@@ -91,7 +94,7 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
         row: {
           id: input.transferPayeeId,
           planId,
-          name: `Transfer : ${input.name}`,
+          name: transferPayeeName(input.name),
           transferAccountId: input.accountId,
           hidden: false,
         },
@@ -184,6 +187,15 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
     );
     if (payment !== undefined && input.name !== undefined && input.name !== payment.name) {
       changes.push({ op: "update", type: "Category", row: { id: payment.id, name: input.name } });
+    }
+    // Its transfer payee carries its name too, and YNAB renames it with the account (lab
+    // session 8, 2026-12-12, docs/ynab-reference.md YR-34).
+    const payee = state.payees.find((p) => p.transferAccountId === account.id);
+    if (payee !== undefined && input.name !== undefined) {
+      const name = transferPayeeName(input.name);
+      if (name !== payee.name) {
+        changes.push({ op: "update", type: "Payee", row: { id: payee.id, name } });
+      }
     }
     return changes;
   },

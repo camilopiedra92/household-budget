@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
+import { migrationActor } from "./actor.ts";
 import { runAction } from "./define.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { recordTransaction, updateTransaction } from "./transactions.ts";
@@ -10,10 +11,11 @@ const checking = uuid(1);
 const loan = uuid(2);
 const food = uuid(3);
 const card = uuid(4);
-const state = () =>
+const state = (actor = "person-1") =>
   stateOf(
     planFacts().account(checking, "checking").account(loan, "autoLoan").categoryNamed(food).build(),
     "2026-12-12",
+    actor,
   );
 // The builder names payment categories `pay-<card>`; the input schema wants a UUID.
 const payment = uuid(5);
@@ -124,14 +126,20 @@ describe("recordTransaction (FR-014, FR-017, US4)", () => {
     });
   });
 
+  // Only the migration gives a type (YR-38): YNAB's stored one.
   it("accepts a debt type on a loan account and refuses it elsewhere (FR-017)", () => {
+    const migration = state(migrationActor("person-1"));
     expect(
       runAction(
         recordTransaction,
-        state(),
+        migration,
         tx({ accountId: loan, categoryId: null, debtTransactionType: "interest" }),
       ).ok,
     ).toBe(true);
+    expect(
+      runAction(recordTransaction, migration, tx({ debtTransactionType: "interest" })),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    // Review of a474f35 (F2): a type on a non-loan account is invalid input from anyone.
     expect(
       runAction(recordTransaction, state(), tx({ debtTransactionType: "interest" })),
     ).toMatchObject({ ok: false, error: { code: "input.invalid" } });

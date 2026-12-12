@@ -195,9 +195,10 @@ export function planToSteps(
           accountInput(a, paymentCategoryOf(a, live(categories), paymentGroupId)),
         ),
       ),
-    // createAccount makes a card's payment category visible; YNAB may have it hidden (both
-    // closed cards' were, observed 2026-12-12). A stored card keeps its stored link: a delta
-    // carries only what changed, the card, its payment category, or both.
+    // createAccount makes a card's payment category visible and unnoted; YNAB may have it
+    // hidden (both closed cards' were, observed 2026-12-12) or noted (YR-34, lab session 8).
+    // A stored card keeps its stored link: a delta carries only what changed, the card, its
+    // payment category, or both.
     ...[
       ...new Set([
         ...live(accounts).flatMap((a) => {
@@ -212,10 +213,11 @@ export function planToSteps(
           .map((c) => c.id),
       ]),
     ].flatMap((paymentId) => {
-      const hidden = categories.find((c) => c.id === paymentId)?.hidden;
-      if (hidden === undefined) return [];
-      const prior = known.categories.get(paymentId)?.hidden ?? false;
-      return hidden === prior ? [] : [step(updateCategory, { categoryId: paymentId, hidden })];
+      const ynab = categories.find((c) => c.id === paymentId);
+      if (ynab === undefined) return [];
+      const prior = known.categories.get(paymentId) ?? { hidden: false, note: null };
+      const patch = changed({ hidden: ynab.hidden, note: textOf(ynab.note) }, prior);
+      return patch === null ? [] : [step(updateCategory, { categoryId: paymentId, ...patch })];
     }),
     ...live(payees)
       .filter((p) => {
@@ -544,17 +546,19 @@ const given = <K extends string, V>(key: K, value: V | null | undefined) =>
   (value == null || value === "" ? {} : { [key]: value }) as Partial<Record<K, V>>;
 
 /**
- * A known transfer side whose account, sign or other account YNAB changed. The Action writes
- * such a side's debt type afresh (YR-38, lab L-55), so the edit gives YNAB's, which wins.
+ * A known entry whose account, sign or other account YNAB changed: the edits on which the
+ * Action writes a debt type afresh, on a transfer side or an ordinary loan entry (YR-38, lab
+ * L-55 and session 8), so the edit gives YNAB's, which wins. A transfer ending alone is no
+ * move, as in the Action; YNAB names no other account on a split part's pair, so only one it
+ * names counts.
  */
 const sideMoves = (
   t: TransactionSummaryBase,
   k: { accountId: string; amount: number; transferAccountId: string | null },
 ): boolean =>
-  t.transfer_account_id != null &&
-  (t.account_id !== k.accountId ||
-    t.transfer_account_id !== k.transferAccountId ||
-    Math.sign(t.amount) !== Math.sign(k.amount));
+  t.account_id !== k.accountId ||
+  t.amount < 0 !== k.amount < 0 ||
+  (t.transfer_account_id != null && t.transfer_account_id !== k.transferAccountId);
 
 /** JSON values compared by content, whatever their key order. */
 function canonical(value: unknown): string {

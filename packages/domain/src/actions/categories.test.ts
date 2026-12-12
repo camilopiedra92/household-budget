@@ -582,6 +582,17 @@ describe("system categories and groups (YR-34, Lab L-21)", () => {
     ).toBe("category.system");
   });
 
+  // Lab session 8 (2026-12-12, web app): a card's payment category took a note, kept after a
+  // reload; it could not be dragged out of its group, nor reordered within it.
+  it("lets a card's payment category take a note, and keeps its place", () => {
+    expect(code(runAction(updateCategory, system(), { categoryId: payment, note: "x" }))).toBe(
+      "ok",
+    );
+    expect(code(runAction(updateCategory, system(), { categoryId: payment, sortOrder: 9 }))).toBe(
+      "category.system",
+    );
+  });
+
   it("refuses a standard category created in, or moved into, a system group", () => {
     for (const groupId of [internal, cardGroup]) {
       expect(

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import type { PlanState } from "../ontology/objects.ts";
+import { migrationActor } from "./actor.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { runAction } from "./define.ts";
 import { recordTransaction, updateTransaction } from "./transactions.ts";
@@ -19,7 +20,7 @@ const food = uuid(5);
 const tx = uuid(10);
 const pair = uuid(11);
 
-function initial(): PlanState {
+function initial(actor = "person-1"): PlanState {
   const facts = planFacts()
     .account(checking, "checking")
     .account(tracking, "otherAsset")
@@ -47,6 +48,7 @@ function initial(): PlanState {
       ],
     },
     "2026-12-12",
+    actor,
   );
 }
 
@@ -64,9 +66,20 @@ const transfer = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+type Step = readonly ["record" | "update", unknown];
+
 /** Records or edits in order on one plan, failing on a refusal. */
-function run(...steps: (readonly ["record" | "update", unknown])[]) {
-  let state = initial();
+function run(...steps: Step[]) {
+  return runAs("person-1", ...steps);
+}
+
+/** As run, by the migration: the only actor that gives YNAB's stored type (YR-38). */
+function migrate(...steps: Step[]) {
+  return runAs(migrationActor("person-1"), ...steps);
+}
+
+function runAs(actor: string, ...steps: Step[]) {
+  let state = initial(actor);
   for (const [kind, input] of steps) {
     const out =
       kind === "record"
@@ -162,7 +175,187 @@ describe("a transfer side's debt type on creation (YR-38, lab L-54, L-55d)", () 
       transferAccountId: checking,
       debtTransactionType: null,
     });
-    expect(debtTypes(run(["record", entry]))[tx]).toEqual([loan, null]);
+    expect(debtTypes(migrate(["record", entry]))[tx]).toEqual([loan, null]);
+  });
+});
+
+// Every loan type alike, both tracking types never (lab session 8, 2026-12-12, API: student,
+// medical and other debt, an asset and a liability, as the personal loan and mortgage before).
+describe.each([
+  ...(
+    ["mortgage", "autoLoan", "studentLoan", "personalLoan", "medicalDebt", "otherDebt"] as const
+  ).map((type) => [type, ["payment", "charge", "charge", "credit", "credit"]] as const),
+  ...(["otherAsset", "otherLiability"] as const).map(
+    (type) => [type, [null, null, null, null, null]] as const,
+  ),
+])("the debt types of a %s (YR-38)", (type, expected) => {
+  const other = uuid(7);
+  const state = () => {
+    const facts = planFacts()
+      .account(checking, "checking")
+      .account(other, type)
+      .categoryNamed(food)
+      .build();
+    const payee = (n: number, account: string) => ({
+      id: uuid(n),
+      planId: "plan",
+      name: `Transfer : ${account}`,
+      transferAccountId: account,
+      hidden: false,
+    });
+    return stateOf({ ...facts, payees: [payee(21, checking), payee(27, other)] }, "2026-12-12");
+  };
+  const recorded = (input: Record<string, unknown>, id: string) => {
+    const out = runAction(recordTransaction, state(), {
+      transactionId: tx,
+      date: "2026-12-10",
+      categoryId: null,
+      cleared: "cleared",
+      approved: true,
+      ...input,
+    });
+    if (!out.ok) throw new Error(out.error.message);
+    return applyChanges(state(), out.changes).transactions.find((t) => t.id === id)
+      ?.debtTransactionType;
+  };
+
+  it("follows the rule on a transfer in and out and on ordinary entries out, in and zero", () => {
+    const transfer = { transferTransactionId: pair, categoryId: food };
+    expect([
+      recorded(
+        { accountId: checking, amount: -2_000, transferAccountId: other, ...transfer },
+        pair,
+      ),
+      recorded({ accountId: other, amount: -3_000, transferAccountId: checking, ...transfer }, tx),
+      recorded({ accountId: other, amount: -1_000 }, tx),
+      recorded({ accountId: other, amount: 1_000 }, tx),
+      recorded({ accountId: other, amount: 0 }, tx),
+    ]).toEqual(expected);
+  });
+});
+
+describe("an ordinary loan entry's debt type (YR-38)", () => {
+  // YNAB's API stored charge on every outflow and credit on every inflow or zero in a loan,
+  // whatever type it was given (lab session 8, 2026-12-12; the web app's fee and credit agree).
+  const ordinary = (amount: number) => ({
+    transactionId: tx,
+    accountId: loan,
+    date: "2026-12-10",
+    amount,
+    categoryId: null,
+    cleared: "cleared",
+    approved: true,
+  });
+
+  it("is charge on an outflow, credit on an inflow or zero", () => {
+    expect(debtTypes(run(["record", ordinary(-5_000)]))[tx]).toEqual([loan, "charge"]);
+    expect(debtTypes(run(["record", ordinary(5_000)]))[tx]).toEqual([loan, "credit"]);
+    expect(debtTypes(run(["record", ordinary(0)]))[tx]).toEqual([loan, "credit"]);
+  });
+
+  // YNAB's API: -4 flipped to +4 became credit; a transfer's loan side made ordinary with its
+  // sign flipped in the same edit became charge (lab session 8, 2026-12-12).
+  it("is written afresh when its sign flips", () => {
+    const flipped = run(
+      ["record", ordinary(-4_000)],
+      ["update", { transactionId: tx, amount: 4_000 }],
+    );
+    expect(debtTypes(flipped)[tx]).toEqual([loan, "credit"]);
+    const ended = run(
+      ["record", transfer({ amount: -3_000 })],
+      ["update", { transactionId: pair, transferAccountId: null, payeeId: null, amount: -3_000 }],
+    );
+    expect(debtTypes(ended)).toEqual({ [pair]: [loan, "charge"] });
+  });
+});
+
+describe("a debt type given on an entry (YR-38)", () => {
+  // YNAB's API ignores a type it is given and writes the rule's (lab session 8, 2026-12-12);
+  // its web app offers no type to choose. Only the migration gives one: YNAB's stored value.
+  // Ours refuses it from anyone else rather than drop it silently (kept ours, as for a
+  // reconciliation time).
+  it("is refused from anyone but the migration, on a record or an edit that changes it", () => {
+    const given = transfer({ debtTransactionType: null });
+    expect(runAction(recordTransaction, initial(), given)).toMatchObject({
+      ok: false,
+      error: { code: "actor.migrationOnly" },
+    });
+    const state = run(["record", transfer()]);
+    expect(
+      runAction(updateTransaction, state, { transactionId: pair, debtTransactionType: "credit" }),
+    ).toMatchObject({ ok: false, error: { code: "actor.migrationOnly" } });
+  });
+
+  // Re-check of 5f5660a (F2): outside a loan it is invalid input from anyone, on an edit too.
+  it("is invalid input on an entry outside a loan, before it is the migration's", () => {
+    const state = run(["record", transfer()]);
+    expect(
+      runAction(updateTransaction, state, { transactionId: tx, debtTransactionType: "interest" }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+  });
+
+  // Review of 22d0907 (F1): an unknown account is a missing reference, not a debt-type error.
+  it("reports an unknown account as missing when a type comes with the move", () => {
+    const state = migrate([
+      "record",
+      transfer({ accountId: loan, amount: 5_000, transferAccountId: checking }),
+    ]);
+    expect(
+      runAction(updateTransaction, state, {
+        transactionId: tx,
+        accountId: uuid(99),
+        debtTransactionType: "credit",
+      }),
+    ).toMatchObject({ ok: false, error: { code: "ref.missing" } });
+  });
+
+  it("is accepted when an edit resends the stored value, as a whole row does", () => {
+    const state = run(
+      ["record", transfer()],
+      ["update", { transactionId: pair, debtTransactionType: "payment", memo: "x" }],
+    );
+    expect(debtTypes(state)[pair]).toEqual([loan, "payment"]);
+  });
+
+  // Review of a474f35 (F1): a resent stored value is no type given, so a move still writes
+  // the rule's, on an entry and on a split part's pair.
+  it("does not hold the stored value against a move when an edit resends it", () => {
+    const entry = {
+      transactionId: tx,
+      accountId: loan,
+      date: "2026-12-10",
+      amount: -4_000,
+      categoryId: null,
+      cleared: "cleared",
+      approved: true,
+    };
+    const flipped = run(
+      ["record", entry],
+      ["update", { transactionId: tx, amount: 4_000, debtTransactionType: "charge" }],
+    );
+    expect(debtTypes(flipped)[tx]).toEqual([loan, "credit"]);
+    const parts = [
+      { subtransactionId: uuid(31), amount: -30_000, categoryId: food },
+      {
+        subtransactionId: uuid(32),
+        amount: -20_000,
+        transferAccountId: tracking,
+        transferTransactionId: pair,
+        categoryId: food,
+      },
+    ];
+    const split = {
+      ...transfer(),
+      transferAccountId: undefined,
+      transferTransactionId: undefined,
+      categoryId: undefined,
+      subtransactions: parts,
+    };
+    const moved = run(
+      ["record", split],
+      ["update", { transactionId: pair, accountId: loan, debtTransactionType: null }],
+    );
+    expect(debtTypes(moved)[pair]).toEqual([loan, "payment"]);
   });
 });
 
@@ -202,7 +395,7 @@ describe("a transfer side's debt type on an edit (YR-38, lab L-55)", () => {
       transferAccountId: checking,
       debtTransactionType: null,
     });
-    const state = run(["record", entry], ["update", { transactionId: tx, memo: "changed" }]);
+    const state = migrate(["record", entry], ["update", { transactionId: tx, memo: "changed" }]);
     expect(debtTypes(state)[tx]).toEqual([loan, null]);
   });
 
@@ -251,7 +444,7 @@ describe("a debt type given on a split part's pair (FR-017, YR-33)", () => {
   });
 
   it("is taken on its own side in a loan: the migration gives YNAB's", () => {
-    const state = run(
+    const state = migrate(
       ["record", splitInto(loan)],
       ["update", { transactionId: pair, debtTransactionType: null, sideOnly: true }],
     );
@@ -259,7 +452,7 @@ describe("a debt type given on a split part's pair (FR-017, YR-33)", () => {
   });
 
   it("is refused outside a loan account, as on any entry", () => {
-    const state = run(["record", splitInto(tracking)]);
+    const state = migrate(["record", splitInto(tracking)]);
     expect(
       runAction(updateTransaction, state, { transactionId: pair, debtTransactionType: "payment" }),
     ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
@@ -317,7 +510,7 @@ describe("a transfer side made ordinary keeps its debt type (YR-38)", () => {
   });
 
   it("takes the type the edit gives, none included", () => {
-    const state = run(
+    const state = migrate(
       ["record", transfer()],
       [
         "update",
@@ -347,7 +540,7 @@ describe("an entry that becomes a transfer takes the rule's debt type (YR-38)", 
   });
 
   it("gets charge when a plain loan outflow becomes a transfer out of the loan", () => {
-    const state = run(
+    const state = migrate(
       ["record", plainLoan(-50_000, "interest")],
       [
         "update",
@@ -363,7 +556,7 @@ describe("an entry that becomes a transfer takes the rule's debt type (YR-38)", 
   });
 
   it("gets payment when a plain loan entry becomes a transfer into the loan", () => {
-    const state = run(
+    const state = migrate(
       ["record", plainLoan(-50_000, "charge")],
       [
         "update",
@@ -380,7 +573,7 @@ describe("an entry that becomes a transfer takes the rule's debt type (YR-38)", 
   });
 
   it("is not refused for a type the edit never gave when the entry leaves the loan", () => {
-    const state = run(
+    const state = migrate(
       ["record", plainLoan(-50_000, "interest")],
       [
         "update",
@@ -396,7 +589,11 @@ describe("an entry that becomes a transfer takes the rule's debt type (YR-38)", 
     expect(debtTypes(state)).toEqual({ [tx]: [checking, null], [pair]: [loan, "payment"] });
   });
 
-  it("carries none on a zero amount (ours: no sign to follow, not observed)", () => {
-    expect(debtTypes(run(["record", transfer({ amount: 0 })]))[pair]).toEqual([loan, null]);
+  // YNAB's API, a zero transfer entered on either side: the loan side is payment (lab
+  // session 8, 2026-12-12). The test said none, an assumption the lab disproved.
+  it("is payment on a zero transfer's loan side, entered on either side", () => {
+    expect(debtTypes(run(["record", transfer({ amount: 0 })]))[pair]).toEqual([loan, "payment"]);
+    const fromLoan = transfer({ accountId: loan, amount: 0, transferAccountId: checking });
+    expect(debtTypes(run(["record", fromLoan]))[tx]).toEqual([loan, "payment"]);
   });
 });
