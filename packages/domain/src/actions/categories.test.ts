@@ -186,6 +186,43 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     });
   });
 
+  it("reassigns money without leaving a zero assignment, and refuses an unsafe sum (review F5)", () => {
+    const target = uuid(40);
+    const facts = planFacts()
+      .categoryNamed(food)
+      .categoryNamed(target)
+      .assign(food, "2026-02", 30_000)
+      .assign(target, "2026-02", -30_000)
+      .build();
+    const input = {
+      categoryId: food,
+      reassignTo: target,
+      movementIds: [uuid(41)],
+      movedAt: "2026-03-12T10:00:00.000Z",
+    };
+    const result = runAction(deleteCategory, stateOf(facts), input);
+    expect(result.ok && result.changes.filter((c) => c.type === "Assignment")).toEqual([
+      {
+        op: "delete",
+        type: "Assignment",
+        key: { planId: "plan", categoryId: target, month: "2026-02" },
+      },
+      {
+        op: "delete",
+        type: "Assignment",
+        key: { planId: "plan", categoryId: food, month: "2026-02" },
+      },
+    ]);
+    const huge = {
+      ...facts,
+      assignments: facts.assignments.map((a) => ({ ...a, amount: money(Number.MAX_SAFE_INTEGER) })),
+    };
+    expect(runAction(deleteCategory, stateOf(huge), input)).toMatchObject({
+      ok: false,
+      error: { code: "amount.unsafe" },
+    });
+  });
+
   it("refuses to delete a system category or a non-empty group", () => {
     const state = base();
     expect(

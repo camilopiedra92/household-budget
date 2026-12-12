@@ -242,6 +242,20 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
         };
       }
     }
+    if (input.reassignTo !== undefined) {
+      const target = input.reassignTo;
+      const unsafe = state.assignments.some((a) => {
+        if (a.categoryId !== id) return false;
+        const existing = state.assignments.find(
+          (x) => x.categoryId === target && x.month === a.month,
+        );
+        const sum = BigInt(a.amount) + BigInt(existing?.amount ?? 0);
+        return sum > BigInt(Number.MAX_SAFE_INTEGER) || sum < -BigInt(Number.MAX_SAFE_INTEGER);
+      });
+      if (unsafe) {
+        return { code: "amount.unsafe", message: "the merged assignment would not be exact" };
+      }
+    }
     const needed = state.assignments.filter((a) => a.categoryId === id && a.amount !== 0).length;
     return input.movementIds.length < needed
       ? { code: "input.invalid", message: `${String(needed)} movement ids are needed` }
@@ -271,14 +285,20 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
         const existing = state.assignments.find(
           (x) => x.categoryId === target && x.month === a.month,
         );
+        if (existing === undefined) {
+          changes.push({ op: "insert", type: "Assignment", row: { ...a, categoryId: target } });
+          continue;
+        }
+        const amount = add(existing.amount, a.amount, `category ${target}`);
+        // Assignment.amount is never 0: a sum of zero removes the row (review F5, 2026-12-12).
         changes.push(
-          existing === undefined
-            ? { op: "insert", type: "Assignment", row: { ...a, categoryId: target } }
-            : {
-                op: "update",
+          amount === 0
+            ? {
+                op: "delete",
                 type: "Assignment",
-                row: { ...existing, amount: add(existing.amount, a.amount, `category ${target}`) },
-              },
+                key: { planId: existing.planId, categoryId: target, month: existing.month },
+              }
+            : { op: "update", type: "Assignment", row: { ...existing, amount } },
         );
       }
     }

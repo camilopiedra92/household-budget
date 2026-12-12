@@ -153,8 +153,13 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
     if (input.loanDetails != null && !isLoan(account.type)) {
       return { code: "input.invalid", message: "only loan accounts have loan details (FR-005)" };
     }
+    // An account that is, or becomes, open must not share an open account's name: renaming and
+    // reopening both count (review F3, 2026-12-12).
     const closed = input.closed ?? account.closed;
-    return !closed && input.name !== undefined ? nameTaken(state, input.name, account.id) : null;
+    const renamedOrReopened = input.name !== undefined || account.closed;
+    return !closed && renamedOrReopened
+      ? nameTaken(state, input.name ?? account.name, account.id)
+      : null;
   },
   apply: (state, input): FactChange[] => {
     const account = state.accounts.find((a) => a.id === input.accountId);

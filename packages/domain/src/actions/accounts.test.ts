@@ -123,6 +123,25 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
     });
   });
 
+  it("refuses to reopen an account whose name an open account now uses (review F3)", () => {
+    const old = uuid(14);
+    const fresh = uuid(15);
+    const facts = planFacts().account(old, "savings").account(fresh, "savings").build();
+    const state = stateOf({
+      ...facts,
+      accounts: facts.accounts.map((a) =>
+        a.id === old ? { ...a, name: "Savings", closed: true } : { ...a, name: "Savings" },
+      ),
+    });
+    expect(runAction(updateAccount, state, { accountId: old, closed: false })).toMatchObject({
+      ok: false,
+      error: { code: "name.taken" },
+    });
+    expect(
+      runAction(updateAccount, state, { accountId: old, closed: false, name: "Old savings" }).ok,
+    ).toBe(true);
+  });
+
   it("closes and renames an account, keeping the name rule", () => {
     const a = uuid(12);
     const b = uuid(13);
