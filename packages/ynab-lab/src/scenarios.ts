@@ -1002,4 +1002,39 @@ export const scenarios: readonly Scenario[] = [
       "next Ready to Assign delta": 0,
     },
   },
+  {
+    id: "L-46",
+    question: "R8: how far past this month does YNAB's month list reach?",
+    categories: [],
+    steps: [],
+    readings: [{ label: "months ahead", kind: "monthsAhead" }],
+    // Predicted before the run (2026-12-12): 1, the month after today (R8).
+    // Observed 2026-12-12, lab session 4d: the web app's month arrow stops at the month after
+    // today, and assigning three months ahead through the API is refused with 404.2.
+    expected: { "months ahead": 1 },
+  },
+  {
+    id: "L-47",
+    question: "R8: does assigning in a month enable the month after it?",
+    categories: ["X"],
+    steps: [{ kind: "assign", category: "X", amount: 10_000, month: "next" }],
+    readings: [{ label: "months ahead", kind: "monthsAhead" }],
+    // Predicted before the run (2026-12-12, from the owner): 2, the month after next is enabled.
+    // Observed 2026-12-12, lab session 4d: 2; the API's last_month became that month.
+    expected: { "months ahead": 2 },
+  },
+  {
+    id: "L-48",
+    question: "R8: does a month enabled by an assignment stay once that assignment is cleared?",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 10_000, month: "next" },
+      { kind: "assign", category: "X", amount: 0, month: "next" },
+    ],
+    readings: [{ label: "months ahead", kind: "monthsAhead" }],
+    // Predicted before the run (2026-12-12): 2, it stays (the 2026-02-09 export listed months
+    // past its last assignment).
+    // Observed 2026-12-12, lab session 4d: 2, as predicted.
+    expected: { "months ahead": 2 },
+  },
 ];

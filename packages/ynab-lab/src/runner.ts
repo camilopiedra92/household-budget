@@ -25,7 +25,7 @@ export type Step =
       readonly kind: "assign";
       readonly category: string;
       readonly amount: number;
-      readonly month?: "previous" | "this";
+      readonly month?: MonthRef;
     }
   | {
       readonly kind: "transaction";
@@ -64,7 +64,9 @@ export type Reading =
       readonly month: MonthRef;
       readonly field: CategoryField;
     }
-  | { readonly label: string; readonly kind: "readyToAssignDelta"; readonly month: MonthRef };
+  | { readonly label: string; readonly kind: "readyToAssignDelta"; readonly month: MonthRef }
+  /** How many months past this one the plan's month list reaches. */
+  | { readonly label: string; readonly kind: "monthsAhead" };
 
 export interface Scenario {
   readonly id: string;
@@ -119,6 +121,10 @@ const shiftMonth = (month: string, delta: number): string => {
   const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + delta;
   return `${String(Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, "0")}-01`;
 };
+const monthsBetween = (from: string, to: string): number =>
+  (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 +
+  Number(to.slice(5, 7)) -
+  Number(from.slice(5, 7));
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function cleanPlan(
@@ -152,7 +158,7 @@ export async function runScenario(
   const firstMonth = await client.firstMonth(options.planId);
   const usesPrevious =
     scenario.steps.some((s) => s.month === "previous") ||
-    scenario.readings.some((r) => r.month === "previous");
+    scenario.readings.some((r) => "month" in r && r.month === "previous");
   if (usesPrevious && months.previous < firstMonth) {
     return {
       id: scenario.id,
@@ -243,6 +249,10 @@ export async function runScenario(
     };
     const values: Record<string, number> = {};
     for (const reading of scenario.readings) {
+      if (reading.kind === "monthsAhead") {
+        values[reading.label] = monthsBetween(thisMonth, await client.lastMonth(options.planId));
+        continue;
+      }
       const monthData = await monthReading(reading.month);
       if (reading.kind === "readyToAssignDelta") {
         values[reading.label] = monthData.toBeBudgeted - baseline[reading.month];

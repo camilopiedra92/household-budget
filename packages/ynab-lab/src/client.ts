@@ -77,6 +77,8 @@ export interface LabClient {
   requestCount(): number;
   /** The plan's first month, `YYYY-MM-01`: YNAB answers 404 for any month before it. */
   firstMonth(planId: string): Promise<string>;
+  /** The last month in the plan's month list, `YYYY-MM-01`. */
+  lastMonth(planId: string): Promise<string>;
 }
 
 export function createLabClient(config: LabConfig): LabClient {
@@ -108,6 +110,16 @@ export function createLabClient(config: LabConfig): LabClient {
       const first = response.data.plans.find((p) => p.id === planId)?.first_month;
       if (first === undefined) throw new Error(`YNAB lists no first month for plan ${planId}`);
       return first;
+    },
+    async lastMonth(planId) {
+      guard(planId);
+      const listed = (await call(() => months.getPlanMonths(planId))).data.months;
+      const last = listed
+        .map((m) => m.month)
+        .sort()
+        .at(-1);
+      if (last === undefined) throw new Error(`YNAB lists no months for plan ${planId}`);
+      return last;
     },
     async accounts(planId) {
       guard(planId);
