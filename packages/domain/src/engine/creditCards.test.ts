@@ -315,6 +315,39 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect(r.nextReadyToAssignDelta).toBe(-50_000);
   });
 
+  // A transfer part of a split on a card counts as the whole transfer it would be (L-50, L-51,
+  // observed 2026-12-12). The engine ignored such parts before.
+  it("counts a cash advance made as a split part like the whole transfer (YR-10, L-50)", () => {
+    const r = read(
+      plan()
+        .assign("X", "2026-12", 30_000)
+        .transaction("A", "2026-12-05", -50_000, null, { id: "advance" })
+        .split("advance", [
+          { amount: -30_000, category: "X" },
+          { amount: -20_000, category: null, transferAccountId: "checking" },
+        ])
+        .transaction("checking", "2026-12-05", 20_000, null, { transferAccountId: "A" }),
+    );
+    expect([r.available("X"), r.paymentAvailable("A")]).toEqual([0, 30_000]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([-10_000, -10_000]);
+  });
+
+  it("counts a payment into a card made as split parts like the whole transfer (YR-10, L-51)", () => {
+    const r = read(
+      plan()
+        .transaction("A", "2026-12-01", -50_000, "X")
+        .transaction("A", "2026-12-05", 50_000, null, { id: "payment" })
+        .split("payment", [
+          { amount: 30_000, category: null, transferAccountId: "checking" },
+          { amount: 20_000, category: null, transferAccountId: "checking" },
+        ])
+        .transaction("checking", "2026-12-05", -30_000, null, { transferAccountId: "A" })
+        .transaction("checking", "2026-12-05", -20_000, null, { transferAccountId: "A" }),
+    );
+    expect([r.available("X"), r.paymentAvailable("A")]).toEqual([-50_000, -50_000]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -50_000]);
+  });
+
   it("a refund of 40 on a card that owes it returns 40 from the payment category (US1-AS10)", () => {
     const r = read(
       plan()

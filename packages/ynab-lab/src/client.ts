@@ -46,6 +46,7 @@ export interface NewTransaction {
   readonly subtransactions?: readonly {
     readonly amount: number;
     readonly categoryId?: string | null;
+    readonly transferAccountId?: string;
     readonly memo?: string;
   }[];
 }
@@ -190,17 +191,25 @@ export function createLabClient(config: LabConfig): LabClient {
     },
     async createTransaction(planId, t) {
       guard(planId);
-      // A transfer is a transaction whose payee is the destination account's transfer payee.
-      let transferPayeeId: string | undefined;
-      if (t.transferAccountId !== undefined) {
+      // A transfer, whole or a split part, is one whose payee is the destination account's
+      // transfer payee.
+      const wanted = [
+        t.transferAccountId,
+        ...(t.subtransactions ?? []).map((s) => s.transferAccountId),
+      ].filter((a) => a !== undefined);
+      const payees = new Map<string, string>();
+      if (wanted.length > 0) {
         const listed = await call(() => accounts.getAccounts(planId));
-        transferPayeeId =
-          listed.data.accounts.find((a) => a.id === t.transferAccountId)?.transfer_payee_id ??
-          undefined;
-        if (transferPayeeId === undefined) {
-          throw new YnabApiError("local", `no transfer payee for account ${t.transferAccountId}`);
-        }
+        for (const a of listed.data.accounts) payees.set(a.id, a.transfer_payee_id ?? "");
       }
+      const payeeOf = (accountId: string) => {
+        const payee = payees.get(accountId);
+        if (payee === undefined || payee === "")
+          throw new YnabApiError("local", `no transfer payee for account ${accountId}`);
+        return payee;
+      };
+      const transferPayeeId =
+        t.transferAccountId === undefined ? undefined : payeeOf(t.transferAccountId);
       const response = await call(() =>
         transactions.createTransaction(planId, {
           transaction: {
@@ -218,6 +227,9 @@ export function createLabClient(config: LabConfig): LabClient {
                   subtransactions: t.subtransactions.map((s) => ({
                     amount: s.amount,
                     category_id: s.categoryId ?? null,
+                    ...(s.transferAccountId === undefined
+                      ? {}
+                      : { payee_id: payeeOf(s.transferAccountId) }),
                     ...(s.memo === undefined ? {} : { memo: s.memo }),
                   })),
                 }),

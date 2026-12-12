@@ -38,7 +38,11 @@ export type Step =
       readonly category?: CategoryRef;
       readonly transferTo?: AccountRef;
       readonly approved?: boolean;
-      readonly splits?: readonly { readonly amount: number; readonly category?: CategoryRef }[];
+      readonly splits?: readonly {
+        readonly amount: number;
+        readonly category?: CategoryRef;
+        readonly transferTo?: AccountRef;
+      }[];
     };
 
 type CategoryField = "budgeted" | "activity" | "balance";
@@ -232,6 +236,9 @@ export async function runScenario(
             subtransactions: step.splits.map((split) => ({
               amount: split.amount,
               categoryId: categoryId(split.category),
+              ...(split.transferTo === undefined
+                ? {}
+                : { transferAccountId: accountId(split.transferTo) }),
             })),
           }),
     };

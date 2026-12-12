@@ -88,14 +88,26 @@ export class CardLedger {
         day.outflows.push({ categoryId: flow.categoryId, amount: neg(flow.amount) });
       } else if (flow.amount > 0) day.inflows.push(flow.amount);
     }
-    const split = new Set(facts.subtransactions.map((p) => p.transactionId));
-    for (const t of facts.transactions) {
-      if (!this.cards.has(t.accountId) || t.transferAccountId === null) continue;
-      if (split.has(t.id))
-        throw new UnsettledRule("C-7", `split with a transfer part on card ${t.accountId}`);
-      // A categorised transfer (to a tracking or loan account) is already a flow.
-      if (t.categoryId === null)
-        dayOf(t.accountId, t.date).transfers.push({ amount: t.amount, other: t.transferAccountId });
+    // A categorised transfer (to a tracking or loan account) is already a flow. A split part
+    // that is a transfer counts as the whole transfer it would be (YR-10, Lab L-50, L-51);
+    // the Action never lets a split's parent itself be a transfer.
+    const parents = new Map(facts.transactions.map((t) => [t.id, t]));
+    const legs = [
+      ...facts.transactions.map((t) => ({ ...t, transactionId: t.id })),
+      ...facts.subtransactions.flatMap((p) => {
+        const parent = parents.get(p.transactionId);
+        return parent === undefined
+          ? []
+          : [{ ...p, accountId: parent.accountId, date: parent.date }];
+      }),
+    ];
+    for (const leg of legs) {
+      if (!this.cards.has(leg.accountId) || leg.transferAccountId === null) continue;
+      if (leg.categoryId === null)
+        dayOf(leg.accountId, leg.date).transfers.push({
+          amount: leg.amount,
+          other: leg.transferAccountId,
+        });
     }
     for (const list of this.days.values()) {
       list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -184,6 +196,8 @@ export class CardLedger {
             throw new UnsettledRule("YR-35", `outflow beyond the credit of card ${card}`);
           balance = add(balance, amount, `card ${card}`);
         }
+        // Transfers come last on their date: spending and a payment on one date leave Ready
+        // to Assign untouched, the payment never beyond a debt that date creates (L-52).
         for (const t of day.transfers) {
           readyToAssign = add(
             readyToAssign,

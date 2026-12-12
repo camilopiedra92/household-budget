@@ -46,6 +46,8 @@ function fakeClient(readings: MonthReading[], firstMonth = "2026-12-01", lastMon
     createTransaction: (_plan, t: NewTransaction) => {
       calls.push(`create ${String(t.amount)}`);
       calls.push(`dated ${t.date}`);
+      for (const part of t.subtransactions ?? [])
+        calls.push(`part ${String(part.amount)} to ${part.transferAccountId ?? "none"}`);
       transactions = [
         ...transactions,
         { id: `t${String(transactions.length)}`, memo: t.memo ?? null },
@@ -232,5 +234,29 @@ describe("lab scenario runner (T017b)", () => {
     );
     expect(calls).toContain("dated 2026-12-01");
     expect(calls).toContain("dated 2026-12-12");
+  });
+
+  it("makes a split part a transfer to the account it names", async () => {
+    const { client, calls } = fakeClient([month(0, { activity: 0, balance: 0 })]);
+    await runScenario(
+      client,
+      {
+        ...scenario("pending"),
+        steps: [
+          {
+            kind: "transaction",
+            account: "cardA",
+            amount: -50_000,
+            splits: [
+              { amount: -30_000, category: "X" },
+              { amount: -20_000, transferTo: "checking" },
+            ],
+          },
+        ],
+      },
+      options,
+    );
+    expect(calls).toContain("part -30000 to none");
+    expect(calls).toContain("part -20000 to acc-checking");
   });
 });

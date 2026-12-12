@@ -1037,4 +1037,108 @@ export const scenarios: readonly Scenario[] = [
     // Observed 2026-12-12, lab session 4d: 2, as predicted.
     expected: { "months ahead": 2 },
   },
+  {
+    id: "L-50",
+    question: "YR-10: a cash advance as a split part on a card",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 30_000 },
+      {
+        kind: "transaction",
+        account: "cardA",
+        amount: -50_000,
+        day: 5,
+        splits: [
+          { amount: -30_000, category: "X" },
+          { amount: -20_000, transferTo: "checking" },
+        ],
+      },
+    ],
+    readings: [
+      { label: "X available", kind: "category", category: "X", month: "this", field: "balance" },
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Predicted before the run (2026-12-12): as the unsplit L-7 shape, X 0, payment +30, Ready to Assign -10 this month and next
+    // Observed 2026-12-12, lab session 5: as predicted.
+    expected: {
+      "X available": 0,
+      "Card A payment available": 30000,
+      "Ready to Assign delta": -10000,
+      "next Ready to Assign delta": -10000,
+    },
+  },
+  {
+    id: "L-51",
+    question: "YR-10: a payment into a card in debt as split parts on the card",
+    categories: ["X"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "X", day: 1 },
+      {
+        kind: "transaction",
+        account: "cardA",
+        amount: 50_000,
+        day: 5,
+        splits: [
+          { amount: 30_000, transferTo: "checking" },
+          { amount: 20_000, transferTo: "checking" },
+        ],
+      },
+    ],
+    readings: [
+      { label: "X available", kind: "category", category: "X", month: "this", field: "balance" },
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Predicted before the run (2026-12-12): as L-39 unsplit, X -50, payment -50, Ready to Assign 0 this month, -50 next
+    // Observed 2026-12-12, lab session 5: as predicted.
+    expected: {
+      "X available": -50000,
+      "Card A payment available": -50000,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": -50000,
+    },
+  },
+  {
+    id: "L-52",
+    question: "YR-35: funded card spending and a payment from checking on the same date",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 100_000 },
+      { kind: "transaction", account: "cardA", amount: -100_000, category: "X", day: 5 },
+      { kind: "transaction", account: "checking", amount: -100_000, transferTo: "cardA", day: 5 },
+    ],
+    readings: [
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Predicted before the run (2026-12-12), the engine's order (categorised amounts before transfers): payment 0, Ready to Assign -100 this month and next. Payment first would give 0 and 0.
+    // Observed 2026-12-12, lab session 5: as predicted.
+    expected: {
+      "Card A payment available": 0,
+      "Ready to Assign delta": -100000,
+      "next Ready to Assign delta": -100000,
+    },
+  },
 ];
