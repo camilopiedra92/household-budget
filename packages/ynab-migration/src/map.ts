@@ -11,6 +11,13 @@ import {
   updatePlanSettings,
   updateTransaction,
   upsertPayee,
+  deleteAccount,
+  deleteCategory,
+  deleteCategoryGroup,
+  deletePayee,
+  deleteTransaction,
+  updateCategory,
+  updateCategoryGroup,
   assign,
   recordMigrationRun,
   recordMoneyMovement,
@@ -28,6 +35,8 @@ import type {
   MoneyMovement,
   MoneyMovementGroup,
   CategoryBase,
+  CategoryGroup,
+  CurrencyFormat,
   PlanDetail,
   SubTransactionBase,
   TransactionSummaryBase,
@@ -89,117 +98,125 @@ function one<T>(rows: readonly T[], what: string): T {
   return only;
 }
 
+/** What a run compares YNAB with: the stored plan, or nothing on a first migration. */
+function knownOf(stored: PlanState | null) {
+  const byId = <T extends { id: string }>(rows: readonly T[] | undefined) =>
+    new Map((rows ?? []).map((r) => [r.id, r]));
+  return {
+    groups: byId(stored?.categoryGroups),
+    categories: byId(stored?.categories),
+    accounts: byId(stored?.accounts),
+    payees: byId(stored?.payees),
+    transactions: byId(stored?.transactions),
+    parts: stored?.subtransactions ?? [],
+    assigned: new Map(
+      (stored?.assignments ?? []).map((a) => [`${a.categoryId}/${a.month}`, Number(a.amount)]),
+    ),
+    movements: new Set((stored?.moneyMovements ?? []).map((m) => m.id)),
+    movementGroups: new Set((stored?.moneyMovementGroups ?? []).map((g) => g.id)),
+    notes: new Map((stored?.monthNotes ?? []).map((n) => [String(n.month), n.note])),
+  };
+}
+type Known = ReturnType<typeof knownOf>;
+
 /**
- * Maps a YNAB plan read in full to the Actions that create it here (FR-022), keeping YNAB's
- * ids. Deleted rows are left out of a first migration: they hold no live facts.
+ * Maps a YNAB read to the Actions that bring the stored plan to it (FR-022, FR-023), keeping
+ * YNAB's ids. With nothing stored it creates the plan; otherwise it maps only what differs,
+ * whether YNAB sent the whole plan or a delta. Creations and edits come first and deletions
+ * last, transactions before the categories, groups, payees and accounts they refer to.
+ * Recording the run closes it.
  */
-export function planToSteps(read: YnabRead, options: MigrationOptions): MigrationStep[] {
+export function planToSteps(
+  read: YnabRead,
+  options: MigrationOptions,
+  stored: PlanState | null = null,
+): MigrationStep[] {
   const { plan } = read;
-  const groups = live(plan.category_groups);
-  const categories = live(plan.categories);
-  const internal = (name: string) =>
-    one(
-      categories.filter((c) => c.internal && c.name === name),
-      `internal category "${name}"`,
-    );
-  const readyToAssign = internal(ynabNames.readyToAssign);
-  const uncategorized = internal(ynabNames.uncategorized);
-  const paymentGroup = groups.find((g) => !g.internal && g.name === ynabNames.paymentGroup);
-  const userGroups = groups.filter((g) => !g.internal && g !== paymentGroup);
-  const format = plan.currency_format;
-  if (format == null) throw new MigrationRefused("the YNAB plan has no currency format");
+  const known = knownOf(stored);
+  const start = stored === null ? [createPlanStep(plan, options)] : [];
+  const groups = plan.category_groups ?? [];
+  const categories = plan.categories ?? [];
+  const paymentGroupId =
+    stored?.categoryGroups.find((g) => g.kind === "creditCardPayments")?.id ??
+    live(groups).find((g) => !g.internal && g.name === ynabNames.paymentGroup)?.id;
+  const userGroups = groups.filter((g) => !g.internal && g.id !== paymentGroupId);
+  const userCategories = categories.filter(
+    (c) => !c.internal && c.category_group_id !== paymentGroupId,
+  );
+  const accounts = plan.accounts ?? [];
+  const payees = (plan.payees ?? []).filter((p) => p.transfer_account_id == null);
+  const transactions = transactionSteps(plan.transactions ?? [], plan.subtransactions ?? [], known);
 
   return [
-    step(createPlan, {
-      planId: plan.id,
-      ownerId: options.ownerId,
-      name: plan.name,
-      currency: format.iso_code,
-      currencyDecimals: format.decimal_digits,
-      currencyFormat: {
-        isoCode: format.iso_code,
-        decimalSeparator: format.decimal_separator,
-        groupSeparator: format.group_separator,
-        currencySymbol: format.currency_symbol,
-        symbolFirst: format.symbol_first,
-        displaySymbol: format.display_symbol,
-      },
-      dateFormat: plan.date_format?.format ?? "YYYY-MM-DD",
-      timeZone: options.timeZone,
-      firstMonth: yearMonth((plan.first_month ?? "").slice(0, 7)),
-      internalGroupId: readyToAssign.category_group_id,
-      readyToAssignCategoryId: readyToAssign.id,
-      uncategorizedCategoryId: uncategorized.id,
-    }),
-    ...userGroups.flatMap((group, groupOrder) => [
-      step(createCategoryGroup, {
-        groupId: group.id,
-        name: group.name,
-        hidden: group.hidden,
-        sortOrder: groupOrder,
-      }),
-      ...categories
-        .filter((c) => c.category_group_id === group.id)
-        .map((c, order) =>
-          step(createCategory, {
-            categoryId: c.id,
-            groupId: group.id,
-            name: c.name,
-            hidden: c.hidden,
-            sortOrder: order,
-            ...(c.note == null || c.note === "" ? {} : { note: c.note }),
-          }),
+    ...start,
+    ...categoryTreeSteps(userGroups, userCategories, known),
+    ...live(accounts)
+      .filter((a) => !known.accounts.has(a.id))
+      .map((a) =>
+        step(
+          createAccount,
+          accountInput(a, paymentCategoryOf(a, live(categories), paymentGroupId)),
         ),
-    ]),
-    ...live(plan.accounts).map((a) =>
-      step(createAccount, accountInput(a, paymentCategoryOf(a, categories, paymentGroup?.id))),
-    ),
-    ...live(plan.payees)
-      .filter((p) => p.transfer_account_id == null)
+      ),
+    ...live(payees)
+      .filter((p) => {
+        const k = known.payees.get(p.id);
+        return k?.name !== p.name || k.hidden !== p.hidden;
+      })
       .map((p) => step(upsertPayee, { payeeId: p.id, name: p.name, hidden: p.hidden })),
-    ...transactionSteps(live(plan.transactions), live(plan.subtransactions)),
-    ...assignSteps(plan, options.now),
-    ...read.moneyMovementGroups.map((g) =>
-      step(recordMoneyMovementGroup, {
-        groupId: g.id,
-        month: yearMonth(g.month.slice(0, 7)),
-        ...given("note", g.note),
-        createdAt: g.group_created_at,
-        ...given("performedBy", g.performed_by_user_id),
-      }),
-    ),
-    ...read.moneyMovements.map((m) =>
-      step(recordMoneyMovement, {
-        movementId: m.id,
-        month: yearMonth((m.month ?? "").slice(0, 7)),
-        fromCategoryId: m.from_category_id ?? null,
-        toCategoryId: m.to_category_id ?? null,
-        amount: money(m.amount),
-        movedAt: m.moved_at ?? "",
-        // Every migrated movement is marked as such; YNAB's own kind is not in the API (YR-29).
-        source: "migration",
-        ...given("note", m.note),
-        ...given("groupId", m.money_movement_group_id),
-        ...given("performedBy", m.performed_by_user_id),
-      }),
-    ),
-    ...live(plan.months).flatMap((m) =>
-      m.note == null || m.note === ""
-        ? []
-        : [step(setMonthNote, { month: yearMonth(m.month.slice(0, 7)), note: m.note })],
-    ),
-    ...live(plan.accounts).flatMap((a) =>
-      !a.closed && a.last_reconciled_at == null
-        ? []
-        : [
-            step(updateAccount, {
-              accountId: a.id,
-              ...(a.closed ? { closed: true } : {}),
-              ...given("lastReconciledAt", a.last_reconciled_at),
-            }),
-          ],
-    ),
-    ...flagNameSteps(live(plan.transactions)),
+    ...transactions.writes,
+    ...assignSteps(plan, known, options.now),
+    ...read.moneyMovementGroups
+      .filter((g) => !known.movementGroups.has(g.id))
+      .map((g) =>
+        step(recordMoneyMovementGroup, {
+          groupId: g.id,
+          month: yearMonth(g.month.slice(0, 7)),
+          ...given("note", g.note),
+          createdAt: g.group_created_at,
+          ...given("performedBy", g.performed_by_user_id),
+        }),
+      ),
+    ...read.moneyMovements
+      .filter((m) => !known.movements.has(m.id))
+      .map((m) =>
+        step(recordMoneyMovement, {
+          movementId: m.id,
+          month: yearMonth((m.month ?? "").slice(0, 7)),
+          fromCategoryId: m.from_category_id ?? null,
+          toCategoryId: m.to_category_id ?? null,
+          amount: money(m.amount),
+          movedAt: m.moved_at ?? "",
+          // Every migrated movement is marked as such; YNAB's own kind is not in the API (YR-29).
+          source: "migration",
+          ...given("note", m.note),
+          ...given("groupId", m.money_movement_group_id),
+          ...given("performedBy", m.performed_by_user_id),
+        }),
+      ),
+    ...live(plan.months).flatMap((m) => {
+      const month = yearMonth(m.month.slice(0, 7));
+      // An empty note removes the month's note (setMonthNote).
+      const note = textOf(m.note) ?? "";
+      return note === (known.notes.get(month) ?? "") ? [] : [step(setMonthNote, { month, note })];
+    }),
+    ...live(accounts).flatMap((a) => accountStateSteps(a, known)),
+    ...settingsSteps(plan, stored),
+    ...transactions.deletes,
+    ...userCategories
+      .filter((c) => c.deleted && known.categories.get(c.id)?.deleted === false)
+      .map((c) =>
+        step(deleteCategory, { categoryId: c.id, movementIds: [], movedAt: options.now }),
+      ),
+    ...userGroups
+      .filter((g) => g.deleted && known.groups.get(g.id)?.deleted === false)
+      .map((g) => step(deleteCategoryGroup, { groupId: g.id })),
+    ...payees
+      .filter((p) => p.deleted && known.payees.has(p.id))
+      .map((p) => step(deletePayee, { payeeId: p.id })),
+    ...accounts
+      .filter((a) => a.deleted && known.accounts.has(a.id))
+      .map((a) => step(deleteAccount, { accountId: a.id })),
     step(recordMigrationRun, {
       ynabPlanId: plan.id,
       serverKnowledge: read.serverKnowledge,
@@ -208,25 +225,134 @@ export function planToSteps(read: YnabRead, options: MigrationOptions): Migratio
   ];
 }
 
+function createPlanStep(plan: PlanDetail, options: MigrationOptions): MigrationStep {
+  const categories = live(plan.categories);
+  const internal = (name: string) =>
+    one(
+      categories.filter((c) => c.internal && c.name === name),
+      `internal category "${name}"`,
+    );
+  const readyToAssign = internal(ynabNames.readyToAssign);
+  const uncategorized = internal(ynabNames.uncategorized);
+  const format = plan.currency_format;
+  if (format == null) throw new MigrationRefused("the YNAB plan has no currency format");
+  return step(createPlan, {
+    planId: plan.id,
+    ownerId: options.ownerId,
+    name: plan.name,
+    currency: format.iso_code,
+    currencyDecimals: format.decimal_digits,
+    currencyFormat: currencyFormatOf(format),
+    dateFormat: plan.date_format?.format ?? "YYYY-MM-DD",
+    timeZone: options.timeZone,
+    firstMonth: yearMonth((plan.first_month ?? "").slice(0, 7)),
+    internalGroupId: readyToAssign.category_group_id,
+    readyToAssignCategoryId: readyToAssign.id,
+    uncategorizedCategoryId: uncategorized.id,
+  });
+}
+
+const currencyFormatOf = (format: CurrencyFormat) => ({
+  isoCode: format.iso_code,
+  decimalSeparator: format.decimal_separator,
+  groupSeparator: format.group_separator,
+  currencySymbol: format.currency_symbol,
+  symbolFirst: format.symbol_first,
+  displaySymbol: format.display_symbol,
+});
+
 /**
- * YNAB's assigned amounts per category and month; 0 is no row (data-model Assignment.amount).
- * A migration's assign writes no history, but its input still names a history id: it is
- * derived from plan, category and month, so every run maps the same input.
+ * User groups, each followed by its categories, then categories whose group YNAB did not send.
+ * A new row goes after the stored ones of its group: the API does not expose YNAB's order.
  */
-function assignSteps(plan: PlanDetail, now: string): MigrationStep[] {
-  return live(plan.months).flatMap((m) =>
-    m.categories
-      .filter((c) => c.budgeted !== 0)
+function categoryTreeSteps(
+  groups: readonly CategoryGroup[],
+  categories: readonly CategoryBase[],
+  known: Known,
+): MigrationStep[] {
+  const after = (orders: number[]) => 1 + Math.max(-1, ...orders);
+  let groupOrder = after(
+    [...known.groups.values()].filter((g) => g.kind === "standard").map((g) => g.sortOrder),
+  );
+  const categoryOrder = new Map<string, number>();
+  const orderIn = (groupId: string) => {
+    const next =
+      categoryOrder.get(groupId) ??
+      after(
+        [...known.categories.values()].filter((c) => c.groupId === groupId).map((c) => c.sortOrder),
+      );
+    categoryOrder.set(groupId, next + 1);
+    return next;
+  };
+  const categorySteps = (rows: readonly CategoryBase[]) =>
+    live(rows).flatMap((c) => {
+      const k = known.categories.get(c.id);
+      if (k === undefined) {
+        return [
+          step(createCategory, {
+            categoryId: c.id,
+            groupId: c.category_group_id,
+            name: c.name,
+            hidden: c.hidden,
+            sortOrder: orderIn(c.category_group_id),
+            ...given("note", c.note),
+          }),
+        ];
+      }
+      const next = {
+        groupId: c.category_group_id,
+        name: c.name,
+        hidden: c.hidden,
+        note: textOf(c.note),
+      };
+      const patch = changed(next, k);
+      return patch === null ? [] : [step(updateCategory, { categoryId: c.id, ...patch })];
+    });
+  const listed = new Set(groups.map((g) => g.id));
+  return [
+    ...live(groups).flatMap((g) => {
+      const k = known.groups.get(g.id);
+      const patch = k === undefined ? null : changed({ name: g.name, hidden: g.hidden }, k);
+      const own =
+        k === undefined
+          ? [
+              step(createCategoryGroup, {
+                groupId: g.id,
+                name: g.name,
+                hidden: g.hidden,
+                sortOrder: groupOrder++,
+              }),
+            ]
+          : patch === null
+            ? []
+            : [step(updateCategoryGroup, { groupId: g.id, ...patch })];
+      return [...own, ...categorySteps(categories.filter((c) => c.category_group_id === g.id))];
+    }),
+    ...categorySteps(categories.filter((c) => !listed.has(c.category_group_id))),
+  ];
+}
+
+/**
+ * YNAB's assigned amounts per category and month, where they differ from what is stored; 0 is
+ * no row (data-model Assignment.amount). A migration's assign writes no history, but its input
+ * still names a history id: it is derived from plan, category and month, so every run maps the
+ * same input.
+ */
+function assignSteps(plan: PlanDetail, known: Known, now: string): MigrationStep[] {
+  return live(plan.months).flatMap((m) => {
+    const month = yearMonth(m.month.slice(0, 7));
+    return m.categories
+      .filter((c) => c.budgeted !== (known.assigned.get(`${c.id}/${month}`) ?? 0))
       .map((c) =>
         step(assign, {
           categoryId: c.id,
-          month: yearMonth(m.month.slice(0, 7)),
+          month,
           amount: c.budgeted,
           movementId: derivedId(`${plan.id}/assign/${c.id}/${m.month}`),
           movedAt: now,
         }),
-      ),
-  );
+      );
+  });
 }
 
 /** A UUID (version 8, RFC 9562) derived from a name: the same name always gives the same id. */
@@ -238,80 +364,265 @@ function derivedId(name: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+/**
+ * What createAccount does not carry: closing, the last reconciliation and, for a stored
+ * account, its name, note and loan details. YNAB never clears a reconciliation time, so a
+ * missing one keeps the stored time; two spellings of one instant are the same time.
+ */
+function accountStateSteps(a: Account, known: Known): MigrationStep[] {
+  const loanDetails = loanDetailsOf(a);
+  const note = textOf(a.note);
+  const prior = known.accounts.get(a.id) ?? {
+    name: a.name,
+    closed: false,
+    note,
+    lastReconciledAt: null,
+    loanDetails,
+  };
+  const reconciled = a.last_reconciled_at ?? null;
+  const sameInstant =
+    reconciled === null ||
+    (prior.lastReconciledAt !== null &&
+      Date.parse(prior.lastReconciledAt) === Date.parse(reconciled));
+  const reconciledAt = sameInstant ? prior.lastReconciledAt : reconciled;
+  const next = {
+    name: a.name,
+    closed: a.closed,
+    note,
+    loanDetails,
+    ...(reconciledAt === null ? {} : { lastReconciledAt: reconciledAt }),
+  };
+
+  const patch = changed(next, prior);
+  return patch === null ? [] : [step(updateAccount, { accountId: a.id, ...patch })];
+}
+
+/**
+ * Display settings and flag names, where they differ from the stored plan. A first migration
+ * sets the formats when it creates the plan. Flag names live on each YNAB transaction; here
+ * they are the plan's, one per colour (YR-28), and a delta only adds or renames them.
+ */
+function settingsSteps(plan: PlanDetail, stored: PlanState | null): MigrationStep[] {
+  const names = flagNamesOf(live(plan.transactions));
+  const prior: Partial<Record<string, string>> = stored?.plan.flagNames ?? {};
+  const flagNames = Object.fromEntries([...names].filter(([color, name]) => prior[color] !== name));
+  const input: Record<string, unknown> = {};
+  if (stored !== null && plan.currency_format != null) {
+    const format = plan.currency_format;
+    if (
+      format.iso_code !== stored.plan.currency ||
+      format.decimal_digits !== stored.plan.currencyDecimals
+    ) {
+      // Amounts are counted in the plan's currency unit (FR-002): a new one is a new plan.
+      throw new MigrationRefused("the YNAB plan's currency changed since it was migrated");
+    }
+    if (!same(currencyFormatOf(format), stored.plan.currencyFormat))
+      input["currencyFormat"] = currencyFormatOf(format);
+  }
+  const dateFormat = plan.date_format?.format;
+  if (stored !== null && dateFormat !== undefined && dateFormat !== stored.plan.dateFormat)
+    input["dateFormat"] = dateFormat;
+  if (Object.keys(flagNames).length > 0) input["flagNames"] = flagNames;
+  return Object.keys(input).length === 0 ? [] : [step(updatePlanSettings, input)];
+}
+
 /** YNAB's "" and null both mean no flag. */
 const flagOf = <C extends string>(color: C | "" | null | undefined): C | null =>
   color === "" || color == null ? null : color;
+
+/** YNAB's "" and null both mean no text. */
+const textOf = (text: string | null | undefined): string | null =>
+  text == null || text === "" ? null : text;
 
 /** Present only when set: YNAB sends null and "" for "none". */
 const given = <K extends string, V>(key: K, value: V | null | undefined) =>
   (value == null || value === "" ? {} : { [key]: value }) as Partial<Record<K, V>>;
 
+/** JSON values compared by content, whatever their key order. */
+function canonical(value: unknown): string {
+  // An absent field is undefined, which JSON.stringify returns as undefined, not a string.
+  if (value === undefined) return "undefined";
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  const entries = Object.entries(value).sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+}
+const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
+
+/** The fields of `next` whose value differs from `prior`'s, or null when none does. */
+function changed<T extends Record<string, unknown>>(
+  next: T,
+  prior: Readonly<Record<string, unknown>>,
+): Partial<T> | null {
+  const entries = Object.entries(next).filter(([key, value]) => !same(value, prior[key]));
+  return entries.length === 0 ? null : (Object.fromEntries(entries) as Partial<T>);
+}
+
 /**
  * Transactions in YNAB's order. A transfer is recorded once, from the first side met, carrying
- * its budget side's category; that Action creates the other side, whose own state then follows
- * as an update, after every record. A split part's transfer creates its pair the same way.
+ * its budget side's category; that Action creates the other side, whose own fields then follow
+ * as an update, after every record. A split part's transfer creates its pair the same way. A
+ * stored transaction gets only the fields that differ. A deleted one is deleted with what it
+ * owns, so the other side of a deleted transfer, and a split part's pair, need no step of their
+ * own: YNAB deletes a part's pair only by changing or deleting its split.
  */
 function transactionSteps(
   transactions: readonly TransactionSummaryBase[],
-  parts: readonly SubTransactionBase[],
-): MigrationStep[] {
-  const byId = new Map(transactions.map((t) => [t.id, t]));
+  allParts: readonly SubTransactionBase[],
+  known: Known,
+): { writes: MigrationStep[]; deletes: MigrationStep[] } {
+  const current = live(transactions);
+  const parts = live(allParts);
+  const byId = new Map(current.map((t) => [t.id, t]));
   const partsOf = (t: TransactionSummaryBase) => parts.filter((p) => p.transaction_id === t.id);
   const created = new Set(parts.flatMap((p) => p.transfer_transaction_id ?? []));
   const records: MigrationStep[] = [];
-  for (const t of transactions) {
+  const edits: MigrationStep[] = [];
+  for (const t of current) {
     if (created.has(t.id)) continue;
     const pair =
       t.transfer_transaction_id == null ? undefined : byId.get(t.transfer_transaction_id);
     if (pair !== undefined) created.add(pair.id);
+    const k = known.transactions.get(t.id);
+    const storedPair =
+      k?.transferTransactionId == null
+        ? undefined
+        : known.transactions.get(k.transferTransactionId);
     const split = partsOf(t);
-    records.push(
-      step(recordTransaction, {
-        transactionId: t.id,
-        accountId: t.account_id,
-        date: isoDate(t.date),
-        amount: t.amount,
-        ...given("payeeId", t.payee_id),
-        ...(split.length > 0 ? {} : given("categoryId", t.category_id ?? pair?.category_id)),
-        ...given("transferAccountId", t.transfer_account_id),
-        ...given("transferTransactionId", t.transfer_transaction_id),
-        ...given("memo", t.memo),
-        cleared: t.cleared,
-        approved: t.approved,
-        ...given("flagColor", flagOf(t.flag_color)),
-        ...given("debtTransactionType", t.debt_transaction_type),
-        ...(split.length === 0
-          ? {}
-          : {
-              subtransactions: split.map((p) => ({
-                subtransactionId: p.id,
-                amount: p.amount,
-                ...given("categoryId", p.category_id),
-                ...given("payeeId", p.payee_id),
-                ...given("memo", p.memo),
-                ...given("transferAccountId", p.transfer_account_id),
-                ...given("transferTransactionId", p.transfer_transaction_id),
-              })),
-            }),
-      }),
-    );
+    // A transfer carries its budget side's category, whichever side YNAB sent.
+    const category =
+      split.length > 0
+        ? null
+        : (t.category_id ?? pair?.category_id ?? storedPair?.categoryId ?? null);
+    const subtransactions = split.map((p) => ({
+      subtransactionId: p.id,
+      amount: p.amount,
+      ...given("categoryId", p.category_id),
+      ...given("payeeId", p.payee_id),
+      ...given("memo", p.memo),
+      ...given("transferAccountId", p.transfer_account_id),
+      ...given("transferTransactionId", p.transfer_transaction_id),
+    }));
+    if (k === undefined) {
+      records.push(
+        step(recordTransaction, {
+          transactionId: t.id,
+          accountId: t.account_id,
+          date: isoDate(t.date),
+          amount: t.amount,
+          ...given("payeeId", t.payee_id),
+          ...given("categoryId", category),
+          ...given("transferAccountId", t.transfer_account_id),
+          ...given("transferTransactionId", t.transfer_transaction_id),
+          ...given("memo", t.memo),
+          cleared: t.cleared,
+          approved: t.approved,
+          ...given("flagColor", flagOf(t.flag_color)),
+          ...given("debtTransactionType", t.debt_transaction_type),
+          ...(split.length === 0 ? {} : { subtransactions }),
+        }),
+      );
+      continue;
+    }
+    const prior = {
+      ...k,
+      categoryId:
+        k.transferAccountId === null
+          ? k.categoryId
+          : (k.categoryId ?? storedPair?.categoryId ?? null),
+    };
+    const patch: Record<string, unknown> =
+      changed(
+        {
+          date: t.date,
+          amount: t.amount,
+          // A transfer's payee follows its other account: the Action sets it.
+          ...(t.transfer_account_id == null ? { payeeId: t.payee_id ?? null } : {}),
+          categoryId: category,
+          transferAccountId: t.transfer_account_id ?? null,
+          transferTransactionId: t.transfer_transaction_id ?? null,
+          memo: textOf(t.memo),
+          cleared: t.cleared,
+          approved: t.approved,
+          flagColor: flagOf(t.flag_color),
+          debtTransactionType: t.debt_transaction_type ?? null,
+        },
+        prior,
+      ) ?? {};
+    const partView = (p: {
+      id: string;
+      amount: number;
+      categoryId: string | null;
+      payeeId: string | null;
+      memo: string | null;
+      transferAccountId: string | null;
+    }) => [
+      p.id,
+      p.amount,
+      p.categoryId,
+      p.transferAccountId === null ? p.payeeId : null,
+      p.memo,
+      p.transferAccountId,
+    ];
+    const byPartId = (a: unknown[], b: unknown[]) => String(a[0]).localeCompare(String(b[0]));
+    const nextParts = split
+      .map((p) =>
+        partView({
+          id: p.id,
+          amount: p.amount,
+          categoryId: p.category_id ?? null,
+          payeeId: p.payee_id ?? null,
+          memo: textOf(p.memo),
+          transferAccountId: p.transfer_account_id ?? null,
+        }),
+      )
+      .sort(byPartId);
+    const priorParts = known.parts
+      .filter((p) => p.transactionId === t.id)
+      .map((p) => partView({ ...p, amount: Number(p.amount) }))
+      .sort(byPartId);
+    // An empty list makes a split whole again (updateTransaction).
+    if (!same(nextParts, priorParts)) patch["subtransactions"] = subtransactions;
+    if (Object.keys(patch).length > 0)
+      edits.push(step(updateTransaction, { transactionId: t.id, ...patch }));
   }
-  const updates = transactions
+  const ownEdits = current
     .filter((t) => created.has(t.id))
-    .map((t) =>
-      step(updateTransaction, {
-        transactionId: t.id,
-        ...given("memo", t.memo),
+    .flatMap((t) => {
+      const own = {
+        memo: textOf(t.memo),
         cleared: t.cleared,
         approved: t.approved,
         flagColor: flagOf(t.flag_color),
-      }),
-    );
-  return [...records, ...updates];
+      };
+      const k = known.transactions.get(t.id);
+      if (k === undefined)
+        return [
+          step(updateTransaction, {
+            transactionId: t.id,
+            ...given("memo", t.memo),
+            cleared: t.cleared,
+            approved: t.approved,
+            flagColor: own.flagColor,
+          }),
+        ];
+      const patch = changed(own, k);
+      return patch === null ? [] : [step(updateTransaction, { transactionId: t.id, ...patch })];
+    });
+  const partPairs = new Set(known.parts.flatMap((p) => p.transferTransactionId ?? []));
+  const gone = new Set<string>();
+  const deletes: MigrationStep[] = [];
+  for (const t of transactions) {
+    const k = known.transactions.get(t.id);
+    if (!t.deleted || k === undefined || gone.has(t.id) || partPairs.has(t.id)) continue;
+    deletes.push(step(deleteTransaction, { transactionId: t.id }));
+    if (k.transferTransactionId !== null) gone.add(k.transferTransactionId);
+  }
+  return { writes: [...records, ...edits, ...ownEdits], deletes };
 }
 
-/** Flag names live on each YNAB transaction; here they are the plan's, one per colour (YR-28). */
-function flagNameSteps(transactions: readonly TransactionSummaryBase[]): MigrationStep[] {
+/** One name per flag colour; two names for one colour refuse the run (YR-28). */
+function flagNamesOf(transactions: readonly TransactionSummaryBase[]): Map<string, string> {
   const names = new Map<string, string>();
   for (const t of transactions) {
     if (t.flag_color == null || t.flag_color === "" || t.flag_name == null) continue;
@@ -323,9 +634,7 @@ function flagNameSteps(transactions: readonly TransactionSummaryBase[]): Migrati
     }
     names.set(t.flag_color, t.flag_name);
   }
-  return names.size === 0
-    ? []
-    : [step(updatePlanSettings, { flagNames: Object.fromEntries(names) })];
+  return names;
 }
 
 /**
@@ -360,16 +669,19 @@ function accountInput(account: Account, payment: { categoryId: string; groupId: 
     ...(payment === null
       ? {}
       : { paymentCategoryId: payment.categoryId, paymentGroupId: payment.groupId }),
-    ...(loanAccountTypes.includes(type)
-      ? {
-          loanDetails: {
-            interestRates: dated(account.debt_interest_rates, (rate) => rate),
-            minimumPayments: dated(account.debt_minimum_payments, money),
-            escrowAmounts: dated(account.debt_escrow_amounts, money),
-          },
-        }
-      : {}),
+    ...given("loanDetails", loanDetailsOf(account)),
   };
+}
+
+/** A loan's dated series (FR-005); other accounts have none. */
+function loanDetailsOf(account: Account) {
+  return loanAccountTypes.includes(account.type)
+    ? {
+        interestRates: dated(account.debt_interest_rates, (rate) => rate),
+        minimumPayments: dated(account.debt_minimum_payments, money),
+        escrowAmounts: dated(account.debt_escrow_amounts, money),
+      }
+    : null;
 }
 
 /** A YNAB date-keyed series, its dates and values parsed into the domain's types. */

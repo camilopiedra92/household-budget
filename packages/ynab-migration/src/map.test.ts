@@ -565,7 +565,9 @@ describe("mapping a YNAB plan to Actions, months and history (T041 slice 3)", ()
 });
 
 describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
-  it("applies with no refusal, ending with YNAB's facts and no extra history", () => {
+  const actor = `migration:ynab:${owner}`;
+  /** A plan with income, card spending, a transfer, a split, assignments and a closed loan. */
+  function ynabPlan() {
     const transactions = [
       tx(50, 30, 2_000_000, { category_id: id(20), payee_id: id(40) }),
       tx(51, 31, -80_000, { category_id: id(23), flag_color: "red", flag_name: "Revisar" }),
@@ -603,9 +605,14 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
         amount: 150_000,
       },
     ];
+    return { p, movements };
+  }
+
+  it("applies with no refusal, ending with YNAB's facts and no extra history", () => {
+    const { p, movements } = ynabPlan();
     const state = applySteps(
       planToSteps(read(p, { moneyMovements: movements }), options),
-      `migration:ynab:${owner}`,
+      actor,
       "2026-12-12",
     );
     expect(state.transactions.map((t) => t.id).sort()).toEqual(
@@ -624,5 +631,72 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     });
     expect(state.plan.flagNames).toEqual({ red: "Revisar" });
     expect(state.migrationSource).toMatchObject({ ynabPlanId: id(2), serverKnowledge: 7 });
+
+    // Re-running on the same plan changes nothing (US2-AS3, SC-004).
+    const again = planToSteps(read(p, { moneyMovements: movements }), options, state);
+    expect(again.map((s) => [s.action.name, s.input])).toEqual([
+      ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 7, ranAt: now }],
+    ]);
+  });
+
+  const migrated = () => {
+    const { p, movements } = ynabPlan();
+    return applySteps(
+      planToSteps(read(p, { moneyMovements: movements }), options),
+      actor,
+      "2026-12-12",
+    );
+  };
+  const deltaOf = (transactions: object[]) =>
+    read({ id: id(2), transactions } as unknown as PlanDetail, { serverKnowledge: 8 });
+
+  it("deletes a transfer YNAB deleted with one step: its other side goes with it", () => {
+    const steps = planToSteps(
+      deltaOf([
+        tx(52, 30, -50_000, {
+          transfer_account_id: id(31),
+          transfer_transaction_id: id(53),
+          deleted: true,
+        }),
+        tx(53, 31, 50_000, {
+          transfer_account_id: id(30),
+          transfer_transaction_id: id(52),
+          deleted: true,
+        }),
+      ]),
+      options,
+      migrated(),
+    );
+    expect(steps.map((s) => [s.action.name, s.input])).toEqual([
+      ["deleteTransaction", { transactionId: id(52) }],
+      ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 8, ranAt: now }],
+    ]);
+    const after = applySteps(steps, actor, "2026-12-12", migrated());
+    expect(after.transactions.map((t) => t.id)).not.toContain(id(53));
+  });
+
+  it("edits a transfer once from the side met first, and only the other side's own state", () => {
+    const steps = planToSteps(
+      deltaOf([
+        tx(52, 30, -60_000, { transfer_account_id: id(31), transfer_transaction_id: id(53) }),
+        tx(53, 31, 60_000, {
+          transfer_account_id: id(30),
+          transfer_transaction_id: id(52),
+          cleared: "uncleared",
+        }),
+      ]),
+      options,
+      migrated(),
+    );
+    expect(steps.map((s) => [s.action.name, s.input])).toEqual([
+      ["updateTransaction", { transactionId: id(52), amount: -60_000 }],
+      ["updateTransaction", { transactionId: id(53), cleared: "uncleared" }],
+      ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 8, ranAt: now }],
+    ]);
+    const after = applySteps(steps, actor, "2026-12-12", migrated());
+    expect(after.transactions.find((t) => t.id === id(53))).toMatchObject({
+      amount: 60_000,
+      cleared: "uncleared",
+    });
   });
 });
