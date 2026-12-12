@@ -108,11 +108,13 @@ describe("membership (FR-003, US3, data-model PlanMember)", () => {
     }
   });
 
-  it("refuses removing someone who is not a member", () => {
-    expect(runAction(removeMember, as(owner), { personId: friend })).toMatchObject({
-      ok: false,
-      error: { code: "ref.missing" },
-    });
+  it("refuses removing someone who is not a member, the owner included", () => {
+    for (const personId of [friend, owner]) {
+      expect(runAction(removeMember, as(owner), { personId })).toMatchObject({
+        ok: false,
+        error: { code: "ref.missing" },
+      });
+    }
   });
 
   it("refuses adding a member twice, or the owner, who is in the plan already", () => {

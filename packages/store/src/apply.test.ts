@@ -120,3 +120,25 @@ describe("applying Actions (FR-019 to FR-024, research R9)", () => {
     expect(rows.map((r) => r.changes[0]?.op)).toEqual(["insert", "update"]);
   });
 });
+
+describe("a broken reference the Action did not check (US3 review F1)", () => {
+  it("throws, so a missing precondition is never mistaken for a refusal", async () => {
+    const { db } = await setup();
+    const orphan = defineAction({
+      name: "orphanNote",
+      input: z.object({}),
+      preconditions: () => null,
+      apply: (): FactChange[] => [
+        { op: "insert", type: "MonthNote", row: { planId: op(999), month: "2026-12", note: "x" } },
+      ],
+    });
+    await expect(
+      applyAction(db, orphan, () => Promise.resolve(null), {
+        operationId: op(900),
+        planId: ids.plan,
+        actor: ids.person,
+        input: {},
+      }),
+    ).rejects.toThrow();
+  });
+});

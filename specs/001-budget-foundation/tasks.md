@@ -174,7 +174,7 @@ second person.
       Cases (`plan.test.ts`): FR-003; US3-AS2, the owner adds a member to one plan only; US3-AS3, a non-owner changing membership gives `membership.notOwner`; removing a non-member is refused
 - [x] T038 [US3] Cover plan isolation end to end in `packages/store/src/plans.integration.test.ts`
       Cases (PGlite): US3-AS1, a COP plan and a EUR plan keep separate facts and figures; US3-AS4, every amount in each plan fits that plan's step
-- [ ] T039 Close US3 with review
+- [x] T039 Close US3 with review
 
 ---
 

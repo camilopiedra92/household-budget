@@ -9,7 +9,7 @@ import {
 import { and, eq, getTableColumns, sql, type SQL } from "drizzle-orm";
 import type { PgliteDatabase } from "drizzle-orm/pglite";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
-import { operations, plans, tables } from "./schema.ts";
+import { columnName, operations, plans, tableName, tables } from "./schema.ts";
 
 export type Database = PgliteDatabase;
 export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -92,14 +92,17 @@ function isTakenId(error: unknown): boolean {
 }
 
 /**
- * A write whose reference the database does not find. Plan-scoped references are checked by
- * the Action's preconditions; a person is not part of a plan's state, so its foreign key is
- * the check (addMember). Refused as `ref.missing`, saying no more (register YA-15).
+ * addMember naming a person who does not exist. A person is not part of a plan's state, so
+ * this foreign key is the check, refused as `ref.missing` and saying no more (register
+ * YA-15). Every other foreign-key failure means an Action skipped a precondition: it throws.
  */
-function isMissingRef(error: unknown): boolean {
+function isUnknownPerson(error: unknown): boolean {
   const cause = error instanceof Error ? error.cause : undefined;
   if (typeof cause !== "object" || cause === null) return false;
-  return (cause as { code?: unknown }).code === "23503";
+  const { code, constraint } = cause as { code?: unknown; constraint?: unknown };
+  return (
+    code === "23503" && constraint === `${tableName("PlanMember")}_${columnName("personId")}_fkey`
+  );
 }
 
 /** JSON with sorted keys, so two inputs compare equal whatever order their keys came in. */
@@ -168,7 +171,7 @@ async function applyOne<S, I>(
       if (change.op === "insert" && isTakenId(error)) {
         throw new Refused(index, { code: "id.taken", message: "id taken" });
       }
-      if (change.op === "insert" && isMissingRef(error)) {
+      if (change.op === "insert" && isUnknownPerson(error)) {
         throw new Refused(index, { code: "ref.missing", message: "reference not found" });
       }
       throw error;

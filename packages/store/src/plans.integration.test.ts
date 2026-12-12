@@ -139,11 +139,21 @@ describe("plans are isolated, and membership is the owner's (US3, T038)", () => 
   it("refuses membership changes from a member who is not the owner (US3-AS3)", async () => {
     const { run, plan } = await setup();
     const home = await plan(100, "COP");
-    await run(addMember, home.planId, { personId: ben });
+    expect((await run(addMember, home.planId, { personId: ben })).ok).toBe(true);
     expect(await run(removeMember, home.planId, { personId: ben }, ben)).toMatchObject({
       ok: false,
       error: { code: "membership.notOwner" },
     });
+  });
+
+  it("lets the owner remove a member and add them again, leaving one membership", async () => {
+    const { database, run, plan } = await setup();
+    const home = await plan(100, "COP");
+    for (const action of [addMember, removeMember, addMember]) {
+      expect((await run(action, home.planId, { personId: ben })).ok).toBe(true);
+    }
+    const { rows } = await database.client.query("select person_id from plan_members");
+    expect(rows).toEqual([{ person_id: ben }]);
   });
 
   it("refuses a person who does not exist, without saying more", async () => {
