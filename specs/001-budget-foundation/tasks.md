@@ -149,7 +149,7 @@ facts.
       Cases (`transactions.test.ts`): US4-AS1, off-step amount gives `amount.precision`; US1-AS5 / FR-014, a date after the plan's today gives `date.future`; `amount.unsafe` beyond ±(2^53−1); `ref.missing` for an unknown account; FR-017, payee, memo, cleared, approved, flag colour and debt type are kept; a debt type on a non-loan account is refused
 - [x] T031 [US4] Implement transfers (pair creation, category rule, loan paired category) in `packages/domain/src/actions/transactions.ts`, per data-model.md `Transaction.transferTransactionId`
       Cases (`transfers.test.ts`): FR-015, a transfer creates its linked pair; US4-AS4, a category on a budget↔budget transfer gives `transfer.category`; US1-AS12, budget→tracking without a category gives `transfer.category`; `loan.pairedCategory` when a paired loan category is used for anything else
-- [ ] T032 [US4] Implement splits in `packages/domain/src/actions/transactions.ts`, per data-model.md `Subtransaction.amount` and `Subtransaction.transferTransactionId`
+- [x] T032 [US4] Implement splits in `packages/domain/src/actions/transactions.ts`, per data-model.md `Subtransaction.amount` and `Subtransaction.transferTransactionId`
       Cases (`splits.test.ts`): US4-AS2, parts totalling 290 of 300 give `split.sum`; one part gives `split.parts`; FR-016, zero and opposite-sign parts are accepted; a transfer part creates its paired whole transaction and is checked for `transfer.category`
 - [ ] T033 [US4] Implement `updateTransaction` and `deleteTransaction` in `packages/domain/src/actions/transactions.ts`
       Cases (`transactions.test.ts`): updating one side of a transfer keeps its pair in step; deleting a split's parent deletes its parts' pairs; deleting a transfer deletes its pair
