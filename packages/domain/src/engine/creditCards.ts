@@ -166,8 +166,8 @@ export class CardLedger {
         // its inflows: credit a same-date refund gives is not cash (L-24 and L-76, read in the
         // inspector, L-78). The rest spent the credit the card began the date with, and is cash.
         // That cash goes to the date's outflows largest first, whatever their order of entry
-        // (YR-35, L-57 to L-59): each transaction ranked on its own (L-67) by its whole amount, funded part included (L-66). Equal ones go in order
-        // of entry (L-68, L-69). No fact records entry time, so transaction then part ids stand
+        // (YR-35, L-57 to L-59): each transaction ranked on its own (L-67) by its whole amount,
+        // funded part included (L-66). Equal ones go in order of entry (L-68, L-69). No fact records entry time, so transaction then part ids stand
         // in for it: entry order for one device's monotonic UUIDv7 ids, a stable order the
         // same everywhere otherwise (YR-35, kept ours; docs/decisions/0005).
         const creditDay = min(unfundedOut, newDebt);
