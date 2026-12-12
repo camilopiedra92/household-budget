@@ -56,7 +56,8 @@ export const scenarios: readonly Scenario[] = [
       },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, isolated run, two agreeing readings.
+    expected: { "Card B payment available": -50_000, "next Ready to Assign delta": -100_000 },
   },
   {
     id: "L-3",
@@ -78,7 +79,8 @@ export const scenarios: readonly Scenario[] = [
       { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
       { label: "Z activity", kind: "category", category: "Z", month: "this", field: "activity" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, isolated run, two agreeing readings.
+    expected: { "Ready to Assign delta": 50_000, "Z activity": 40_000 },
   },
   {
     id: "L-4",
@@ -99,7 +101,8 @@ export const scenarios: readonly Scenario[] = [
       },
       { label: "W available", kind: "category", category: "W", month: "this", field: "balance" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, isolated run, two agreeing readings.
+    expected: { "Card B payment activity": 0, "W available": 60_000 },
   },
   {
     id: "L-5",
@@ -150,7 +153,12 @@ export const scenarios: readonly Scenario[] = [
       },
       { label: "V available", kind: "category", category: "V", month: "this", field: "balance" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, isolated run, two agreeing readings.
+    expected: {
+      "Card A payment activity": 70_000,
+      "Card B payment activity": 0,
+      "V available": -10_000,
+    },
   },
   {
     id: "L-7",
@@ -177,7 +185,12 @@ export const scenarios: readonly Scenario[] = [
       },
       { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, isolated run, two agreeing readings.
+    expected: {
+      "Card A payment activity": 0,
+      "Card B payment activity": 0,
+      "Ready to Assign delta": 150_000,
+    },
   },
   {
     id: "L-9",
@@ -196,7 +209,8 @@ export const scenarios: readonly Scenario[] = [
       { label: "U activity", kind: "category", category: "U", month: "this", field: "activity" },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, isolated run, two agreeing readings.
+    expected: { "U activity": -30_000, "next Ready to Assign delta": -30_000 },
   },
   {
     id: "L-10",
@@ -208,7 +222,8 @@ export const scenarios: readonly Scenario[] = [
     readings: [
       { label: "T activity", kind: "category", category: "T", month: "this", field: "activity" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, isolated run, two agreeing readings.
+    expected: { "T activity": -25_000 },
   },
   {
     id: "L-12",
@@ -231,6 +246,40 @@ export const scenarios: readonly Scenario[] = [
       { label: "X available", kind: "category", category: "X", month: "this", field: "balance" },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, isolated run, two agreeing readings.
+    expected: {
+      "Card A payment available": -20_000,
+      "X available": -30_000,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-13",
+    question: "H7: does a card's positive balance behave as cash?",
+    categories: ["P", "S"],
+    steps: [
+      // A refund leaves Card A in credit by 50; then 30 is spent on it in an unfunded category.
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P" },
+      { kind: "transaction", account: "cardA", amount: -30_000, category: "S" },
+    ],
+    readings: [
+      { label: "S available", kind: "category", category: "S", month: "this", field: "balance" },
+      { label: "P available", kind: "category", category: "P", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, isolated run, two agreeing readings.
+    expected: {
+      "S available": -30_000,
+      "P available": 50_000,
+      "Card A payment activity": -30_000,
+      "next Ready to Assign delta": -30_000,
+    },
   },
 ];

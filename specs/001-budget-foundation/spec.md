@@ -86,14 +86,17 @@ outcome YNAB's documentation gives for the same situation.
     plan holds, **When** figures are computed, **Then** that future month's Ready to Assign is
     negative while this month's stays 0
     ([When Ready to Assign is Negative](https://support.ynab.com/en_us/when-ready-to-assign-is-negative-an-overview-HylZA0zCc)).
-15. **Given** 0 available in Dining, **When** in one month 50 is spent from checking and a
-    credit card refund of 20 is categorised to Dining, **Then** Dining shows -30, all of it
-    cash overspending (none is credit overspending), and next month's Ready to Assign is 30
-    lower. Source: [Handling Overspending](https://support.ynab.com/en_us/overspending-in-ynab-a-guide-ryWoxEyi)
-    (cash counts first). **Provisional**: YNAB's client formula, as measured by the
-    independent analysis (docs/ynab-reference.md C-1), would give 50 cash overspending here. The oracle
-    comparison recorded under research R8, H2 settles it, and this scenario's figures follow
-    it. Until then, tests use 30.
+15. **Given** 0 available in Dining and a credit card with nothing owed, **When** in one month
+    50 is spent from checking and a refund of 20 on that card is categorised to Dining (the
+    card ends in credit), **Then** Dining shows -30, all of it cash overspending, the card's
+    payment category is unchanged, and next month's Ready to Assign is 30 lower (Lab L-1,
+    observed 2026-12-12).
+16. **Given** the same, but the card already owes 30 from uncategorised spending, **When**
+    the refund of 20 is categorised to Dining (the card stays in debt), **Then** Dining shows
+    -30, of which 50 is cash overspending, the card's payment category goes to -20, and next
+    month's Ready to Assign is 50 lower (Lab L-12, observed 2026-12-12). Scenarios 15 and 16
+    differ only in the card's balance: the rule behind them is open conflict C-10 in
+    docs/ynab-reference.md, settled by the lab before the engine encodes it.
 
 ---
 

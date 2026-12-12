@@ -199,6 +199,13 @@ oracles. Where a hypothesis fails the oracle, the oracle wins: the hypothesis is
 here before the code changes, and the correction records the export, month and category
 that decided it (SC-005).
 
+**Lab verdicts, 2026-12-12** (docs/ynab-reference.md, Lab L-1 to L-13; each isolated,
+read twice): C-1, C-2, C-3, C-4 (same month), C-5 and C-8 are settled. Unapproved
+transactions count; a categorised transfer to a tracking account counts under its category;
+money moving out of a card into a budget account arrives in Ready to Assign. H2 and H3 below
+hold only for cards that stay in debt: the cash/credit split of each card transaction by the
+card's running balance (**C-10**) is open, and US1's tasks T019 and T021 wait for it.
+
 **Range.** The figures start at the earliest of three months: the plan's first month
 (YNAB's `first_month` for migrated plans, the creation month otherwise), the month of the
 first transaction, and the month of the first assignment. They end at the latest of three
