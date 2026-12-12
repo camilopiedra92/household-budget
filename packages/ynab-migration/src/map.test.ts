@@ -1,6 +1,7 @@
 import { f } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
 import type { PlanDetail } from "ynab";
+import { applySteps } from "./in-memory-plan.ts";
 import { MigrationRefused, planToSteps } from "./map.ts";
 
 /** Synthetic ids, names and amounts only (constitution VII). */
@@ -560,5 +561,68 @@ describe("mapping a YNAB plan to Actions, months and history (T041 slice 3)", ()
     expect(planToSteps(read(p), options).map((s) => s.action.name)).not.toContain(
       "recordTransaction",
     );
+  });
+});
+
+describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
+  it("applies with no refusal, ending with YNAB's facts and no extra history", () => {
+    const transactions = [
+      tx(50, 30, 2_000_000, { category_id: id(20), payee_id: id(40) }),
+      tx(51, 31, -80_000, { category_id: id(23), flag_color: "red", flag_name: "Revisar" }),
+      tx(52, 30, -50_000, { transfer_account_id: id(31), transfer_transaction_id: id(53) }),
+      tx(53, 31, 50_000, { transfer_account_id: id(30), transfer_transaction_id: id(52) }),
+      tx(54, 30, -30_000),
+    ];
+    const subtransactions = [
+      part(55, 54, -20_000, { category_id: id(23) }),
+      part(56, 54, -10_000, { category_id: id(23), memo: "postre" }),
+    ];
+    const months = [
+      month("2026-11-01", {
+        note: "inicio",
+        categories: [
+          { ...category(23, id(12), names.food), budgeted: 150_000 },
+          { ...category(22, id(11), names.card), budgeted: 10_000 },
+        ],
+      }),
+    ];
+    const p = plan({ transactions, subtransactions, months } as Partial<PlanDetail>);
+    p.accounts = (p.accounts ?? []).map((a) =>
+      a.id === id(32) ? { ...a, closed: true, last_reconciled_at: "2026-11-30T12:00:00.000Z" } : a,
+    );
+    const movements = [
+      {
+        id: id(91),
+        month: "2026-11-01",
+        moved_at: "2026-11-02T10:00:00.000Z",
+        note: null,
+        money_movement_group_id: null,
+        performed_by_user_id: null,
+        from_category_id: null,
+        to_category_id: id(23),
+        amount: 150_000,
+      },
+    ];
+    const state = applySteps(
+      planToSteps(read(p, { moneyMovements: movements }), options),
+      `migration:ynab:${owner}`,
+      "2026-12-12",
+    );
+    expect(state.transactions.map((t) => t.id).sort()).toEqual(
+      [id(50), id(51), id(52), id(53), id(54)].sort(),
+    );
+    expect(state.subtransactions.map((s) => s.id)).toEqual([id(55), id(56)]);
+    expect(state.assignments.map((a) => [a.categoryId, a.month, a.amount])).toEqual([
+      [id(23), "2026-11", 150_000],
+      [id(22), "2026-11", 10_000],
+    ]);
+    expect(state.moneyMovements.map((m) => [m.id, m.source])).toEqual([[id(91), "migration"]]);
+    expect(state.monthNotes).toMatchObject([{ month: "2026-11", note: "inicio" }]);
+    expect(state.accounts.find((a) => a.id === id(32))).toMatchObject({
+      closed: true,
+      lastReconciledAt: "2026-11-30T12:00:00.000Z",
+    });
+    expect(state.plan.flagNames).toEqual({ red: "Revisar" });
+    expect(state.migrationSource).toMatchObject({ ynabPlanId: id(2), serverKnowledge: 7 });
   });
 });
