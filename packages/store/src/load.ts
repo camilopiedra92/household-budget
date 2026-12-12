@@ -89,6 +89,9 @@ export async function loadPlanFacts(
     transactions,
     subtransactions,
     assignments: parseRows("Assignment", await rowsOf(db, "Assignment", planId)),
+    targets: parseRows("Target", await rowsOf(db, "Target", planId)),
+    targetSnoozes: parseRows("TargetSnooze", await rowsOf(db, "TargetSnooze", planId)),
+    expectedIncomes: parseRows("ExpectedIncome", await rowsOf(db, "ExpectedIncome", planId)),
   };
 }
 

@@ -270,6 +270,10 @@ export function factsFromSync(
           amount: b.budgeted as Money,
         };
       }),
+    // The parity check compares no target figure yet, so it maps no targets or snoozes.
+    targets: [],
+    targetSnoozes: [],
+    expectedIncomes: [],
   };
 }
 

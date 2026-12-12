@@ -55,4 +55,48 @@ describe("Object Types (data-model.md)", () => {
     });
     expect(result.success).toBe(true);
   });
+
+  it("Target.kind accepts YNAB's five target kinds (data-model Target)", () => {
+    for (const kind of [
+      "neededForSpending",
+      "targetBalance",
+      "targetBalanceByDate",
+      "monthlySavings",
+      "debtPayment",
+    ]) {
+      expect(accepts("Target", "kind", kind)).toBe(true);
+    }
+    expect(accepts("Target", "kind", "creditCard")).toBe(false);
+  });
+
+  it("Target.cadence accepts YNAB's goal_cadence 0..14 or none, and nothing else", () => {
+    for (let cadence = 0; cadence <= 14; cadence += 1) {
+      expect(accepts("Target", "cadence", cadence)).toBe(true);
+    }
+    expect(accepts("Target", "cadence", null)).toBe(true);
+    expect(accepts("Target", "cadence", 15)).toBe(false);
+    expect(accepts("Target", "cadence", -1)).toBe(false);
+    expect(accepts("Target", "cadenceFrequency", 0)).toBe(false);
+    expect(accepts("Target", "cadenceFrequency", 2)).toBe(true);
+  });
+
+  it("Target.day is a weekday 0..6 or a day of month up to 31, or none", () => {
+    expect(accepts("Target", "day", 0)).toBe(true);
+    expect(accepts("Target", "day", 31)).toBe(true);
+    expect(accepts("Target", "day", null)).toBe(true);
+    expect(accepts("Target", "day", 32)).toBe(false);
+    expect(accepts("Target", "day", -1)).toBe(false);
+  });
+
+  it("ExpectedIncome.amount may be zero but never negative", () => {
+    expect(accepts("ExpectedIncome", "amount", 0)).toBe(true);
+    expect(accepts("ExpectedIncome", "amount", 5_000)).toBe(true);
+    expect(accepts("ExpectedIncome", "amount", -1)).toBe(false);
+  });
+
+  it("keys a target by its category, a snooze by category and month, expected income by plan and month", () => {
+    expect(objectTypes.Target.key).toEqual(["categoryId"]);
+    expect(objectTypes.TargetSnooze.key).toEqual(["categoryId", "month"]);
+    expect(objectTypes.ExpectedIncome.key).toEqual(["planId", "month"]);
+  });
 });

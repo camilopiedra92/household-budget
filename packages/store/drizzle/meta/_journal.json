@@ -57,6 +57,13 @@
       "when": 1797094096288,
       "tag": "0007_plan_last_month",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797116390061,
+      "tag": "0008_targets",
+      "breakpoints": true
     }
   ]
 }

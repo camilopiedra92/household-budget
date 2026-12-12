@@ -87,6 +87,15 @@ export const moneyMovementSources = [
   "auto_assign_reset",
 ] as const;
 
+/** YNAB's goal_type NEED, TB, TBD, MF and DEBT (data-model Target, research R2). */
+export const targetKinds = [
+  "neededForSpending",
+  "targetBalance",
+  "targetBalanceByDate",
+  "monthlySavings",
+  "debtPayment",
+] as const;
+
 const currencyFormat = z.object({
   isoCode: z.string().min(1),
   decimalSeparator: z.string(),
@@ -182,6 +191,40 @@ export const objectTypes = {
         { fields: ["linkedAccountId"], when: { kind: ["creditCardPayment"] } },
       ],
     },
+  ),
+  Target: objectType(
+    "Target",
+    {
+      categoryId: f.ref("Category"),
+      planId: f.ref("Plan"),
+      kind: f.enum(targetKinds),
+      amount: f.money(),
+      /** YNAB's goal_cadence 0..14 (research R2); none for the balance and pay-off kinds. */
+      cadence: optional({ ...f.int(), schema: z.int().min(0).max(14) }),
+      cadenceFrequency: optional({ ...f.int(), schema: z.int().min(1) }),
+      /** A weekday 0..6 for weekly, a day of month 1..31 otherwise; the cadence decides (setTarget). */
+      day: optional({ ...f.int(), schema: z.int().min(0).max(31) }),
+      dueDate: optional(f.date()),
+      wholeAmount: f.bool(),
+      createdMonth: f.month(),
+    },
+    { key: ["categoryId"] },
+  ),
+  TargetSnooze: objectType(
+    "TargetSnooze",
+    {
+      planId: f.ref("Plan"),
+      categoryId: f.ref("Category"),
+      month: f.month(),
+      snoozedAt: f.timestamp(),
+    },
+    { key: ["categoryId", "month"] },
+  ),
+  ExpectedIncome: objectType(
+    "ExpectedIncome",
+    // Never enters Ready to Assign (FR-011, research R4).
+    { planId: f.ref("Plan"), month: f.month(), amount: f.nonNegativeMoney() },
+    { key: ["planId", "month"] },
   ),
   Payee: objectType("Payee", {
     id: f.id(),
@@ -322,6 +365,9 @@ export interface PlanFacts {
   readonly transactions: readonly RowOf<"Transaction">[];
   readonly subtransactions: readonly RowOf<"Subtransaction">[];
   readonly assignments: readonly RowOf<"Assignment">[];
+  readonly targets: readonly RowOf<"Target">[];
+  readonly targetSnoozes: readonly RowOf<"TargetSnooze">[];
+  readonly expectedIncomes: readonly RowOf<"ExpectedIncome">[];
 }
 
 /** What a plan-scoped Action's preconditions see: the plan's facts, its history and today. */
