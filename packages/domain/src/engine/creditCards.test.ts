@@ -348,6 +348,20 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -50_000]);
   });
 
+  it("counts a date's spending before its payment: Ready to Assign untouched (YR-35, L-52)", () => {
+    const r = read(
+      transfer(
+        plan().assign("X", "2026-12", 100_000).transaction("A", "2026-12-05", -100_000, "X"),
+        "checking",
+        "A",
+        100_000,
+        "2026-12-05",
+      ),
+    );
+    expect(r.paymentAvailable("A")).toBe(0);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([-100_000, -100_000]);
+  });
+
   it("a refund of 40 on a card that owes it returns 40 from the payment category (US1-AS10)", () => {
     const r = read(
       plan()
