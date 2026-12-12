@@ -23,7 +23,8 @@ from the YNAB articles cited in the spec, and the money and engine property test
 ## 2. Take a fresh export and snapshot it
 
 In YNAB, export the plan (a zip holding Plan.csv and Register.csv) and unzip it into
-`local-data/exports/<date>/`, then immediately run:
+`local-data/exports/<date>/`, then immediately run, with the plan's id from its YNAB web
+address (`app.ynab.com/<plan-id>/...`):
 
 ```bash
 pnpm ynab-snapshot --ynab-plan <plan-id> --out local-data/exports/<date>
@@ -41,7 +42,7 @@ pnpm reconcile --ynab-plan <plan-id> --export local-data/exports/<date>
 knowledge …" means the database is not at the export's knowledge: run `pnpm migrate` again.
 
 For the archived plan (SC-002), run steps 2 and 3 with
-`<archived-plan-id>`. The 2026-02-09 export predates later edits to that
+the archived plan's id. The 2026-02-09 export predates later edits to that
 plan, so it needs a fresh export. Observed 2026-12-12: both plans reconcile with 0
 differences against exports taken that day.
 

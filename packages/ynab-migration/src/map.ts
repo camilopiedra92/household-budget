@@ -573,10 +573,11 @@ function changed<T extends Record<string, unknown>>(
  */
 /**
  * YNAB stores memo and flag per side (YR-32, YR-33): its API edits a flag on one side (lab L-53)
- * and a real plan held pairs that differ. The migration writes them as YNAB holds each row.
+ * and a real plan held pairs that differ. Every edit the migration makes writes them on its row
+ * only, also one that changes other fields: the pair row an edit rebuilds would otherwise take
+ * this side's memo and flag (whole-branch review of T051, F1).
  */
-const sideOnly = (patch: object) =>
-  "memo" in patch || "flagColor" in patch ? { sideOnly: true as const } : {};
+const sideOnly = { sideOnly: true } as const;
 
 function transactionSteps(
   transactions: readonly TransactionSummaryBase[],
@@ -730,7 +731,7 @@ function transactionSteps(
     if ("transferTransactionId" in patch && k.transferTransactionId !== null)
       gone.add(k.transferTransactionId);
     if (Object.keys(patch).length > 0)
-      edits.push(step(updateTransaction, { transactionId: t.id, ...patch, ...sideOnly(patch) }));
+      edits.push(step(updateTransaction, { transactionId: t.id, ...patch, ...sideOnly }));
   }
   const ownEdits = current
     .filter((t) => created.has(t.id))
@@ -745,18 +746,19 @@ function transactionSteps(
       const k = known.transactions.get(t.id);
       if (k === undefined) {
         const fields = {
-          ...given("memo", t.memo),
+          // An empty memo too: recordTransaction gave this side the other side's (F2).
+          memo: own.memo,
           cleared: t.cleared,
           approved: t.approved,
           flagColor: own.flagColor,
           ...given("debtTransactionType", t.debt_transaction_type),
         };
-        return [step(updateTransaction, { transactionId: t.id, ...fields, ...sideOnly(fields) })];
+        return [step(updateTransaction, { transactionId: t.id, ...fields, ...sideOnly })];
       }
       const patch = changed(own, k);
       return patch === null
         ? []
-        : [step(updateTransaction, { transactionId: t.id, ...patch, ...sideOnly(patch) })];
+        : [step(updateTransaction, { transactionId: t.id, ...patch, ...sideOnly })];
     });
   const partPairs = new Set(known.parts.flatMap((p) => p.transferTransactionId ?? []));
   const deletes: MigrationStep[] = [];

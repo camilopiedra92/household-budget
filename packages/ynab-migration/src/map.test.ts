@@ -333,6 +333,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
         "updateTransaction",
         {
           transactionId: id(71),
+          memo: null,
           cleared: "uncleared",
           approved: true,
           flagColor: null,
@@ -568,7 +569,7 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
       },
     );
     expect(planToSteps(delta, options, state).map((s) => [s.action.name, s.input])).toEqual([
-      ["updateTransaction", { transactionId: id(81), cleared: "cleared" }],
+      ["updateTransaction", { transactionId: id(81), cleared: "cleared", sideOnly: true }],
       run(8),
     ]);
   });
@@ -625,6 +626,47 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     const after = applySteps(planToSteps(delta, options, state), actor, "2026-12-12", state);
     const flagAfter = (n: number) => after.transactions.find((t) => t.id === id(n))?.flagColor;
     expect([flagAfter(52), flagAfter(53)]).toEqual(["red", "purple"]);
+  });
+
+  // Whole-branch review of T051 (F1, F2): an edit of one side that writes neither memo nor flag
+  // left the other side's taken over, and an empty memo took the other side's.
+  it("keeps each side's own memo and flag through a later edit of other fields, and an empty memo empty (US2-AS3, US2-AS4)", () => {
+    const { p, movements } = richPlan();
+    const sides = (amount: number) =>
+      ({
+        ...p,
+        transactions: (p.transactions ?? []).map((t) =>
+          t.id === id(52)
+            ? { ...t, amount: -amount, memo: "only here", flag_color: "red" }
+            : t.id === id(53)
+              ? { ...t, amount, memo: null, flag_color: "blue" }
+              : t,
+        ),
+      }) as PlanDetail;
+    const full = read(sides(50_000), { moneyMovements: movements });
+    const state = applySteps(planToSteps(full, options), actor, "2026-12-12");
+    const view = (s: typeof state, n: number) => {
+      const t = s.transactions.find((x) => x.id === id(n));
+      return [t?.memo, t?.flagColor, t?.amount];
+    };
+    expect(view(state, 53)).toEqual([null, "blue", 50_000]);
+    expect(planToSteps(full, options, state).map((s) => s.action.name)).toEqual([
+      "recordMigrationRun",
+    ]);
+
+    const edited = sides(60_000).transactions ?? [];
+    const delta = read(
+      {
+        id: id(2),
+        transactions: edited.filter((t) => [id(52), id(53)].includes(t.id)),
+      } as unknown as PlanDetail,
+      { serverKnowledge: 8 },
+    );
+    const after = applySteps(planToSteps(delta, options, state), actor, "2026-12-12", state);
+    expect([view(after, 52), view(after, 53)]).toEqual([
+      ["only here", "red", -60_000],
+      [null, "blue", 60_000],
+    ]);
   });
 
   // A real plan held 6 transfers from checking to a loan whose loan side carries YNAB's
@@ -730,8 +772,8 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
       migrated(),
     );
     expect(steps.map((s) => [s.action.name, s.input])).toEqual([
-      ["updateTransaction", { transactionId: id(52), amount: -60_000 }],
-      ["updateTransaction", { transactionId: id(53), cleared: "uncleared" }],
+      ["updateTransaction", { transactionId: id(52), amount: -60_000, sideOnly: true }],
+      ["updateTransaction", { transactionId: id(53), cleared: "uncleared", sideOnly: true }],
       ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 8, ranAt: now }],
     ]);
     const after = applySteps(steps, actor, "2026-12-12", migrated());
