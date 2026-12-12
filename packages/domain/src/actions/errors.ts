@@ -13,6 +13,7 @@ export const errorCodes = [
   "membership.notOwner",
   "delete.referenced",
   "category.system",
+  "name.taken",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 

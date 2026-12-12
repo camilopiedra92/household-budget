@@ -313,3 +313,10 @@ export interface PlanFacts {
   readonly subtransactions: readonly RowOf<"Subtransaction">[];
   readonly assignments: readonly RowOf<"Assignment">[];
 }
+
+/** What a plan-scoped Action's preconditions see: the plan's facts, its history and today. */
+export interface PlanState extends PlanFacts {
+  readonly moneyMovements: readonly RowOf<"MoneyMovement">[];
+  /** Today in the plan's time zone (FR-014), supplied by the caller; the domain reads no clock. */
+  readonly today: IsoDate;
+}
