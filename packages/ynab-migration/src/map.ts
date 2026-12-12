@@ -195,9 +195,10 @@ export function planToSteps(
           accountInput(a, paymentCategoryOf(a, live(categories), paymentGroupId)),
         ),
       ),
-    // createAccount makes a card's payment category visible; YNAB may have it hidden (both
-    // closed cards' were, observed 2026-12-12). A stored card keeps its stored link: a delta
-    // carries only what changed, the card, its payment category, or both.
+    // createAccount makes a card's payment category visible and unnoted; YNAB may have it
+    // hidden (both closed cards' were, observed 2026-12-12) or noted (YR-34, lab session 8).
+    // A stored card keeps its stored link: a delta carries only what changed, the card, its
+    // payment category, or both.
     ...[
       ...new Set([
         ...live(accounts).flatMap((a) => {
@@ -212,10 +213,11 @@ export function planToSteps(
           .map((c) => c.id),
       ]),
     ].flatMap((paymentId) => {
-      const hidden = categories.find((c) => c.id === paymentId)?.hidden;
-      if (hidden === undefined) return [];
-      const prior = known.categories.get(paymentId)?.hidden ?? false;
-      return hidden === prior ? [] : [step(updateCategory, { categoryId: paymentId, hidden })];
+      const ynab = categories.find((c) => c.id === paymentId);
+      if (ynab === undefined) return [];
+      const prior = known.categories.get(paymentId) ?? { hidden: false, note: null };
+      const patch = changed({ hidden: ynab.hidden, note: textOf(ynab.note) }, prior);
+      return patch === null ? [] : [step(updateCategory, { categoryId: paymentId, ...patch })];
     }),
     ...live(payees)
       .filter((p) => {

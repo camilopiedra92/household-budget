@@ -214,7 +214,13 @@ export const updateCategory = defineAction<PlanState, z.infer<typeof categoryUpd
     if (missing) return missing;
     const category = state.categories.find((c) => c.id === input.categoryId);
     if (category !== undefined && category.kind !== "standard")
-      return systemEdit(category, input, category.kind === "creditCardPayment" ? ["hidden"] : []);
+      // A payment category is hidden and noted like any other, nothing else (YR-34, lab
+      // session 8: a note kept after a reload; no move out of its group, no reorder in it).
+      return systemEdit(
+        category,
+        input,
+        category.kind === "creditCardPayment" ? ["hidden", "note"] : [],
+      );
     return (
       (input.groupId === undefined
         ? null

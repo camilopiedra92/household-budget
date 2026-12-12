@@ -858,6 +858,26 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     ).toEqual([["updateCategory", { categoryId: id(22), hidden: false }], run]);
   });
 
+  // A payment category takes a note in YNAB (lab session 8, 2026-12-12, YR-34).
+  it("carries a card payment category's note, set and cleared on later runs", () => {
+    const { p, movements } = richPlan();
+    const noted = (note: string | null) =>
+      read(
+        {
+          ...p,
+          categories: (p.categories ?? []).map((c) => (c.id === id(22) ? { ...c, note } : c)),
+        },
+        { moneyMovements: movements },
+      );
+    const state = applySteps(planToSteps(noted("pay on the 5th"), options), actor, "2026-12-12");
+    expect(state.categories.find((c) => c.id === id(22))).toMatchObject({ note: "pay on the 5th" });
+    const run = ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 7, ranAt: now }];
+    const steps = (note: string | null) =>
+      planToSteps(noted(note), options, state).map((s) => [s.action.name, s.input]);
+    expect(steps("pay on the 5th")).toEqual([run]);
+    expect(steps(null)).toEqual([["updateCategory", { categoryId: id(22), note: null }], run]);
+  });
+
   it("deletes a transfer YNAB deleted with one step: its other side goes with it", () => {
     const steps = planToSteps(
       deltaOf([
