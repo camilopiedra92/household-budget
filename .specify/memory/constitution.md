@@ -1,50 +1,139 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# YNAB_V2 Constitution
+
+YNAB_V2 is a household zero-based budgeting app that follows YNAB's method. Where this
+document says "YNAB's behaviour", the reference is YNAB's support documentation at
+support.ynab.com.
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Exact Money
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+- Every monetary amount MUST be an integer number of milliunits (1 currency unit = 1000
+  milliunits, the YNAB API format), stored as a 64-bit integer.
+- No code MAY represent money as a binary float, and client code MAY NOT use DECIMAL or
+  string arithmetic for it. Decimals exist only when formatting for display or parsing user
+  input.
+- Every operation that divides an amount MUST use a named rounding rule that is covered by
+  tests, and MUST allocate the remainder so that the parts add up exactly to the whole.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+What breaks: balances drift by fractions that never reconcile with the bank or with YNAB.
+Check: the type checker rejects a plain number where `Money` is expected; review looks for
+any arithmetic on amounts outside the money module; property tests assert that divided parts
+sum to the whole.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### II. Facts Stored, Balances Derived
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+- Only facts MAY be persisted: account, category and payee definitions, transactions,
+  subtransactions, assignments and money moves.
+- Available, activity, Ready to Assign, overspending, account balances and every other
+  derived figure MUST be computed by the budgeting engine (Principle IV) from those facts,
+  and MUST NOT be stored as a source of truth.
+- A cache of a derived figure MAY exist only if it is rebuilt from facts and a test proves
+  it equals the engine's result.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+What breaks: stored balances go stale when an earlier fact changes (the predecessor app
+failed 10 of 610 tests on exactly this, observed 2026-12-12).
+Check: review of every schema change; no persisted column holds a derived figure unless the
+cache-equality test above exists.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### III. One Typed Ontology, One Write Path
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+- Object Types, Link Types, Actions and Functions MUST be declared once, in TypeScript.
+- The database schema, the sync rules, API validation and the OpenAPI contract MUST be
+  derived from that declaration, never written by hand alongside it.
+- Actions are the only way to change data. The UI, offline sync, the public API and the
+  migration MUST all go through the same Actions, with the same preconditions.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+What breaks: two definitions of one thing drift apart, and a write path that skips an
+Action's preconditions stores data the rules forbid.
+Check: a CI step regenerates the derived artefacts and fails if they differ from what is
+committed; review rejects any write that does not go through an Action.
+
+### IV. One Pure Budgeting Engine
+
+- Every budgeting rule MUST live in the engine, and only there.
+- The engine MUST NOT perform I/O (no database, network, clock or randomness). The current
+  date and all facts are passed in as inputs.
+- The same engine code MUST run on the device and on the server.
+- Each rule MUST cite, in a comment, the YNAB support article whose behaviour it implements.
+
+What breaks: the device and the server disagree on a number, or a rule copied elsewhere
+stops matching the original.
+Check: a lint rule forbids I/O imports inside the engine package; review checks that each
+rule carries its citation.
+
+### V. Local-First, No Data Loss
+
+- A write MUST be durable on the device before the UI acknowledges it.
+- Every Action MUST carry a client-generated id, so that replaying it during sync is
+  idempotent.
+- The server MUST re-validate every Action before accepting it.
+- The server database is the source of truth and MUST have point-in-time recovery enabled.
+- When two writes conflict, the resolution MUST follow the rule the feature's spec states,
+  and MUST leave an audit record. A conflict MUST NOT be dropped silently.
+
+What breaks: a transaction entered offline disappears, is duplicated, or is overwritten
+without trace.
+Check: tests replay the same Action twice and kill the network mid-sync; the deployment
+configuration shows point-in-time recovery enabled.
+
+### VI. Test-First From YNAB's Behaviour
+
+- The acceptance examples for a rule MUST come from YNAB's documented behaviour, and MUST
+  be written as tests that fail before the code exists.
+- Migrating a real YNAB plan MUST reproduce YNAB's own plan export (assigned, activity and
+  available for every category and month) and every account balance, exactly, to the
+  milliunit.
+
+What breaks: the app looks like YNAB but computes different numbers.
+Check: the test suite; the migration reconciliation command reports zero differences against
+the local reference exports.
+
+### VII. Private Data Never Committed
+
+- Real budget exports, API tokens and credentials MUST live only in gitignored local storage
+  or a secret manager.
+- Committed tests and fixtures MUST be synthetic.
+
+What breaks: a household's full financial history is published with the repository.
+Check: `.gitignore` covers the local data directory; a secret scanner runs in CI; review of
+every added fixture.
+
+### VIII. English in the Code, Localised Interface
+
+- Code, comments, documentation, API names, log strings, commit messages and test fixtures
+  MUST be in English.
+- The UI MUST offer English and Spanish. No user-facing string MAY be hard-coded; every one
+  comes from the message catalogues, and both catalogues MUST hold the same keys.
+
+What breaks: an untranslatable screen, or a repository a collaborator cannot read.
+Check: a test asserts the catalogues have identical key sets; a lint rule flags literal
+strings in UI components.
+
+### IX. No Workarounds
+
+- TypeScript MUST run in strict mode.
+- An escape hatch (`@ts-ignore`, `@ts-expect-error`, `eslint-disable`, a skipped test, a
+  file excluded from a checker) MUST NOT be added without a comment beside it that says why
+  it is needed and what would let it be removed.
+- A defect MUST be fixed at its root cause, not hidden where it surfaces.
+
+What breaks: unreviewed exceptions pile up until the checks no longer prove anything.
+Check: the type checker and linter run in CI; a search for escape-hatch markers finds none
+without an adjacent justification.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+- This constitution overrides any conflicting practice in this repository. Every feature
+  plan's Constitution Check gate applies it.
+- A change made outside the Spec Kit commands is checked against these principles by its
+  author before it is committed, and by a review run on that change before it is merged.
+- The repository owner amends this constitution with `/speckit-constitution`, in a commit of
+  its own. Versioning:
+  - MAJOR: a principle is removed or redefined.
+  - MINOR: a principle is added, or its guidance is materially expanded.
+  - PATCH: wording and clarifications.
+- Runtime guidance (how to build and test, where things live) belongs in `CLAUDE.md`, not
+  here.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
