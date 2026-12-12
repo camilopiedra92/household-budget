@@ -196,7 +196,7 @@ export async function applyAction<S, I>(
   load: StateLoader<S>,
   envelope: Envelope,
 ): Promise<ApplyResult> {
-  const result = await applyBatch(db, action, load, [envelope]);
+  const result = await applyBatch(db, [batchItem(action, load, envelope)]);
   if (result.ok) {
     const [only] = result.results;
     if (only === undefined) throw new Error("a batch of one returned no result");
@@ -205,19 +205,26 @@ export async function applyAction<S, I>(
   return { ok: false, operationId: envelope.operationId, error: result.error };
 }
 
-/** Applies a batch in one transaction; one refusal undoes the whole batch (FR-024). */
-export async function applyBatch<S, I>(
-  db: Database,
-  action: Action<S, I>,
-  load: StateLoader<S>,
-  envelopes: readonly Envelope[],
-): Promise<BatchResult> {
+/**
+ * One Action of a batch with the loader of the state it runs on: a batch may mix Actions,
+ * such as a migration's createPlan, which runs on no state, and the PlanState Actions after it.
+ */
+export type BatchItem = (tx: Transaction, index: number) => Promise<ApplyResult>;
+
+export const batchItem =
+  <S, I>(action: Action<S, I>, load: StateLoader<S>, envelope: Envelope): BatchItem =>
+  (tx, index) =>
+    applyOne(tx, action, load, envelope, index);
+
+/**
+ * Applies a batch in one transaction, each Action seeing the ones before it; one refusal
+ * undoes the whole batch (FR-024).
+ */
+export async function applyBatch(db: Database, items: readonly BatchItem[]): Promise<BatchResult> {
   try {
     const results = await db.transaction(async (tx) => {
       const applied: ApplyResult[] = [];
-      for (const [index, envelope] of envelopes.entries()) {
-        applied.push(await applyOne(tx, action, load, envelope, index));
-      }
+      for (const [index, item] of items.entries()) applied.push(await item(tx, index));
       return applied;
     });
     return { ok: true, results };

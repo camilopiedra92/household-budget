@@ -2,7 +2,7 @@ import { defineAction, type FactChange } from "@ynab-v2/domain";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
-import { applyAction, applyBatch, type Envelope, type Transaction } from "./apply.ts";
+import { applyAction, applyBatch, batchItem, type Envelope, type Transaction } from "./apply.ts";
 import { openDatabase } from "./db.ts";
 import { ids, seedPlan } from "./test-fixtures.ts";
 
@@ -100,7 +100,10 @@ describe("applying Actions (FR-019 to FR-024, research R9)", () => {
     const batch = [1, 2, 3, 4].map((n) =>
       envelope(op(10 + n), `ok ${String(n)}`, `2026-0${String(n)}`),
     );
-    const result = await applyBatch(db, setNote, loadNote, [...batch, envelope(op(15), "no")]);
+    const result = await applyBatch(
+      db,
+      [...batch, envelope(op(15), "no")].map((e) => batchItem(setNote, loadNote, e)),
+    );
     expect(result).toMatchObject({ ok: false, index: 4, error: { code: "ref.missing" } });
     expect(await count("month_notes")).toBe(0);
     expect(await count("operations")).toBe(0);
@@ -111,8 +114,8 @@ describe("applying Actions (FR-019 to FR-024, research R9)", () => {
     // (select … for update on the plan row) is exercised against managed Postgres in 002.
     const { db, client } = await setup();
     await Promise.all([
-      applyBatch(db, setNote, loadNote, [envelope(op(21), "A")]),
-      applyBatch(db, setNote, loadNote, [envelope(op(22), "B")]),
+      applyBatch(db, [batchItem(setNote, loadNote, envelope(op(21), "A"))]),
+      applyBatch(db, [batchItem(setNote, loadNote, envelope(op(22), "B"))]),
     ]);
     const { rows } = await client.query<{ changes: { op: string }[] }>(
       "select changes from operations order by applied_at, id",
