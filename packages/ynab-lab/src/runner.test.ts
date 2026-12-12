@@ -14,6 +14,7 @@ function fakeClient(readings: MonthReading[]) {
   const assigned = new Map<string, number>([["2026-12-01/cat-x", 5000]]);
   let readIndex = 0;
   const client: LabClient = {
+    requestCount: () => 0,
     accounts: () =>
       Promise.resolve([
         { id: "acc-checking", name: "Lab Checking", type: "checking", balance: 0 },
@@ -114,5 +115,38 @@ describe("lab scenario runner (T017b)", () => {
     const { client } = fakeClient([month(0, { activity: -50_000, balance: -50_000 })]);
     const result = await runScenario(client, scenario("pending"), options);
     expect(result).toMatchObject({ status: "pending", readings: { "X available": -50_000 } });
+  });
+
+  it("dates steps and assignments in the previous month when asked, and reads that month", async () => {
+    const { client, calls } = fakeClient([month(0, { activity: -50_000, balance: -50_000 })]);
+    const result = await runScenario(
+      client,
+      {
+        ...scenario("pending"),
+        steps: [
+          { kind: "assign", category: "X", amount: 10_000, month: "previous" },
+          {
+            kind: "transaction",
+            account: "checking",
+            amount: -50_000,
+            category: "X",
+            month: "previous",
+          },
+        ],
+        readings: [
+          {
+            label: "X available",
+            kind: "category",
+            category: "X",
+            month: "previous",
+            field: "balance",
+          },
+        ],
+      },
+      options,
+    );
+    expect(calls).toContain("assign 2026-11-01 cat-x 10000");
+    expect(calls).toContain("read 2026-11-01");
+    expect(result.status).toBe("pending");
   });
 });

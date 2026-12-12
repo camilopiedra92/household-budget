@@ -17,10 +17,20 @@ export type AccountRef = keyof typeof accountNames;
 /** Where a transaction's money goes: a scenario category, Ready to Assign, or nowhere. */
 export type CategoryRef = string | { readonly special: "readyToAssign" } | null;
 
+/** Which month a step or reading is in, relative to today's month. */
+export type MonthRef = "previous" | "this" | "next";
+
 export type Step =
-  | { readonly kind: "assign"; readonly category: string; readonly amount: number }
+  | {
+      readonly kind: "assign";
+      readonly category: string;
+      readonly amount: number;
+      readonly month?: "previous" | "this";
+    }
   | {
       readonly kind: "transaction";
+      /** Dated today, or on the 15th of the previous month. */
+      readonly month?: "previous" | "this";
       readonly account: AccountRef;
       readonly amount: number;
       readonly category?: CategoryRef;
@@ -29,7 +39,6 @@ export type Step =
       readonly splits?: readonly { readonly amount: number; readonly category?: CategoryRef }[];
     };
 
-type MonthRef = "this" | "next";
 type CategoryField = "budgeted" | "activity" | "balance";
 
 export type Reading =
@@ -97,12 +106,9 @@ const LAB_GROUP = "Lab scenarios";
 const MEMO_PREFIX = "lab:";
 
 const firstOfMonth = (date: string): string => `${date.slice(0, 7)}-01`;
-const nextMonth = (month: string): string => {
-  const year = Number(month.slice(0, 4));
-  const index = Number(month.slice(5, 7));
-  return index === 12
-    ? `${String(year + 1)}-01-01`
-    : `${String(year)}-${String(index + 1).padStart(2, "0")}-01`;
+const shiftMonth = (month: string, delta: number): string => {
+  const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + delta;
+  return `${String(Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, "0")}-01`;
 };
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -129,8 +135,12 @@ export async function runScenario(
   options: RunOptions,
 ): Promise<ScenarioResult> {
   const thisMonth = firstOfMonth(options.today);
-  const months = { this: thisMonth, next: nextMonth(thisMonth) } as const;
-  await cleanPlan(client, options.planId, [months.this, months.next]);
+  const months = {
+    previous: shiftMonth(thisMonth, -1),
+    this: thisMonth,
+    next: shiftMonth(thisMonth, 1),
+  } as const;
+  await cleanPlan(client, options.planId, [months.previous, months.this, months.next]);
 
   const accounts = await client.accounts(options.planId);
   const accountId = (ref: AccountRef): string => {
@@ -162,23 +172,25 @@ export async function runScenario(
   };
 
   const needsBaseline = scenario.readings.some((r) => r.kind === "readyToAssignDelta");
-  const baseline = needsBaseline
-    ? {
-        this: (await client.month(options.planId, months.this)).toBeBudgeted,
-        next: (await client.month(options.planId, months.next)).toBeBudgeted,
+  const baseline: Record<MonthRef, number> = { previous: 0, this: 0, next: 0 };
+  if (needsBaseline) {
+    for (const ref of ["previous", "this", "next"] as const) {
+      if (scenario.readings.some((r) => r.kind === "readyToAssignDelta" && r.month === ref)) {
+        baseline[ref] = (await client.month(options.planId, months[ref])).toBeBudgeted;
       }
-    : { this: 0, next: 0 };
+    }
+  }
 
   for (const step of scenario.steps) {
     if (step.kind === "assign") {
       const id = categoryId(step.category);
       if (id === null) throw new Error(`${scenario.id}: assign needs a category`);
-      await client.setAssigned(options.planId, months.this, id, step.amount);
+      await client.setAssigned(options.planId, months[step.month ?? "this"], id, step.amount);
       continue;
     }
     const transaction: NewTransaction = {
       accountId: accountId(step.account),
-      date: options.today,
+      date: step.month === "previous" ? `${months.previous.slice(0, 7)}-15` : options.today,
       amount: step.amount,
       categoryId: categoryId(step.category),
       memo: `${MEMO_PREFIX}${scenario.id}`,

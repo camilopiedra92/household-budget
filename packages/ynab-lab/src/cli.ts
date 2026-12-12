@@ -46,4 +46,7 @@ for (const scenario of scenarios) {
     }
   }
 }
+console.log(
+  `\nYNAB requests this run: ${String(client.requestCount())} (limit 200 per rolling hour)`,
+);
 process.exitCode = failures === 0 ? 0 : 1;

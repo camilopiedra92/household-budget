@@ -121,4 +121,14 @@ describe("lab client (research R13, T017a)", () => {
     const client = createLabClient({ token, labPlanId: lab, fetch });
     await expect(client.deleteTransaction(lab, "gone")).resolves.toBeUndefined();
   });
+
+  it("counts every request it sends, since YNAB does not report the remaining budget", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(json(200, { data: { server_knowledge: 1, transactions: [] } })),
+    );
+    const client = createLabClient({ token, labPlanId: lab, fetch });
+    await client.listTransactionIds(lab);
+    await client.listTransactionIds(lab);
+    expect(client.requestCount()).toBe(2);
+  });
 });

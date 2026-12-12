@@ -92,6 +92,8 @@ export interface LabClient {
   createTransaction(planId: string, transaction: NewTransaction): Promise<string>;
   deleteTransaction(planId: string, transactionId: string): Promise<void>;
   setAssigned(planId: string, month: string, categoryId: string, milliunits: number): Promise<void>;
+  /** Requests sent so far; YNAB allows 200 per rolling hour and does not report what is left. */
+  requestCount(): number;
 }
 
 const rateLimit: Middleware = {
@@ -124,11 +126,18 @@ async function call<T>(request: () => Promise<T>): Promise<T> {
 }
 
 export function createLabClient(config: LabConfig): LabClient {
+  let requests = 0;
+  const counter: Middleware = {
+    pre: (context) => {
+      requests += 1;
+      return Promise.resolve(context);
+    },
+  };
   const configuration = new Configuration({
     accessToken: config.token,
     ...(config.basePath === undefined ? {} : { basePath: config.basePath }),
     ...(config.fetch === undefined ? {} : { fetchApi: config.fetch }),
-    middleware: [rateLimit],
+    middleware: [counter, rateLimit],
   });
   const transactions = new TransactionsApi(configuration);
   const categories = new CategoriesApi(configuration);
@@ -142,6 +151,7 @@ export function createLabClient(config: LabConfig): LabClient {
   };
 
   return {
+    requestCount: () => requests,
     async accounts(planId) {
       guard(planId);
       const response = await call(() => accounts.getAccounts(planId));
