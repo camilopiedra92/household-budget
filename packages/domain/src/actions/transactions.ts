@@ -227,6 +227,19 @@ const onBudget = (state: PlanState, accountId: string) =>
   state.accounts.some((a) => a.id === accountId && isOnBudget(a.type));
 
 /**
+ * The debt type YNAB writes on a transfer side, from its account and sign: money into a loan is
+ * a payment, money out of one a charge, and no other account carries one. It writes it on
+ * creation and again when an edit moves the side (register YR-38, lab L-54 and L-55).
+ */
+function debtTypeOf(state: PlanState, accountId: string, amount: number) {
+  const isLoan = state.accounts.some(
+    (a) => a.id === accountId && loanAccountTypes.includes(a.type),
+  );
+  if (!isLoan || amount === 0) return null;
+  return amount > 0 ? ("payment" as const) : ("charge" as const);
+}
+
+/**
  * The whole transaction in the other account that pairs a transfer or a transfer part. It
  * starts uncleared and approved; a whole transfer's pair shares its flag, a part's pair starts
  * with none (register YR-32, YR-33, lab 2026-12-12).
@@ -259,7 +272,7 @@ function pairRow(
       memo: leg.memo,
       cleared: "uncleared",
       approved: true,
-      debtTransactionType: null,
+      debtTransactionType: debtTypeOf(state, leg.otherId, -leg.amount),
       flagColor: leg.flagColor,
     },
   };
@@ -287,7 +300,11 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
       memo: input.memo ?? null,
       cleared: input.cleared,
       approved: input.approved,
-      debtTransactionType: input.debtTransactionType ?? null,
+      // A type given on the entry wins, none included: the migration gives YNAB's.
+      debtTransactionType:
+        otherId !== null && input.debtTransactionType === undefined
+          ? debtTypeOf(state, input.accountId, input.amount)
+          : (input.debtTransactionType ?? null),
       flagColor: input.flagColor ?? null,
     },
   };
@@ -400,7 +417,11 @@ function currentInput(state: PlanState, tx: TransactionRow): TransactionInput {
     cleared: tx.cleared,
     approved: tx.approved,
     flagColor: tx.flagColor,
-    ...(tx.debtTransactionType === null ? {} : { debtTransactionType: tx.debtTransactionType }),
+    // A transfer side's type follows the side (diff keeps it while the side stays put); any
+    // other entry keeps the one it was given.
+    ...(isTransfer || tx.debtTransactionType === null
+      ? {}
+      : { debtTransactionType: tx.debtTransactionType }),
     ...(parts.length === 0
       ? {}
       : {
@@ -458,10 +479,16 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
 /**
  * What each side of a transfer keeps as its own on an edit. Memo and flag are shared: an edit
  * on either side shows on both (lab YR-32, 2026-12-12); cleared is each side's own, observed
- * the same day. Debt type is each side's own value as YNAB writes it: only the loan side of a
- * payment carries one (lab L-54, YR-38). How an edit treats it, and approved, are not observed.
+ * the same day. Approved is assumed to be its own, not observed. Debt type is each side's own
+ * too, kept unless the edit moves the side (see diff).
  */
-const pairOwnFields = ["cleared", "approved", "debtTransactionType"] as const;
+const pairOwnFields = ["cleared", "approved"] as const;
+
+/** A transfer side YNAB writes a new debt type on: its account, sign or destination changed. */
+const sideMoved = (prior: Row, row: Readonly<Record<string, unknown>>) =>
+  prior["accountId"] !== row["accountId"] ||
+  prior["transferAccountId"] !== row["transferAccountId"] ||
+  Math.sign(Number(prior["amount"])) !== Math.sign(Number(row["amount"]));
 
 /**
  * Turns the rows a transaction owns before and after an edit into the fewest changes:
@@ -473,8 +500,9 @@ function diff(
   state: PlanState,
   before: TransactionRow,
   after: readonly FactChange[],
-  sideOnly = false,
+  options: { sideOnly?: boolean; debtTypeGiven?: boolean } = {},
 ): FactChange[] {
+  const { sideOnly = false, debtTypeGiven = false } = options;
   const { parts, pairs } = ownedRows(state, before);
   const old = new Map<string, Row>(
     [before, ...pairs, ...parts].map((r) => [r.id, r as unknown as Row]),
@@ -506,6 +534,12 @@ function diff(
     );
     const row: Record<string, unknown> = { ...change.row };
     if (isPair) for (const field of pairOwnFields) row[field] = prior[field];
+    // A transfer side keeps its stored debt type, none included, until an edit moves it or
+    // gives the entry one (lab L-55, YR-38).
+    const given = debtTypeGiven && id === before.id;
+    if (change.type === "Transaction" && row["transferAccountId"] !== null && !given) {
+      if (!sideMoved(prior, row)) row["debtTransactionType"] = prior["debtTransactionType"];
+    }
     // A split part's pair keeps its flag; the part has none to share (lab YR-33, 2026-12-12).
     if (ofPart) row["flagColor"] = prior["flagColor"];
     if (sideOnly && isPair) {
@@ -521,7 +555,7 @@ function diff(
 
 /**
  * What may change on a split part's pair; the rest changes through its split (YR-33). Its debt
- * type is its own, as on a whole transfer's side (pairOwnFields, YR-38).
+ * type is its own, as on a whole transfer's side (YR-38).
  */
 const partPairFields = new Set([
   "transactionId",
@@ -574,11 +608,19 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
           !partPairFields.has(key) &&
           pair[key] !== value,
       );
-      return locked.length === 0
-        ? checkRef(state.transactions, patch.transactionId, state.plan.id, "Transaction")
-        : invalid(
-            `${locked.map(([key]) => key).join(", ")} of a split part's pair change through its split`,
-          );
+      if (locked.length > 0) {
+        return invalid(
+          `${locked.map(([key]) => key).join(", ")} of a split part's pair change through its split`,
+        );
+      }
+      const account = state.accounts.find((a) => a.id === pair["accountId"]);
+      if (
+        patch.debtTransactionType != null &&
+        (account === undefined || !loanAccountTypes.includes(account.type))
+      ) {
+        return invalid("only loan accounts carry a debt type (FR-017)");
+      }
+      return checkRef(state.transactions, patch.transactionId, state.plan.id, "Transaction");
     }
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) return tx;
@@ -588,12 +630,10 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
     if (isSplitPartPair(state, patch.transactionId)) return partPairEdit(state, patch);
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) throw new Error(tx.message);
-    return diff(
-      state,
-      tx,
-      transactionChanges(state, merged(state, tx, patch)),
-      patch.sideOnly === true,
-    );
+    return diff(state, tx, transactionChanges(state, merged(state, tx, patch)), {
+      sideOnly: patch.sideOnly === true,
+      debtTypeGiven: patch.debtTransactionType !== undefined,
+    });
   },
 });
 

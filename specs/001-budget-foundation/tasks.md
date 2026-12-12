@@ -239,7 +239,7 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
       plans migrate into an empty database, re-run with no change, and reconcile with 0
       differences in figures and facts; 363 tests pass.
       Owner's list: empty. Its one item, a split part's pair keeping its own debt type, was
-      observed in the Lab on 2026-12-12 with a loan account created for it (L-54, YR-38). What our entry and edits should write is open for feature 002 (YR-38).
+      observed in the Lab on 2026-12-12 with a loan account created for it (L-54, YR-38); our entry and edits write it as YNAB does (L-55, YR-38).
 
 ---
 
