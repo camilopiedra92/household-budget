@@ -2,6 +2,7 @@ import { call, ynabConfiguration } from "@ynab-v2/ynab-api";
 import {
   MoneyMovementsApi,
   PlansApi,
+  UserApi,
   type MoneyMovement,
   type MoneyMovementGroup,
   type PlanDetail,
@@ -21,6 +22,8 @@ export interface YnabReader {
   plan(planId: string, knowledge?: number): Promise<{ plan: PlanDetail; serverKnowledge: number }>;
   moneyMovements(planId: string): Promise<MoneyMovement[]>;
   moneyMovementGroups(planId: string): Promise<MoneyMovementGroup[]>;
+  /** The YNAB user behind the token: the migrated plan's owner (research.md R14). */
+  userId(): Promise<string>;
 }
 
 /** Reads the token from `local-data/.env` (loaded with `node --env-file`). */
@@ -37,6 +40,7 @@ export function createYnabReader(config: MigrationConfig): YnabReader {
   const configuration = ynabConfiguration(config);
   const plans = new PlansApi(configuration);
   const movements = new MoneyMovementsApi(configuration);
+  const user = new UserApi(configuration);
   return {
     async plan(planId, knowledge) {
       const response = await call(() => plans.getPlanById(planId, knowledge));
@@ -48,6 +52,9 @@ export function createYnabReader(config: MigrationConfig): YnabReader {
     async moneyMovementGroups(planId) {
       return (await call(() => movements.getMoneyMovementGroups(planId))).data
         .money_movement_groups;
+    },
+    async userId() {
+      return (await call(() => user.getUser())).data.user.id;
     },
   };
 }

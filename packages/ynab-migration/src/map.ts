@@ -51,13 +51,21 @@ export class MigrationRefused extends Error {
  * One Action and its input, in the order a run applies them. `never` as the input type lets
  * any Action sit in one list: an Action accepting some input accepts a `never` one.
  */
-export interface MigrationStep {
-  readonly action: Action<PlanState, never> | Action<null, never>;
-  readonly input: unknown;
-}
+/** One Action of a run: on the plan's state, or, like createPlan, on no state. */
+export type MigrationStep =
+  | { readonly on: "plan"; readonly action: Action<PlanState, never>; readonly input: unknown }
+  | { readonly on: "none"; readonly action: Action<null, never>; readonly input: unknown };
 
-const step = <S extends PlanState | null, I>(action: Action<S, I>, input: I): MigrationStep => ({
-  action: action as unknown as MigrationStep["action"],
+const step = <I>(action: Action<PlanState, I>, input: I): MigrationStep => ({
+  on: "plan",
+  action: action as unknown as Action<PlanState, never>,
+  input,
+});
+
+/** A step on no state: createPlan here, createPerson in the migrate command. */
+export const stepOnNoState = <I>(action: Action<null, I>, input: I): MigrationStep => ({
+  on: "none",
+  action: action as unknown as Action<null, never>,
   input,
 });
 
@@ -236,7 +244,7 @@ function createPlanStep(plan: PlanDetail, options: MigrationOptions): MigrationS
   const uncategorized = internal(ynabNames.uncategorized);
   const format = plan.currency_format;
   if (format == null) throw new MigrationRefused("the YNAB plan has no currency format");
-  return step(createPlan, {
+  return stepOnNoState(createPlan, {
     planId: plan.id,
     ownerId: options.ownerId,
     name: plan.name,
