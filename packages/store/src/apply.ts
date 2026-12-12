@@ -1,0 +1,153 @@
+import {
+  objectTypes,
+  runAction,
+  type Action,
+  type ActionError,
+  type FactChange,
+  type ObjectTypeName,
+} from "@ynab-v2/domain";
+import { and, eq, getTableColumns, sql, type SQL } from "drizzle-orm";
+import type { PgliteDatabase } from "drizzle-orm/pglite";
+import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
+import { operations, plans, tables } from "./schema.ts";
+
+export type Database = PgliteDatabase;
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/** What every caller sends: contracts/actions.md, "Envelope". */
+export interface Envelope {
+  readonly operationId: string;
+  readonly planId: string;
+  /** Set by the server from the authenticated caller, never taken from a client. */
+  readonly actor: string;
+  readonly input: unknown;
+}
+
+/** A fact change as applied, with the full prior row of anything updated or deleted (FR-021). */
+export type AppliedChange = FactChange & { readonly prior?: Record<string, unknown> };
+
+export type ApplyResult =
+  | { readonly ok: true; readonly operationId: string; readonly changes: readonly AppliedChange[] }
+  | { readonly ok: false; readonly operationId: string; readonly error: ActionError };
+
+export type BatchResult =
+  | { readonly ok: true; readonly results: readonly ApplyResult[] }
+  | { readonly ok: false; readonly index: number; readonly error: ActionError };
+
+export type StateLoader<S> = (tx: Transaction, input: unknown) => Promise<S>;
+
+class Refused extends Error {
+  readonly index: number;
+  readonly error: ActionError;
+  constructor(index: number, error: ActionError) {
+    super(error.message);
+    this.index = index;
+    this.error = error;
+  }
+}
+
+function column(table: PgTable, name: string): AnyPgColumn {
+  const found = getTableColumns(table)[name];
+  if (found === undefined) throw new Error(`no column ${name}`);
+  return found;
+}
+
+function keyCondition(type: ObjectTypeName, values: Readonly<Record<string, unknown>>): SQL {
+  const parts = objectTypes[type].key.map((field) =>
+    eq(column(tables[type], field), values[field]),
+  );
+  const condition = and(...parts);
+  if (condition === undefined) throw new Error(`${type} has no key`);
+  return condition;
+}
+
+async function applyChange(tx: Transaction, change: FactChange): Promise<AppliedChange> {
+  const table = tables[change.type];
+  if (change.op === "insert") {
+    await tx.insert(table).values(change.row);
+    return change;
+  }
+  const keyValues = change.op === "update" ? change.row : change.key;
+  const where = keyCondition(change.type, keyValues);
+  const [prior] = (await tx.select().from(table).where(where)) as Record<string, unknown>[];
+  if (prior === undefined) throw new Error(`${change.op} of a missing ${change.type}`);
+  if (change.op === "update") await tx.update(table).set(change.row).where(where);
+  else await tx.delete(table).where(where);
+  return { ...change, prior };
+}
+
+async function applyOne<S, I>(
+  tx: Transaction,
+  action: Action<S, I>,
+  load: StateLoader<S>,
+  envelope: Envelope,
+  index: number,
+): Promise<ApplyResult> {
+  // The plan row lock makes every other write to this plan wait (FR-021a). A plan being
+  // created has no row yet, and nothing else can write to it.
+  const planId = column(plans, "id");
+  await tx.execute(
+    sql`select ${planId} from ${plans} where ${planId} = ${envelope.planId} for update`,
+  );
+  const [earlier] = (await tx
+    .select({ changes: column(operations, "changes") })
+    .from(operations)
+    .where(eq(column(operations, "id"), envelope.operationId))) as { changes: AppliedChange[] }[];
+  if (earlier !== undefined) {
+    // Idempotent replay (FR-020): the first result, nothing applied again.
+    return { ok: true, operationId: envelope.operationId, changes: earlier.changes };
+  }
+  const state = await load(tx, envelope.input);
+  const result = runAction(action, state, envelope.input);
+  if (!result.ok) throw new Refused(index, result.error);
+  const applied: AppliedChange[] = [];
+  for (const change of result.changes) applied.push(await applyChange(tx, change));
+  await tx.insert(operations).values({
+    id: envelope.operationId,
+    planId: envelope.planId,
+    action: action.name,
+    actor: envelope.actor,
+    input: envelope.input,
+    changes: applied,
+    appliedAt: new Date().toISOString(),
+  });
+  return { ok: true, operationId: envelope.operationId, changes: applied };
+}
+
+/** Applies one Action in one transaction: all of it, or nothing (FR-019 to FR-021). */
+export async function applyAction<S, I>(
+  db: Database,
+  action: Action<S, I>,
+  load: StateLoader<S>,
+  envelope: Envelope,
+): Promise<ApplyResult> {
+  const result = await applyBatch(db, action, load, [envelope]);
+  if (result.ok) {
+    const [only] = result.results;
+    if (only === undefined) throw new Error("a batch of one returned no result");
+    return only;
+  }
+  return { ok: false, operationId: envelope.operationId, error: result.error };
+}
+
+/** Applies a batch in one transaction; one refusal undoes the whole batch (FR-024). */
+export async function applyBatch<S, I>(
+  db: Database,
+  action: Action<S, I>,
+  load: StateLoader<S>,
+  envelopes: readonly Envelope[],
+): Promise<BatchResult> {
+  try {
+    const results = await db.transaction(async (tx) => {
+      const applied: ApplyResult[] = [];
+      for (const [index, envelope] of envelopes.entries()) {
+        applied.push(await applyOne(tx, action, load, envelope, index));
+      }
+      return applied;
+    });
+    return { ok: true, results };
+  } catch (error) {
+    if (error instanceof Refused) return { ok: false, index: error.index, error: error.error };
+    throw error;
+  }
+}
