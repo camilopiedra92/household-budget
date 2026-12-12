@@ -303,7 +303,13 @@ export const scenarios: readonly Scenario[] = [
       },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, lab session 2, two agreeing readings.
+    expected: {
+      "Q available": 0,
+      "R available": 60_000,
+      "Card B payment available": 0,
+      "next Ready to Assign delta": -40_000,
+    },
   },
   {
     id: "L-15",
@@ -324,7 +330,12 @@ export const scenarios: readonly Scenario[] = [
       },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, lab session 2, two agreeing readings.
+    expected: {
+      "S available": -80_000,
+      "Card A payment activity": -50_000,
+      "next Ready to Assign delta": -50_000,
+    },
   },
   {
     id: "L-16",
@@ -346,7 +357,12 @@ export const scenarios: readonly Scenario[] = [
       },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, lab session 2, two agreeing readings.
+    expected: {
+      "S available": 0,
+      "Card A payment activity": 0,
+      "next Ready to Assign delta": -30_000,
+    },
   },
   {
     id: "L-17",
