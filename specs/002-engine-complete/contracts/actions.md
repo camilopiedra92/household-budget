@@ -21,8 +21,9 @@ Every Action below goes through it, with an operation id, and a refused one stor
 
 `recordTransaction` (feature 001) is unchanged: a payment on a loan writes nothing beside it
 (R9). `updateLoanBalance` first writes each month's unwritten interest and escrow estimate as a
-reconciled entry dated the later of the month's first day and the starting balance's date, with
-ids derived from `adjustmentTransactionId` and the month, so a replay writes nothing new; the
+reconciled entry with no payee and no category, dated the later of the month's first day and the
+starting balance's date, with ids derived from `adjustmentTransactionId`, the month and the
+kind (interest or escrow), so a replay writes nothing new; the
 migration carries YNAB's own entries as facts.
 
 The migration uses the same Actions with the `migration:ynab:*` actor, which may write a

@@ -294,8 +294,7 @@ balances, interest entries and minimum payments with YNAB's.
 **Acceptance Scenarios**:
 
 1. **Given** a loan of 10,000 at 12% a year opened last month, **When** this month's first
-   payment is recorded, **Then** the month's estimated interest is 100, the payment covers
-   interest, then escrow, then principal, and no transaction is written beside the payment
+   payment is recorded, **Then** the month's estimated interest is 100 and no transaction is written beside the payment
    ([Handling Interest in Loan Accounts](https://support.ynab.com/en_us/handling-interest-in-loan-accounts-a-guide-r1Y17LAkj);
    research R9: YNAB's figures for the real plans show interest only as entries written by a
    balance update).
@@ -482,8 +481,8 @@ nothing change.
 - **FR-018**: A loan account MUST hold its interest rate, minimum payment and escrow, each able
   to change from a date on.
 - **FR-019**: The plan MUST estimate each month's interest and escrow on a loan as YNAB does:
-  the whole month's interest is carried by the month's first payment, none in the loan's first
-  month or in a month without a payment (support article; formula a hypothesis until Lab L-84,
+  a month with a payment has the whole month's estimate, and the loan's first month and a month
+  without a payment have none (support article; formula a hypothesis until Lab L-84,
   research R9). Recording a payment MUST write no transaction. Updating the loan's balance MUST
   write each month's estimate not yet written as an interest entry and, with escrow, an escrow
   entry, dated the later of the month's first day and the starting balance's date and

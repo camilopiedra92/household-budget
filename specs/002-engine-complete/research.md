@@ -292,7 +292,7 @@ plans' oracle re-checks the figures the API publishes (R11).
   - Adopted (settled by YNAB's figures and the client code): the estimate is a derived figure;
     `recordTransaction` writes nothing extra; `updateLoanBalance` first writes, for each month
     with a non-zero estimate and no interest (or escrow) entry yet, one such entry of that
-    estimate, then measures the adjustment. The migration carries YNAB's entries as facts.
+    estimate, with no payee and no category as YNAB's, then measures the adjustment. The migration carries YNAB's entries as facts.
   - The estimate (hypothesis; Lab L-84): balance × rate / 1,200,000 with the balance before the
     month's first day and the terms in effect on the month's first payment, rounded half toward
     +∞ as the client's `gy` (`Math.round`; loan balances are negative, so −2.5 rounds to −2),
