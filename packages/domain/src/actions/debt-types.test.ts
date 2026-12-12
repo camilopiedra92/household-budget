@@ -282,6 +282,21 @@ describe("a transfer side made ordinary keeps its debt type (YR-38)", () => {
     expect(debtTypes(state)).toEqual({ [pair]: [tracking, null] });
   });
 
+  // YNAB's API, the loan side's transfer ended and the side moved to checking in one edit:
+  // accepted, Uncategorized, no debt type (lab session 7, 2026-12-12; review of b00de67, F4).
+  it("lands Uncategorized with none when the same edit moves the side to a budget account", () => {
+    const state = run(
+      ["record", transfer()],
+      [
+        "update",
+        { transactionId: pair, transferAccountId: null, payeeId: null, accountId: checking },
+      ],
+    );
+    expect(state.transactions).toMatchObject([
+      { id: pair, accountId: checking, categoryId: null, debtTransactionType: null },
+    ]);
+  });
+
   it("takes the type the edit gives, none included", () => {
     const state = run(
       ["record", transfer()],
