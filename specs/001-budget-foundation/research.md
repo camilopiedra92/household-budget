@@ -490,7 +490,7 @@ so 14 flags, 6 memos and 6 debt types a real migration lost reconciled with 0 di
   purpose and not reported: a split parent's category (YNAB keeps one on 191 parents in the
   two real plans; the plan gives it to the parts, FR-016) and the links of a split part's pair
   (YNAB links 12 of them to nothing; the plan links them, the part carries YNAB's link,
-  YR-33). Checked 2026-12-12: both real plans reconcile with 0 differences; the database from
+  YR-37). Checked 2026-12-12: both real plans reconcile with 0 differences; the database from
   before T051's fixes reports exactly the 26 lost facts.
 - **Alternatives considered**:
   - _Compare against the export's Register.csv_: it carries no ids, no transfer links, no
