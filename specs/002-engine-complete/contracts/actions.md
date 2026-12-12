@@ -19,9 +19,10 @@ Every Action below goes through it, with an operation id, and a refused one stor
 | `updateLoanBalance`          | accountId, balance, adjustmentTransactionId                                                            | the adjustment against the working balance, then every transaction reconciled (R10)                                                                                                                  |
 | `setLoanTerms`               | accountId, effective date, rate?, minimumPayment?, escrow?                                             | the dated entries of `Account.loanDetails`                                                                                                                                                           |
 
-`recordTransaction` (feature 001) on a loan account gains one effect: the month's first
-payment also writes the interest and escrow transactions (R9), with ids derived from the
-input's transaction id, so a replay writes nothing new.
+`recordTransaction` (feature 001) on a loan account gains one effect: a person's first
+payment of a month also writes the interest and escrow transactions (R9), with ids derived from the
+input's transaction id, so a replay writes nothing new. The migration actor never triggers it:
+YNAB's own interest and escrow entries arrive as facts, so nothing is entered twice.
 
 The migration uses the same Actions with the `migration:ynab:*` actor, which may write a
 TargetSnooze for any month and a schedule whose `dateNext` YNAB already holds.

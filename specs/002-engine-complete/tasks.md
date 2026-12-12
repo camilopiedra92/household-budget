@@ -47,7 +47,7 @@ US6 → US7 (P3) → US8 (P1, last because it proves every other story against Y
 
 - [ ] T001 [P] Add the named roundings in `packages/domain/src/money/rounding.ts`: `ceilToStep` (research R3), `roundHalfAwayToStep` (R8), `roundHalfUpDays` (R8), and exact rational helpers over `BigInt` for loan maths (R9: multiply, divide, power, round half toward +∞, ceil to step)
       Cases (`rounding.test.ts`): property, `ceilToStep` is the least step multiple ≥ the exact quotient, for any sign; property, `roundHalfAwayToStep` is within half a step and ties go away from zero; `roundHalfUpDays` 2.5 → 3, −2.5 → −2; rational power equals repeated multiplication; results outside the safe range throw `MoneyOverflow`
-- [ ] T002 [P] Add date helpers in `packages/domain/src/time/`: add months with the day clamped to the month's end, count a weekday's occurrences in a month, months between two months (signed)
+- [ ] T002 [P] Add date helpers in `packages/domain/src/time/time.ts`: add months with the day clamped to the month's end, count a weekday's occurrences in a month, months between two months (signed)
       Cases (`time.test.ts`): 31 January + 1 month = 28 February (29 in a leap year); +2 months from 31 January = 31 March; Mondays in a four- and a five-Monday month; months between December and the next February = 2, and −1 backwards
 - [ ] T003 Declare Target, TargetSnooze and ExpectedIncome in `packages/domain/src/ontology/objects.ts` and regenerate the store's migration in `packages/store/drizzle/`
       Fields and rules: data-model.md Target.categoryId, Target.kind, Target.amount, Target.cadence, Target.cadenceFrequency, Target.day, Target.dueDate, Target.wholeAmount, Target.createdMonth; TargetSnooze.categoryId, TargetSnooze.month, TargetSnooze.snoozedAt; ExpectedIncome.month, ExpectedIncome.amount
@@ -62,10 +62,10 @@ US6 → US7 (P3) → US8 (P1, last because it proves every other story against Y
 
 ## Phase 2b: YNAB behaviour lab (blocks the rules it settles)
 
-**Purpose**: settle L-80 to L-89 (research R12) in the Lab plan before their rules are
+**Purpose**: settle L-80 to L-90 (research R12) in the Lab plan before their rules are
 built. Writes go only to the Lab plan.
 
-- [ ] T005 Add recipes L-80 to L-89 as typed data in `packages/ynab-lab/src/scenarios.ts`, each with its steps, readings and `pending` verdict. A recipe the public API cannot perform (snooze, the target editor, the web app's date range, reconciliation, loan terms) records its web-app steps for a browser session, as feature 001's recipes did
+- [ ] T005 Add recipes L-80 to L-90 as typed data in `packages/ynab-lab/src/scenarios.ts`, each with its steps, readings and `pending` verdict. A recipe the public API cannot perform (snooze, the target editor, the web app's date range, reconciliation, loan terms, auto-assign) records its web-app steps for a browser session, as feature 001's recipes did
       Cases (`scenarios.test.ts`): every new recipe has an id, a question naming its research row, and readings; none names a plan other than the Lab's; amounts are synthetic
 - [ ] T006 Run the recipes through the public API with the owner's token from `local-data/.env`, never printed
 - [ ] T007 Run the web-app recipes in the Lab plan through the browser, read every reading back, and record each verdict in docs/ynab-reference.md (synthetic numbers only). Where a verdict differs from its hypothesis, correct the spec's scenario, research.md and the data model in the same commit, citing the Lab id. A case YNAB cannot be made to show is recorded untested, with the reason
@@ -147,9 +147,9 @@ compare each option's proposal with each scenario.
 - [ ] T025 [US3] Compute `categoryAverages` in `packages/domain/src/engine/averages.ts`
       Cases (`averages.test.ts`): US3-AS3 and US7-AS3, first used in month 2, month 4 averages months 2 and 3; at most the last 12 months; empty months in the divisor; half away from zero to the step; a card payment category averages payments and has zero spent and assigned averages
 - [ ] T026 [US3] Compute the proposals other than underfunded in `packages/domain/src/engine/autoAssign.ts`
-      Cases (`autoAssign.test.ts`): US3-AS4 each of assigned last month, spent last month, average assigned, average spent, reset available, reset assigned; reduce overfunding never leaves available after upcoming outflows below zero; US3-AS6, paid last month and average paid on a card category
+      Cases (`autoAssign.test.ts`): US3-AS4 each of assigned last month, spent last month, average assigned, average spent, reset available, reset assigned; reduce overfunding never leaves available after upcoming outflows below zero; US3-AS6, paid last month and average paid on a card category; SC-006 each option's proposal equals YNAB's in L-90
 - [ ] T027 [US3] Compute the underfunded proposal, its order and caps in `packages/domain/src/engine/autoAssign.ts`
-      Cases (`autoAssign.test.ts`): US3-AS1, 100 available against 150 underfunded assigns 100 in the Clarifications' order, the last entry partly; US3-AS2, a selection funds in full past Ready to Assign; a weekly target is one entry per remaining week; a snoozed target adds only overspending and upcoming; hidden categories are skipped (`EC:auto-assign`)
+      Cases (`autoAssign.test.ts`): US3-AS1, 100 available against 150 underfunded assigns 100 in the Clarifications' order, the last entry partly; US3-AS2, a selection funds in full past Ready to Assign; a weekly target is one entry per remaining week; a snoozed target adds only overspending and upcoming; hidden categories are skipped (`EC:auto-assign`); SC-006 the order and partial last entry equal YNAB's in L-90
 - [ ] T028 [US3] Add `applyAutoAssign` and `undoAutoAssign` in `packages/domain/src/actions/auto-assign.ts`
       Cases (`auto-assign.test.ts`): FR-015, one MoneyMovementGroup with the option's source; US3-AS5, undo reverses every assignment as a new group; `autoAssign.changed` when a category changed since; `autoAssign.empty`; a replay applies nothing
 - [ ] T029 Close US3 with review
@@ -182,7 +182,7 @@ projection with each scenario.
 - [ ] T033 [US6] Add `setLoanTerms` and the term in effect on a date in `packages/domain/src/actions/accounts.ts` and `packages/domain/src/engine/loans.ts`
       Cases (`loans.test.ts`): FR-018, a rate from a date applies from that date on; the latest entry not after the date wins; `EC:terms change mid-month` (L-89)
 - [ ] T034 [US6] Add interest and escrow with a month's first payment in `packages/domain/src/engine/loans.ts` and `packages/domain/src/actions/transactions.ts`
-      Cases (`loans.test.ts`): US6-AS1, 10,000 at 12% adds 100 interest with the month's first payment, and escrow when set; the balance used, date and rounding per L-84; US6-AS2, none in the first month or without a payment; a second payment in the month adds nothing; a replay adds nothing
+      Cases (`loans.test.ts`): US6-AS1, 10,000 at 12% adds 100 interest with the month's first payment, and escrow when set; the balance used, date and rounding per L-84; US6-AS2, none in the first month or without a payment; a second payment in the month adds nothing; a replay adds nothing; a payment recorded by the migration actor adds nothing
 - [ ] T035 [US6] Compute `loanPayoff` and `paymentForPayoffDate` in `packages/domain/src/engine/loans.ts`
       Cases (`loans.test.ts`): US6-AS3, months and date for a payment; a larger payment and a one-time extra give the earlier date and the interest saved; a payment equal to or below the first month's interest is "never"; the payment for a date is the exact closed form rounded up to the step, and paying it reaches zero by that date
 - [ ] T036 Close US6 with review
@@ -212,14 +212,14 @@ FR-024).
 
 - [ ] T039 [US8] Map targets and snoozes in `packages/ynab-migration/src/map.ts`
       Fields: data-model.md Target.kind, Target.amount, Target.cadence, Target.cadenceFrequency, Target.day, Target.dueDate, Target.wholeAmount, Target.createdMonth, TargetSnooze.month
-      Cases (`map.test.ts`): each `goal_type` and cadence maps per research R2 and R11; `goal_snoozed_at` gives the snooze's month; a card's pay-off target keeps `goal_target`; a target removed or a snooze cleared in YNAB is removed on a rerun; SC-002 a rerun applies nothing
+      Cases (`map.test.ts`): each `goal_type` and cadence maps per research R2 and R11; `goal_snoozed_at` gives the snooze's month; a card's pay-off target keeps `goal_target`; a target removed or a snooze cleared in YNAB is removed on a rerun; SC-002 and US8-AS2 a rerun applies nothing, and a changed target applies only that change
 - [ ] T040 [US8] Read and map schedules in `packages/ynab-migration/src/ynab-client.ts` and `packages/ynab-migration/src/map.ts`
-      Cases (`map.test.ts`, `ynab-client.test.ts`): every frequency and its parts with YNAB's ids; YNAB's `date_first` and `date_next` kept as given; a schedule deleted in YNAB is deleted; SC-002 a rerun applies nothing
+      Cases (`map.test.ts`, `ynab-client.test.ts`): every frequency and its parts with YNAB's ids; YNAB's `date_first` and `date_next` kept as given; a schedule deleted in YNAB is deleted; SC-002 and US8-AS2 a rerun applies nothing, and a changed schedule applies only that change; a migrated loan payment adds no interest or escrow
 - [ ] T041 [US8] Compare YNAB's published figures in `packages/ynab-migration/src/reconcile.ts`, with month responses cached under `local-data/`
-      Cases (`reconcile.test.ts`, fake API): FR-024, each of `goal_target_date`, `goal_months_to_budget`, `goal_under_funded`, `goal_overall_funded`, `goal_overall_left`, `goal_percentage_complete`, `date_next` and `age_of_money` is reported per month, category or schedule when it differs; the request count is printed before any call; an unchanged plan reuses the cache at the cost of the months list's delta request
+      Cases (`reconcile.test.ts`, fake API): US8-AS1; FR-024, each of `goal_target_date`, `goal_months_to_budget`, `goal_under_funded`, `goal_overall_funded`, `goal_overall_left`, `goal_percentage_complete`, `date_next` and `age_of_money` is reported per month, category or schedule when it differs; the request count is printed before any call; an unchanged plan reuses the cache at the cost of the months list's delta request
 - [ ] T042 [US8] Extend the local-only parity check in `packages/ynab-migration/src/parity/compare.ts` to the figures YNAB's API does not publish: need this month, expected completion, upcoming figures and averages (research R11)
       Cases (`parity/compare.test.ts`, synthetic payload): each figure's mismatch is reported with both values; output goes only to the terminal or `local-data/` (constitution VII)
-- [ ] T043 [US8] Migrate and reconcile both real plans (owner's token, local only, each plan in its own hour); fix every difference at its root cause with a regression case, or record a YNAB rule the Lab must settle; run the parity check against the independent analysis's dataset. SC-001, SC-002
+- [ ] T043 [US8] Migrate and reconcile both real plans (owner's token, local only, each plan in its own hour); fix every difference at its root cause with a regression case, or record a YNAB rule the Lab must settle; run the parity check against the independent analysis's dataset; for every month of both plans assert the breakdowns add up (SC-004); confirm loan balances, interest entries and minimum payments equal YNAB's (US6). US8-AS1, SC-001, SC-002
 - [ ] T044 Close US8 with review
 
 ---
@@ -238,7 +238,7 @@ FR-024).
 - **Foundational (T001–T004)** → **Lab (T005–T007)** → US1 → US2 → US4 → US3 → US5 → US6 → US7
   → US8 → Polish.
 - T006 and T007 need the owner's token in `local-data/.env` and the logged-in YNAB web app;
-  they write only to the Lab plan. A story whose cases wait on a Lab verdict (L-80 to L-89)
+  they write only to the Lab plan. A story whose cases wait on a Lab verdict (L-80 to L-90)
   starts once T007 records it; its other cases need only T001–T004.
 - US3 needs US1 (targets' underfunded) and US2 (upcoming). US5 and US6 need only the
   foundation. US8 needs every other story, and T043 needs the owner's token.

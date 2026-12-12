@@ -239,7 +239,7 @@ plans' oracle re-checks the figures the API publishes (R11).
   - underfunded: raise assigned by the category's total underfunded: the target's underfunded
     as the apps show it (zero when snoozed) plus what brings available after upcoming outflows
     back to zero (client `:140364-140383`).
-- **Order and caps**: as the spec's Clarifications state. The whole month covers visible,
+- **Order and caps** (hypothesis; Lab L-90): as the spec's Clarifications state. The whole month covers visible,
   unhidden categories and stops when Ready to Assign is spent, funding the last entry partly;
   a selection funds in full, even past Ready to Assign.
 - **Source** (kept ours): each option writes the source named for it in our enum. YNAB's
@@ -282,7 +282,8 @@ plans' oracle re-checks the figures the API publishes (R11).
 - **Interest and escrow** (hypothesis; Lab L-84):
   - when a loan's first payment of a month is recorded, the same Action adds an interest
     transaction and, when escrow is set, an escrow transaction, with the terms in effect on the
-    payment's date;
+    payment's date. Only a person's payment triggers it; the migration carries YNAB's own
+    interest and escrow entries as facts, so none is entered twice;
   - interest = balance × rate / 1,200,000, rounded half toward +∞ as the client's `gy`
     (`Math.round`); loan balances are negative, so −2.5 rounds to −2. Computed exactly in
     `BigInt`;
@@ -373,6 +374,7 @@ a finding.
 | L-87 | A snoozed target: YNAB's `goal_under_funded` and the month's underfunded total       | zero target part; overspending still counts (client)                                                                |
 | L-88 | A refill target on an overspent category: does the need include the overspend?       | no (level A: negative available is not carried)                                                                     |
 | L-89 | A loan's rate changed mid-month: which rate does the month's interest use?           | the rate in effect on the payment's date                                                                            |
+| L-90 | Each auto-assign option, and underfunded's order and partial last entry (SC-006)     | as R7 and the Clarifications state (client code)                                                                    |
 
 - **Privacy**: the recipes are committed code. They hold no real ids, names or amounts; the
   Lab plan's id comes from `local-data/.env`, and their amounts are synthetic.

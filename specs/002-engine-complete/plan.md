@@ -19,7 +19,7 @@ architecture and adds nothing new in kind:
 - **Migration**: carries targets, snoozes, schedules and loan terms, and its reconciliation
   compares YNAB's per-month target figures, each schedule's next date and each month's Age of
   Money with ours.
-- **Lab**: ten YNAB behaviours no source settles are observed in the Lab plan before their
+- **Lab**: eleven YNAB behaviours no source settles are observed in the Lab plan before their
   rule's code is written ([research.md](research.md) R12).
 
 The decisions and the alternatives that lost are in [research.md](research.md).
@@ -62,17 +62,17 @@ transactions, about 100 categories, 40 schedules) in under 1 s, as `monthFigures
 
 _GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
-| Principle                          | How this plan meets it                                                                                                                                                                                                                                                                                  | Status |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| I. Exact Money                     | every division names a rule with tests: target need is a ceiling to the plan's step, averages round half away from zero, loan interest rounds half toward +∞ as YNAB's client (hypothesis until Lab L-84); payoff maths is exact rational arithmetic in `BigInt`, never a float (R3, R9)                | Pass   |
-| II. Facts Stored, Balances Derived | stored: targets, snoozes, expected income, schedules, loan terms, transactions. Derived: every target figure, upcoming occurrences, averages, Age of Money, breakdowns, proposals and payoff ([data-model.md](data-model.md))                                                                           | Pass   |
-| III. One Ontology, One Write Path  | new types and Actions declared once in `packages/domain`; tables, validation and the migration's writes derive from them; auto-assign, an occurrence's entry and reconciliation are Actions, never direct writes ([contracts/actions.md](contracts/actions.md))                                         | Pass   |
-| IV. One Pure Engine                | the new Functions live in `packages/domain/src/engine`, lint-enforced pure; today is an input; each cites its article or register row (R1)                                                                                                                                                              | Pass   |
-| V. Local-First, No Data Loss       | every new Action carries its operation id; entering an occurrence names the date it enters, so a second device's stale entry is refused, never duplicated (R6)                                                                                                                                          | Pass   |
-| VI. Test-First From YNAB           | sources consulted and cited in the spec and R1 to R12, including the whole independent analysis; acceptance tests from the spec's scenarios; the ten unsettled behaviours go to the Lab before code (R12); client code ranks as a hypothesis (R0); the reconciliation compares YNAB's own figures (R11) | Pass   |
-| VII. Private Data Never Committed  | fixtures synthetic; the reconciliation's cached YNAB responses live in `local-data/`; register rows and the committed Lab recipes carry no real ids, names or amounts (the Lab plan's id comes from `local-data/.env`; amounts are synthetic); the local-only parity check's output is never committed  | Pass   |
-| VIII. English, Localised UI        | no UI; new error codes are stable keys                                                                                                                                                                                                                                                                  | Pass   |
-| IX. No Workarounds                 | strict TS; no escape hatch planned                                                                                                                                                                                                                                                                      | Pass   |
+| Principle                          | How this plan meets it                                                                                                                                                                                                                                                                                     | Status |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| I. Exact Money                     | every division names a rule with tests: target need is a ceiling to the plan's step, averages round half away from zero, loan interest rounds half toward +∞ as YNAB's client (hypothesis until Lab L-84); payoff maths is exact rational arithmetic in `BigInt`, never a float (R3, R9)                   | Pass   |
+| II. Facts Stored, Balances Derived | stored: targets, snoozes, expected income, schedules, loan terms, transactions. Derived: every target figure, upcoming occurrences, averages, Age of Money, breakdowns, proposals and payoff ([data-model.md](data-model.md))                                                                              | Pass   |
+| III. One Ontology, One Write Path  | new types and Actions declared once in `packages/domain`; tables, validation and the migration's writes derive from them; auto-assign, an occurrence's entry and reconciliation are Actions, never direct writes ([contracts/actions.md](contracts/actions.md))                                            | Pass   |
+| IV. One Pure Engine                | the new Functions live in `packages/domain/src/engine`, lint-enforced pure; today is an input; each cites its article or register row (R1)                                                                                                                                                                 | Pass   |
+| V. Local-First, No Data Loss       | every new Action carries its operation id; entering an occurrence names the date it enters, so a second device's stale entry is refused, never duplicated (R6)                                                                                                                                             | Pass   |
+| VI. Test-First From YNAB           | sources consulted and cited in the spec and R1 to R12, including the whole independent analysis; acceptance tests from the spec's scenarios; the eleven unsettled behaviours go to the Lab before code (R12); client code ranks as a hypothesis (R0); the reconciliation compares YNAB's own figures (R11) | Pass   |
+| VII. Private Data Never Committed  | fixtures synthetic; the reconciliation's cached YNAB responses live in `local-data/`; register rows and the committed Lab recipes carry no real ids, names or amounts (the Lab plan's id comes from `local-data/.env`; amounts are synthetic); the local-only parity check's output is never committed     | Pass   |
+| VIII. English, Localised UI        | no UI; new error codes are stable keys                                                                                                                                                                                                                                                                     | Pass   |
+| IX. No Workarounds                 | strict TS; no escape hatch planned                                                                                                                                                                                                                                                                         | Pass   |
 
 Re-check after Phase 1: no violations. Complexity Tracking stays empty.
 
@@ -120,7 +120,7 @@ packages/domain/src/
 packages/store/                # tables derived from the new types; a committed SQL migration
 packages/ynab-migration/src/   # map goals, snoozes, schedules; reconcile per-month goal fields,
                                #   date_next and age_of_money (cached month responses)
-packages/ynab-lab/src/         # scenarios L-80 to L-89 as replayable recipes
+packages/ynab-lab/src/         # scenarios L-80 to L-90 as replayable recipes
 ```
 
 **Structure Decision**: the same four package boundaries as feature 001, each a rule (purity,

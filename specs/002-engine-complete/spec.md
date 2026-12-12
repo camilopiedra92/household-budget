@@ -63,8 +63,7 @@ oracle or Lab question that settles it, research R12), or **conflict**.
   of" counting as the month's first day; (5) category order. A weekly target is one entry per
   remaining week. With no selection it covers the visible, unhidden categories and stops when
   Ready to Assign is spent, funding the last entry partly; with a selection it funds in full.
-  Hypothesis: client code, consistent with the support article's five tiers; Lab scenarios of
-  SC-006 settle it.
+  Hypothesis: client code, consistent with the support article's five tiers; Lab L-90 settles it (SC-006).
 - Q: How is the month's total of targets ("Cost to Be Me") computed? → A: Always for the
   current calendar month, ignoring snooze, skipping hidden categories: a monthly "refill up to"
   counts its full amount, a weekly target its amount times the number of its weekday in that month, any other
@@ -478,7 +477,8 @@ nothing change.
   interest (the yearly rate over 12 times the balance, with the terms in effect on the
   payment's date) and escrow with it, as YNAB does; no interest in the loan's first month or in
   a month without a payment. The balance used, the date and the rounding are hypotheses until
-  Lab L-84 (research R9).
+  Lab L-84 (research R9). A migrated payment adds nothing: YNAB's own interest and escrow
+  entries are carried as they are.
 - **FR-020**: The plan MUST project a loan's payoff: months to payoff and date for a payment,
   the payment for a payoff date, the effect of a one-time extra payment, and the interest saved,
   each with the terms in effect today, and MUST report when a payment never pays the loan off
