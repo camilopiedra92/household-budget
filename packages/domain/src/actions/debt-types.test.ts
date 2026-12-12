@@ -269,6 +269,19 @@ describe("a transfer side made ordinary keeps its debt type (YR-38)", () => {
     ]);
   });
 
+  // Review of b00de67 (F1): the kept type belongs to the loan; a side the same edit moves out
+  // of the loan carries none, as any entry outside a loan (YR-38).
+  it("carries none when the same edit moves the side out of the loan", () => {
+    const state = run(
+      ["record", transfer()],
+      [
+        "update",
+        { transactionId: pair, transferAccountId: null, payeeId: null, accountId: tracking },
+      ],
+    );
+    expect(debtTypes(state)).toEqual({ [pair]: [tracking, null] });
+  });
+
   it("takes the type the edit gives, none included", () => {
     const state = run(
       ["record", transfer()],

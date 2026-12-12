@@ -494,11 +494,13 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
   ) {
     next.categoryId = tx.categoryId;
   }
-  // A side whose transfer ends keeps its stored type: YNAB's API kept `payment` on a loan side
-  // made ordinary (YR-38, lab session 7, 2026-12-12).
+  // A side whose transfer ends keeps its stored type while it stays in its account: YNAB's API
+  // kept `payment` on a loan side made ordinary (YR-38, lab session 7, 2026-12-12). One the
+  // same edit moves carries none, as any entry it does not give one.
   if (
     tx.transferAccountId !== null &&
     next.transferAccountId == null &&
+    next.accountId === tx.accountId &&
     patch.debtTransactionType === undefined &&
     tx.debtTransactionType !== null
   ) {
