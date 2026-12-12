@@ -182,6 +182,8 @@ export async function runScenario(
     if (found === undefined) throw new Error(`the Lab plan has no account "${accountNames[ref]}"`);
     return found.id;
   };
+  const onBudget = (ref: AccountRef) =>
+    accounts.some((a) => a.name === accountNames[ref] && a.onBudget);
   const listed = await client.categories(options.planId);
   const systemCategory = (name: string, groupName?: string): string => {
     const found = listed.find(
@@ -215,6 +217,7 @@ export async function runScenario(
     }
   }
 
+  const sentCategory = new Map<string, string | null>();
   for (const step of scenario.steps) {
     if (step.kind === "assign") {
       const id = categoryId(step.category);
@@ -222,11 +225,21 @@ export async function runScenario(
       await client.setAssigned(options.planId, months[step.month ?? "this"], id, step.amount);
       continue;
     }
+    // A budget account's outflow or inflow with no category is Uncategorized, unless it is a
+    // transfer to another budget account, which carries none (YNAB's own filing).
+    const crossesBudget = step.transferTo !== undefined && onBudget(step.transferTo);
+    const sent =
+      step.category === undefined &&
+      step.splits === undefined &&
+      onBudget(step.account) &&
+      !crossesBudget
+        ? systemCategory("Uncategorized")
+        : categoryId(step.category);
     const transaction: NewTransaction = {
       accountId: accountId(step.account),
       date: stepDate(step.month === "previous" ? months.previous : options.today, step),
       amount: step.amount,
-      categoryId: categoryId(step.category),
+      categoryId: sent,
       memo: `${MEMO_PREFIX}${scenario.id}`,
       ...(step.transferTo === undefined ? {} : { transferAccountId: accountId(step.transferTo) }),
       ...(step.approved === undefined ? {} : { approved: step.approved }),
@@ -242,8 +255,20 @@ export async function runScenario(
             })),
           }),
     };
-    await client.createTransaction(options.planId, transaction);
+    const id = await client.createTransaction(options.planId, transaction);
+    // YNAB lists an Uncategorized transaction with no category id (lab, 2026-12-12).
+    if (step.splits === undefined)
+      sentCategory.set(id, sent === systemCategory("Uncategorized") ? null : sent);
   }
+  // YNAB files a transaction sent without a category under its payee's last category (L-62,
+  // 2026-12-12): a run whose transaction landed elsewhere measured another scenario's data.
+  const filed = await client.listTransactions(options.planId);
+  if (filed.some((t) => sentCategory.has(t.id) && sentCategory.get(t.id) !== t.categoryId))
+    return {
+      id: scenario.id,
+      status: "blocked",
+      reason: `YNAB filed a ${MEMO_PREFIX}${scenario.id} transaction under a category the scenario did not name (payee memory, L-62)`,
+    };
 
   const readAll = async (): Promise<Record<string, number>> => {
     const cache = new Map<MonthRef, MonthReading>();

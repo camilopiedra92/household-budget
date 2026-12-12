@@ -62,11 +62,15 @@ export interface MonthReading {
 }
 
 export interface LabClient {
-  accounts(planId: string): Promise<{ id: string; name: string; type: string; balance: number }[]>;
+  accounts(
+    planId: string,
+  ): Promise<{ id: string; name: string; type: string; onBudget: boolean; balance: number }[]>;
   categories(planId: string): Promise<{ id: string; name: string; groupName: string }[]>;
   month(planId: string, month: string): Promise<MonthReading>;
   listTransactionIds(planId: string): Promise<string[]>;
-  listTransactions(planId: string): Promise<{ id: string; memo: string | null }[]>;
+  listTransactions(
+    planId: string,
+  ): Promise<{ id: string; memo: string | null; accountId: string; categoryId: string | null }[]>;
   /** The id of the category `name` in group `groupName`, creating either when missing. */
   ensureCategory(planId: string, groupName: string, name: string): Promise<string>;
   /** Ids of the categories with a non-zero assigned amount in `month`. */
@@ -127,7 +131,13 @@ export function createLabClient(config: LabConfig): LabClient {
       const response = await call(() => accounts.getAccounts(planId));
       return response.data.accounts
         .filter((a) => !a.deleted)
-        .map((a) => ({ id: a.id, name: a.name, type: a.type, balance: a.balance }));
+        .map((a) => ({
+          id: a.id,
+          name: a.name,
+          type: a.type,
+          onBudget: a.on_budget,
+          balance: a.balance,
+        }));
     },
     async categories(planId) {
       guard(planId);
@@ -162,7 +172,12 @@ export function createLabClient(config: LabConfig): LabClient {
       const response = await call(() => transactions.getTransactions(planId));
       return response.data.transactions
         .filter((t) => !t.deleted)
-        .map((t) => ({ id: t.id, memo: t.memo ?? null }));
+        .map((t) => ({
+          id: t.id,
+          memo: t.memo ?? null,
+          accountId: t.account_id,
+          categoryId: t.category_id ?? null,
+        }));
     },
     async ensureCategory(planId, groupName, name) {
       guard(planId);
