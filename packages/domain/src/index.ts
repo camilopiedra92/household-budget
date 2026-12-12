@@ -13,3 +13,5 @@ export * from "./engine/accountBalances.ts";
 export * from "./engine/activity.ts";
 export * from "./actions/accounts.ts";
 export * from "./engine/state.ts";
+export * from "./actions/categories.ts";
+export * from "./actions/payees.ts";
