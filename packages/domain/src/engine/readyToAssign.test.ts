@@ -61,6 +61,12 @@ describe("Ready to Assign (FR-010, H5, docs/ynab-reference.md YR-7)", () => {
       .assign("b", "2026-03", 50_000)
       .build();
     expect(rta(after, "2026-03")).toBe(rta(before, "2026-03"));
+    const march = monthFigures(after, isoDate("2026-03-31")).months.find(
+      (m) => m.month === "2026-03",
+    );
+    expect([march?.categories.get("a")?.available, march?.categories.get("b")?.available]).toEqual([
+      150_000, 50_000,
+    ]);
   });
 
   it("lowers next month by the cash overspending of this month (US1-AS3, cash account)", () => {

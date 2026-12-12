@@ -205,8 +205,9 @@ reason and that the plan's facts are unchanged.
 - A payment to a credit card beyond its payment category's available: the payment category
   goes negative
   ([When Your Credit Card Payment Category is Red](https://support.ynab.com/en_us/when-your-credit-card-payment-category-is-red-a-guide-SJDSr3Q1i)).
-  Whether that reduces next month's Ready to Assign is open (docs/ynab-reference.md C-2). The primary
-  hypothesis is that it does not, and the oracle decides.
+  It reduces next month's Ready to Assign like cash overspending; a payment beyond the card's
+  debt also reaches this month's Ready to Assign (docs/ynab-reference.md C-2, settled by Lab
+  L-38, L-39 and L-45 on 2026-12-12).
   A card with a positive balance shows that balance as it is, and later spending on it is
   funded by the normal rule (FR-011); anything beyond this is decided by the oracle.
 - An inflow assigned to a regular category instead of Ready to Assign: it raises that
@@ -242,7 +243,8 @@ reason and that the plan's facts are unchanged.
   (`amount.unsafe`). A derived sum that would leave that range fails with an error naming
   the account or category; it never returns a wrong value.
 - A plan with no transactions or assignments: its figures run from the plan's first month to
-  today's month, all 0.
+  the month after today's, all 0 (docs/ynab-reference.md YR-36: YNAB lists the month after
+  its last month).
 
 ## Requirements _(mandatory)_
 
@@ -295,8 +297,8 @@ reason and that the plan's facts are unchanged.
   overspending resets to zero the following month and reduces that month's Ready to Assign;
   credit overspending does not reduce Ready to Assign and remains as debt on the card. These
   rules apply to standard categories, and the rollover rule also applies to credit card
-  payment categories. Whether a negative payment-category available reduces Ready to Assign
-  is open (docs/ynab-reference.md C-2; primary hypothesis: it does not). The Ready to Assign inflow
+  payment categories. A negative payment-category available reduces the next month's Ready to
+  Assign (docs/ynab-reference.md C-2, settled 2026-12-12). The Ready to Assign inflow
   category has no available amount, because its amounts feed Ready to Assign (FR-010). The
   Uncategorized category follows the edge case above. The exact computations are research
   R8, H1 to H6.

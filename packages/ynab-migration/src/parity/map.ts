@@ -1,4 +1,4 @@
-import { addMonths } from "@ynab-v2/domain";
+import { addMonths, money, neg, sub, ZERO } from "@ynab-v2/domain";
 import type { AccountType, IsoDate, Money, PlanFacts, RowOf, YearMonth } from "@ynab-v2/domain";
 import { z } from "zod";
 
@@ -318,11 +318,23 @@ export function expectedFromSync(entities: SyncEntities): Expected {
       month: m,
       categoryId: budget.entities_subcategory_id,
       assigned: budget.budgeted,
-      activity: c.balance - Math.max(c.balance_previous_month, 0) - budget.budgeted,
+      // Constitution I: amounts go through the money module, even when exact as numbers.
+      activity: sub(
+        sub(
+          money(c.balance),
+          c.balance_previous_month > 0 ? money(c.balance_previous_month) : ZERO,
+          "parity activity",
+        ),
+        money(budget.budgeted),
+        "parity activity",
+      ),
       available: c.balance,
       overspending: payment.has(budget.entities_subcategory_id)
         ? null
-        : { cash: 0 - c.unbudgeted_cash_outflows, credit: 0 - c.unbudgeted_credit_outflows },
+        : {
+            cash: neg(money(c.unbudgeted_cash_outflows)),
+            credit: neg(money(c.unbudgeted_credit_outflows)),
+          },
     });
   }
   return {
