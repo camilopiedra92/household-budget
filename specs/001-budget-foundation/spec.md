@@ -8,6 +8,16 @@
 
 **Input**: User description: "Budget foundation: plan model, budgeting rules and YNAB migration. A household (two people today) replaces paid YNAB with its own app. Each person owns several plans (a shared household plan, personal plans, one per trip), each in a single currency and shared only with the people its owner chooses. This first feature delivers no screens: it delivers the plan model, the budgeting rules that compute every number YNAB shows, and a migration that brings a full YNAB plan across. The migration is the proof that the rules are right. [...] Out of scope for this feature: screens, sign-in, sync between devices, the public API, scheduled transactions, targets, reconciliation and reports (later features); bank connections and multi-currency plans (not planned)."
 
+## Clarifications
+
+### Session 2026-12-12
+
+- Q: Should a transaction dated in the future work as YNAB does it, as a scheduled
+  transaction, and so move to the scheduled-transactions feature? → A: Yes. As in YNAB, an
+  entry dated after today is a scheduled transaction and does not affect the plan; this
+  feature refuses transactions dated after today, and scheduled transactions (with their
+  migration) arrive with their own feature.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The people in these stories are the household members who own and share plans. This feature
@@ -33,18 +43,20 @@ outcome YNAB's documentation gives for the same situation.
    credit card, **Then** Groceries shows 20 available and that card's payment category gains
    80 available.
 2. **Given** 20 assigned to Groceries this month, **When** 80 is spent from Groceries on a
-   credit card, **Then** the payment category gains 20, Groceries shows -60 as credit
-   overspending, and next month's Ready to Assign is unchanged by it; the 60 remains as debt
-   on the card that is not covered by the payment category.
+   credit card, **Then** the payment category gains 20 and Groceries shows -60 as credit
+   overspending; when the month rolls over, Groceries starts next month at 0, next month's
+   Ready to Assign is unchanged, and the 60 remains as card debt not covered by the payment
+   category ([Handling Overspending](https://support.ynab.com/en_us/overspending-in-ynab-a-guide-ryWoxEyi)).
 3. **Given** 0 assigned to Dining this month, **When** 50 is spent from Dining out of a
    checking account, **Then** Dining shows -50 as cash overspending this month, starts next
    month at 0, and next month's Ready to Assign is 50 lower.
 4. **Given** an inflow of 1,000 to Ready to Assign, **When** 600 is assigned this month and
    300 next month, **Then** Ready to Assign shows 100, because money assigned to any month
    has a job.
-5. **Given** a transaction dated next month, **When** this month's figures are computed,
-   **Then** it appears in its account's register but not in this month's activity, balances
-   or Ready to Assign; it counts from its own date.
+5. **Given** today is 12 December, **When** a transaction dated 13 December is recorded,
+   **Then** it is refused: an entry dated after today is a scheduled transaction in YNAB
+   and does not affect the plan
+   ([Scheduled Transactions](https://support.ynab.com/en_us/scheduled-transactions-a-guide-BygrAIFA9)).
 6. **Given** a transaction of 300 split into 100 Groceries, 150 Household and 50 Gifts,
    **When** the month's figures are computed, **Then** each category's activity moves by its
    own part.
@@ -62,7 +74,16 @@ outcome YNAB's documentation gives for the same situation.
 11. **Given** a transfer between two budget accounts, **When** figures are computed,
     **Then** both balances change and no category or Ready to Assign changes.
 12. **Given** a transfer from a budget account to a tracking or loan account, **When** it is
-    recorded, **Then** it carries a category, and that category's activity reflects it.
+    recorded, **Then** it carries a category, and that category's activity reflects it
+    ([Transfer Transactions](https://support.ynab.com/en_us/transfer-transactions-a-guide-HJOsZz4Jj)).
+13. **Given** Dining is overspent by 70, of which 50 was spent from checking and 20 on a
+    credit card, **When** figures are computed, **Then** cash spending counts first and the
+    overspending shows as cash overspending
+    ([Handling Overspending](https://support.ynab.com/en_us/overspending-in-ynab-a-guide-ryWoxEyi)).
+14. **Given** Ready to Assign is 0 this month and more is assigned in a future month than the
+    plan holds, **When** figures are computed, **Then** that future month's Ready to Assign is
+    negative while this month's stays 0
+    ([When Ready to Assign is Negative](https://support.ynab.com/en_us/when-ready-to-assign-is-negative-an-overview-HylZA0zCc)).
 
 ---
 
@@ -165,12 +186,17 @@ reason and that the plan's facts are unchanged.
   reports it.
 - More assigned than is available (Ready to Assign negative): the negative figure is shown,
   not clamped.
-- Assignments in future months: they reduce Ready to Assign now.
+- Assignments in future months: they reduce what is left to assign now; assigning more than
+  the plan holds shows as a negative Ready to Assign in the future-most month.
 - A month with no transactions or assignments: categories carry their balances forward.
 - Hidden categories and categories that no longer receive money: their history still counts.
 - A category that moved between groups: its history follows it.
 - A split part that is itself a transfer.
-- Dates far in the future (the reference data holds transactions dated 2027 and 2028).
+- Entries dated after the export date in the reference register (2027 and 2028): they are
+  YNAB scheduled transactions, not transactions, and this feature neither migrates them nor
+  compares them.
+- A loan account with a paired category: that category may be used only for payments to
+  that loan.
 - Names with emoji, accents and dashes of any kind.
 - A plan created by a YNAB fresh start: it begins with starting balances and no earlier
   history.
@@ -189,9 +215,13 @@ reason and that the plan's facts are unchanged.
   change membership.
 - **FR-004**: Each plan MUST hold its own accounts, category groups, categories, payees,
   transactions, assignments and money moves. No fact MAY refer to anything in another plan.
-- **FR-005**: Accounts MUST be one of: budget accounts (checking, savings, cash, credit
-  card, line of credit), tracking accounts (asset, liability), or loan accounts, with the
-  behaviours YNAB documents for each type.
+- **FR-005**: Accounts MUST be one of YNAB's types: budget accounts (checking, savings,
+  cash, credit card, line of credit), tracking accounts (asset, liability), or loan accounts
+  (mortgage, auto, student, personal, medical, other debt), with the behaviours YNAB documents
+  for each type ([Account Types](https://support.ynab.com/en_us/account-types-an-overview-BkmGM0qCq)).
+  Loan accounts MUST keep their loan details (interest rate, minimum payment, escrow where
+  present) and MAY have one paired category, usable only for payments to that loan
+  ([Loan Accounts](https://support.ynab.com/en_us/loan-accounts-a-guide-HkNSkPHJi)).
 - **FR-006**: Every account that YNAB treats as a credit card MUST have exactly one payment
   category, created with the account.
 
@@ -217,15 +247,16 @@ reason and that the plan's facts are unchanged.
   balance.
 - **FR-013**: The plan MUST identify, per month, which categories are overspent and whether
   the overspending is cash or credit.
-- **FR-014**: Transactions dated after the date the figures are asked for MUST be kept and
-  listed in their account, and MUST NOT count in any figure until their own date.
+- **FR-014**: A transaction MUST NOT be dated after the plan's today. "Today" is the
+  current date in the plan's time zone. A future entry is a scheduled transaction, as in
+  YNAB, and belongs to the scheduled-transactions feature.
 - **FR-015**: Transfers MUST be recorded as a linked pair, one in each account. A transfer
   between two budget accounts carries no category. A transfer between a budget account and
   a tracking or loan account carries a category on its budget side.
 - **FR-016**: A transaction MAY be split into parts, each with its own category or transfer,
   amount and memo; the parts MUST add up exactly to the transaction's amount.
 - **FR-017**: Transactions MUST keep their payee, memo, cleared state (uncleared, cleared,
-  reconciled), flag (colour and name) and date.
+  reconciled), approval state, flag (colour and name) and date.
 - **FR-018**: Moving money between categories in a month MUST change the available amounts
   of both categories and nothing else.
 
@@ -255,7 +286,8 @@ reason and that the plan's facts are unchanged.
 ### Key Entities
 
 - **Person**: someone who can own plans and be a member of others.
-- **Plan**: a budget with one currency, one owner and any number of members.
+- **Plan**: a budget with one currency, one time zone, one owner and any number of
+  members.
 - **Account**: where money lives; a budget, tracking or loan account, open or closed.
 - **Category Group**: an ordered grouping of categories; can be hidden.
 - **Category**: a job for money; belongs to one group; can be hidden; a credit card's
@@ -310,3 +342,9 @@ reason and that the plan's facts are unchanged.
 - Each plan has one currency. Charges in another currency are recorded already converted,
   as the household does in YNAB today, with the original amount noted in the memo.
 - The household has two people today; the model does not limit the number of members.
+- A migrated plan takes its time zone from the household's location (America/Bogota for the
+  reference plans), because YNAB itself works on the device's local date.
+- The household's YNAB account holds 12 plans across COP, USD and MXN (checked 2026-12-12);
+  migration works on any one of them, one at a time.
+- Where the support documentation lags behind the app, YNAB's current behaviour, as shown by
+  its own figures for the reference plans, is what this app reproduces.
