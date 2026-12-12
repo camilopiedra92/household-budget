@@ -361,18 +361,18 @@ Each is a recipe in `packages/ynab-lab`, run in the Lab plan only. Its verdict g
 register before the rule's code. Until then each is pending with the hypothesis stated, never
 a finding.
 
-| Lab  | Question                                                                        | Hypothesis (source)                                   |
-| ---- | ------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| L-80 | A yearly schedule on 29 February: which day in a common year?                   | the 28th (client clamp rule)                          |
-| L-81 | Does an entered occurrence awaiting approval count in the month's figures?      | yes, as any unapproved transaction (feature 001)      |
-| L-82 | A credit card reconciled with a difference: category and Ready to Assign effect | none (support article) vs Ready to Assign (client)    |
-| L-83 | Reconciling twice in a day; reconciling with uncleared transactions             | the second run adds nothing; uncleared stay uncleared |
-| L-84 | Loan interest: balance used, date, rounding; escrow beside it                   | before-payment balance, payment date, half toward +∞  |
-| L-85 | Editing a target mid-period: is its creation month kept?                        | as R2 states (client code)                            |
-| L-86 | Which schedule dates does the web app accept?                                   | 2000-01-01 to ten years ahead (client code)           |
-| L-87 | A snoozed target: YNAB's `goal_under_funded` and the month's underfunded total  | zero target part; overspending still counts (client)  |
-| L-88 | A refill target on an overspent category: does the need include the overspend?  | no (level A: negative available is not carried)       |
-| L-89 | A loan's rate changed mid-month: which rate does the month's interest use?      | the rate in effect on the payment's date              |
+| Lab  | Question                                                                             | Hypothesis (source)                                                                                                 |
+| ---- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| L-80 | A yearly schedule on 29 February: which day in a common year?                        | the 28th (client clamp rule)                                                                                        |
+| L-81 | Does an entered occurrence awaiting approval count in the month's figures?           | yes, as any unapproved transaction (feature 001)                                                                    |
+| L-82 | A credit card reconciled with a difference: category and Ready to Assign effect      | none (support article) vs Ready to Assign (client)                                                                  |
+| L-83 | Reconciling twice in a day; with uncleared transactions; the adjustment's payee name | the second run adds nothing; uncleared stay uncleared; "Reconciliation Balance Adjustment" in English (client code) |
+| L-84 | Loan interest: balance used, date, rounding; escrow beside it                        | before-payment balance, payment date, half toward +∞                                                                |
+| L-85 | Editing a target mid-period: is its creation month kept?                             | as R2 states (client code)                                                                                          |
+| L-86 | Which schedule dates does the web app accept?                                        | 2000-01-01 to ten years ahead (client code)                                                                         |
+| L-87 | A snoozed target: YNAB's `goal_under_funded` and the month's underfunded total       | zero target part; overspending still counts (client)                                                                |
+| L-88 | A refill target on an overspent category: does the need include the overspend?       | no (level A: negative available is not carried)                                                                     |
+| L-89 | A loan's rate changed mid-month: which rate does the month's interest use?           | the rate in effect on the payment's date                                                                            |
 
 - **Privacy**: the recipes are committed code. They hold no real ids, names or amounts; the
   Lab plan's id comes from `local-data/.env`, and their amounts are synthetic.
