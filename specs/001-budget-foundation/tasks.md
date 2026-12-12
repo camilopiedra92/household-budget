@@ -170,9 +170,9 @@ facts.
 **Independent Test**: two plans in different currencies for one person, one shared with a
 second person.
 
-- [ ] T037 [US3] Implement `addMember` and `removeMember` in `packages/domain/src/actions/plan.ts`, per data-model.md `PlanMember.personId`
+- [x] T037 [US3] Implement `addMember` and `removeMember` in `packages/domain/src/actions/plan.ts`, per data-model.md `PlanMember.personId`
       Cases (`plan.test.ts`): FR-003; US3-AS2, the owner adds a member to one plan only; US3-AS3, a non-owner changing membership gives `membership.notOwner`; removing a non-member is refused
-- [ ] T038 [US3] Cover plan isolation end to end in `packages/store/src/plans.integration.test.ts`
+- [x] T038 [US3] Cover plan isolation end to end in `packages/store/src/plans.integration.test.ts`
       Cases (PGlite): US3-AS1, a COP plan and a EUR plan keep separate facts and figures; US3-AS4, every amount in each plan fits that plan's step
 - [ ] T039 Close US3 with review
 

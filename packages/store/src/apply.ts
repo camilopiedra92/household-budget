@@ -91,6 +91,17 @@ function isTakenId(error: unknown): boolean {
   return code === "23505" && typeof constraint === "string" && constraint.endsWith("_pkey");
 }
 
+/**
+ * A write whose reference the database does not find. Plan-scoped references are checked by
+ * the Action's preconditions; a person is not part of a plan's state, so its foreign key is
+ * the check (addMember). Refused as `ref.missing`, saying no more (register YA-15).
+ */
+function isMissingRef(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (typeof cause !== "object" || cause === null) return false;
+  return (cause as { code?: unknown }).code === "23503";
+}
+
 /** JSON with sorted keys, so two inputs compare equal whatever order their keys came in. */
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) =>
@@ -156,6 +167,9 @@ async function applyOne<S, I>(
     } catch (error) {
       if (change.op === "insert" && isTakenId(error)) {
         throw new Refused(index, { code: "id.taken", message: "id taken" });
+      }
+      if (change.op === "insert" && isMissingRef(error)) {
+        throw new Refused(index, { code: "ref.missing", message: "reference not found" });
       }
       throw error;
     }
