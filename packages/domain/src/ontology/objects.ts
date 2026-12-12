@@ -151,6 +151,8 @@ export const objectTypes = {
     hidden: f.bool(),
     sortOrder: f.int(),
     kind: f.enum(["standard", "internal", "creditCardPayments"]),
+    /** A deleted group stays as a tombstone: its deleted categories still point at it (YR-30). */
+    deleted: f.bool(),
   }),
   Category: objectType(
     "Category",

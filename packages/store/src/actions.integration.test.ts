@@ -4,6 +4,8 @@ import {
   createCategory,
   createCategoryGroup,
   createPlan,
+  deleteCategory,
+  deleteCategoryGroup,
   deleteTransaction,
   moveMoney,
   objectTypes,
@@ -357,6 +359,18 @@ describe("every Action through the store (T035)", () => {
       });
     }
     expect(await counts()).toEqual(before);
+  });
+
+  it("deletes a group whose only category was deleted (review F4)", async () => {
+    const { ok, client } = await setup();
+    await ok(createCategoryGroup, { groupId: uuid(700), name: "Trips" });
+    await ok(createCategory, { categoryId: uuid(701), groupId: uuid(700), name: "Rome" });
+    await ok(deleteCategory, { categoryId: uuid(701), movementIds: [], movedAt });
+    await ok(deleteCategoryGroup, { groupId: uuid(700) });
+    const rows = await client.query("select deleted, hidden from category_groups where id = $1", [
+      uuid(700),
+    ]);
+    expect(rows.rows).toEqual([{ deleted: true, hidden: true }]);
   });
 
   it("applies a repeated operation id once (US4-AS5)", async () => {

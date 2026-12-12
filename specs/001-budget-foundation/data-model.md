@@ -57,14 +57,15 @@ Conventions:
 
 ### CategoryGroup
 
-| Field     | Type                                                  | Rules                                            |
-| --------- | ----------------------------------------------------- | ------------------------------------------------ |
-| id        | uuid                                                  |                                                  |
-| planId    | ref Plan                                              |                                                  |
-| name      | text                                                  |                                                  |
-| hidden    | bool                                                  |                                                  |
-| sortOrder | int                                                   |                                                  |
-| kind      | enum `standard` \| `internal` \| `creditCardPayments` | one `internal` group holds the system categories |
+| Field     | Type                                                  | Rules                                                                                                                                                                                                    |
+| --------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id        | uuid                                                  |                                                                                                                                                                                                          |
+| planId    | ref Plan                                              |                                                                                                                                                                                                          |
+| name      | text                                                  |                                                                                                                                                                                                          |
+| hidden    | bool                                                  |                                                                                                                                                                                                          |
+| sortOrder | int                                                   |                                                                                                                                                                                                          |
+| kind      | enum `standard` \| `internal` \| `creditCardPayments` | one `internal` group holds the system categories                                                                                                                                                         |
+| deleted   | bool                                                  | a deleted group stays as a tombstone, hidden, because its deleted categories still point at it; it is deleted only once every category in it is, and is then answered as missing (review F4, 2026-12-12) |
 
 ### Category
 

@@ -5,6 +5,9 @@ import type { PlanState } from "../ontology/objects.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import { checkRef } from "./refs.ts";
 
+/** Groups that are not tombstones: a deleted group is answered as a missing one. */
+const liveGroups = (state: PlanState) => state.categoryGroups.filter((g) => !g.deleted);
+
 const groupInput = z.object({
   groupId: f.id().schema,
   name: f.text().schema,
@@ -27,6 +30,7 @@ export const createCategoryGroup = defineAction<PlanState, z.infer<typeof groupI
         hidden: input.hidden,
         sortOrder: input.sortOrder,
         kind: "standard",
+        deleted: false,
       },
     },
   ],
@@ -43,7 +47,7 @@ export const updateCategoryGroup = defineAction<PlanState, z.infer<typeof groupU
   name: "updateCategoryGroup",
   input: groupUpdate,
   preconditions: (state, input) =>
-    checkRef(state.categoryGroups, input.groupId, state.plan.id, "CategoryGroup"),
+    checkRef(liveGroups(state), input.groupId, state.plan.id, "CategoryGroup"),
   apply: (state, input): FactChange[] => {
     const group = state.categoryGroups.find((g) => g.id === input.groupId);
     if (group === undefined) throw new Error("checked by the preconditions");
@@ -63,18 +67,24 @@ export const deleteCategoryGroup = defineAction<PlanState, z.infer<typeof groupD
   name: "deleteCategoryGroup",
   input: groupDelete,
   preconditions: (state, input) => {
-    const missing = checkRef(state.categoryGroups, input.groupId, state.plan.id, "CategoryGroup");
+    const missing = checkRef(liveGroups(state), input.groupId, state.plan.id, "CategoryGroup");
     if (missing) return missing;
     const group = state.categoryGroups.find((g) => g.id === input.groupId);
     if (group?.kind !== "standard")
       return { code: "category.system", message: "system groups are not deleted" };
-    return state.categories.some((c) => c.groupId === input.groupId)
+    return state.categories.some((c) => c.groupId === input.groupId && !c.deleted)
       ? { code: "delete.referenced", message: "the group still holds categories" }
       : null;
   },
-  apply: (_state, input): FactChange[] => [
-    { op: "delete", type: "CategoryGroup", key: { id: input.groupId } },
-  ],
+  // A tombstone, like a deleted category: its deleted categories still point at it, and
+  // YNAB's API reports deleted groups the same way (review F4, 2026-12-12).
+  apply: (state, input): FactChange[] => {
+    const group = state.categoryGroups.find((g) => g.id === input.groupId);
+    if (group === undefined) throw new Error("checked by the preconditions");
+    return [
+      { op: "update", type: "CategoryGroup", row: { ...group, deleted: true, hidden: true } },
+    ];
+  },
 });
 
 /**
@@ -109,7 +119,7 @@ export const createCategory = defineAction<PlanState, z.infer<typeof categoryInp
   name: "createCategory",
   input: categoryInput,
   preconditions: (state, input) =>
-    checkRef(state.categoryGroups, input.groupId, state.plan.id, "CategoryGroup") ??
+    checkRef(liveGroups(state), input.groupId, state.plan.id, "CategoryGroup") ??
     categoryNameTaken(state, input.groupId, input.name),
   apply: (state, input): FactChange[] => [
     {
@@ -161,7 +171,7 @@ export const updateCategory = defineAction<PlanState, z.infer<typeof categoryUpd
     checkRef(state.categories, input.categoryId, state.plan.id, "Category") ??
     (input.groupId === undefined
       ? null
-      : checkRef(state.categoryGroups, input.groupId, state.plan.id, "CategoryGroup")) ??
+      : checkRef(liveGroups(state), input.groupId, state.plan.id, "CategoryGroup")) ??
     sameNameInGroup(state, input),
   apply: (state, input): FactChange[] => {
     const category = state.categories.find((c) => c.id === input.categoryId);

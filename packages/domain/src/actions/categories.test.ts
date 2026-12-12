@@ -29,6 +29,7 @@ const base = () =>
         hidden: false,
         sortOrder: 2,
         kind: "standard" as const,
+        deleted: false,
       },
     ],
   });
@@ -64,6 +65,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
           hidden: false,
           sortOrder: 0,
           kind: "standard" as const,
+          deleted: false,
         },
       ],
     };
@@ -203,6 +205,40 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     });
   });
 
+  it("deletes a group that holds only deleted categories, keeping it as a tombstone (review F4)", () => {
+    const state = base();
+    const onlyTombstone = {
+      ...state,
+      categories: state.categories.map((c) =>
+        c.id === food ? { ...c, groupId: group, deleted: true, hidden: true } : c,
+      ),
+    };
+    const result = runAction(deleteCategoryGroup, onlyTombstone, { groupId: group });
+    expect(result).toMatchObject({
+      ok: true,
+      changes: [
+        { op: "update", type: "CategoryGroup", row: { id: group, deleted: true, hidden: true } },
+      ],
+    });
+    const after = {
+      ...onlyTombstone,
+      categoryGroups: onlyTombstone.categoryGroups.map((g) =>
+        g.id === group ? { ...g, deleted: true, hidden: true } : g,
+      ),
+    };
+    expect(
+      runAction(createCategory, after, { categoryId: uuid(9), groupId: group, name: "New" }),
+    ).toMatchObject({ ok: false, error: { code: "ref.missing" } });
+    expect(runAction(updateCategory, after, { categoryId: food, groupId: group })).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing" },
+    });
+    expect(runAction(deleteCategoryGroup, after, { groupId: group })).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing" },
+    });
+  });
+
   it("creates and renames a payee, and refuses to delete a transfer payee or one in use", () => {
     const payee = uuid(8);
     expect(
@@ -256,6 +292,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
           hidden: false,
           sortOrder: 2,
           kind: "standard" as const,
+          deleted: false,
         },
       ],
     };
@@ -304,6 +341,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
           hidden: false,
           sortOrder: 9,
           kind: "standard" as const,
+          deleted: false,
         },
       ],
     };
@@ -358,6 +396,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
           hidden: false,
           sortOrder: 9,
           kind: "standard" as const,
+          deleted: false,
         },
       ],
       categories: [

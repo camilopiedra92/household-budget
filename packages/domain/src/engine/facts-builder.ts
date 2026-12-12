@@ -53,6 +53,7 @@ export class FactsBuilder {
           hidden: false,
           sortOrder: 0,
           kind: "internal",
+          deleted: false,
         },
         {
           id: "group",
@@ -61,6 +62,7 @@ export class FactsBuilder {
           hidden: false,
           sortOrder: 1,
           kind: "standard",
+          deleted: false,
         },
       ],
       categories: [

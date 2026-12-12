@@ -10,7 +10,7 @@ async function seedFacts(
 ) {
   const id = (k: number) => `0195c5a0-0000-7000-8${String(n)}00-${String(k).padStart(12, "0")}`;
   await client.query(
-    `insert into category_groups (id, plan_id, name, hidden, sort_order, kind) values ($1, $2, 'Internal', false, 0, 'internal')`,
+    `insert into category_groups (id, plan_id, name, hidden, sort_order, kind, deleted) values ($1, $2, 'Internal', false, 0, 'internal', false)`,
     [id(1), planId],
   );
   await client.query(

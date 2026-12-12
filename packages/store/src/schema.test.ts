@@ -58,7 +58,7 @@ describe("tables derived from the ontology (constitution II and III)", () => {
       insert into persons (id, display_name) values ('${person}', 'Ana');
       insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month)
         values ('${plan}', 'Home', '${person}', 'COP', 2, '{}', 'DD/MM/YYYY', '{}', 'America/Bogota', '2026-01');
-      insert into category_groups (id, plan_id, name, hidden, sort_order, kind) values ('${group}', '${plan}', 'Internal', false, 0, 'internal');
+      insert into category_groups (id, plan_id, name, hidden, sort_order, kind, deleted) values ('${group}', '${plan}', 'Internal', false, 0, 'internal', false);
       insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, deleted)
         values ('0195c5a0-0000-7000-8000-000000000004', '${plan}', '${group}', 'Inflow: Ready to Assign', false, 0, 'readyToAssignInflow', false);
     `);
@@ -72,8 +72,8 @@ describe("tables derived from the ontology (constitution II and III)", () => {
     // A value outside an enumeration.
     await expect(
       client.query(
-        `insert into category_groups (id, plan_id, name, hidden, sort_order, kind)
-         values ('0195c5a0-0000-7000-8000-000000000006', '${plan}', 'X', false, 1, 'hidden')`,
+        `insert into category_groups (id, plan_id, name, hidden, sort_order, kind, deleted)
+         values ('0195c5a0-0000-7000-8000-000000000006', '${plan}', 'X', false, 1, 'hidden', false)`,
       ),
     ).rejects.toThrow(/check/i);
     // A malformed month.

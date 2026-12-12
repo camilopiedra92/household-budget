@@ -110,6 +110,7 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
             hidden: false,
             sortOrder: 0,
             kind: "creditCardPayments",
+            deleted: false,
           },
         });
       }

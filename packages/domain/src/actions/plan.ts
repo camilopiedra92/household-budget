@@ -93,6 +93,7 @@ export const createPlan = defineAction<null, z.infer<typeof input>>({
         hidden: false,
         sortOrder: 0,
         kind: "internal",
+        deleted: false,
       },
     },
     {
