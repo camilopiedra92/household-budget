@@ -106,7 +106,6 @@ const first = {
       id: id(130),
       name: "Transfer : Checking",
       transfer_account_id: id(30),
-      payee_id: id(130),
       hidden: false,
       deleted: false,
     },
@@ -135,6 +134,31 @@ describe("a later run applies exactly YNAB's differences (T042, FR-023)", () => 
     const run = ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 8, ranAt: now }];
     expect(shape(planToSteps(read({ id: id(2) }), options, stored()))).toEqual([run]);
     expect(shape(planToSteps(read(first), options, stored()))).toEqual([run]);
+  });
+
+  it("keeps a transaction entered from a scheduled one under a UUID derived from YNAB's id, on every run", () => {
+    // YNAB ids such a transaction "<scheduled transaction id>_<date>" (observed 2026-12-12).
+    const ynabId = `${id(60)}_2026-11-05`;
+    const plan = {
+      ...first,
+      transactions: [...(first.transactions ?? []), { ...tx(0, -7_000), id: ynabId }],
+    } as Partial<PlanDetail>;
+    const steps = planToSteps(read(plan, 7), options);
+    const recorded = steps
+      .filter((s) => s.action.name === "recordTransaction")
+      .map((s) => (s.input as { transactionId: string }).transactionId);
+    const derived = recorded.find((t) => t !== id(50) && t !== id(51));
+    expect(derived).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    const again = applySteps(steps, actor, "2026-12-12");
+    const run = ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 8, ranAt: now }];
+    expect(shape(planToSteps(read(plan), options, again))).toEqual([run]);
+    const deleted = { id: id(2), transactions: [{ ...tx(0, -7_000), id: ynabId, deleted: true }] };
+    expect(shape(planToSteps(read(deleted as Partial<PlanDetail>), options, again))).toEqual([
+      ["deleteTransaction", { transactionId: derived }],
+      run,
+    ]);
   });
 
   it("maps one added, one edited and one deleted transaction to exactly those Actions (US2-AS4)", () => {

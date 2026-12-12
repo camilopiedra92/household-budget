@@ -140,7 +140,7 @@ export function planToSteps(
   options: MigrationOptions,
   stored: PlanState | null = null,
 ): MigrationStep[] {
-  const { plan } = read;
+  const plan = withUuidTransactionIds(read.plan);
   const known = knownOf(stored);
   const start = stored === null ? [createPlanStep(plan, options)] : [];
   const groups = plan.category_groups ?? [];
@@ -383,6 +383,40 @@ function assignSteps(plan: PlanDetail, known: Known, now: string): MigrationStep
         }),
       );
   });
+}
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * YNAB ids a transaction entered from a scheduled one "<scheduled transaction id>_<date>"
+ * (196 of 1,626 in a real plan, observed 2026-12-12), which is not a UUID. Such a transaction
+ * keeps an id derived from YNAB's, so every run, pair and split part names it the same way.
+ */
+function withUuidTransactionIds(plan: PlanDetail): PlanDetail {
+  const own = (ynabId: string) =>
+    uuidPattern.test(ynabId) ? ynabId : derivedId(`ynab-transaction:${ynabId}`);
+  const pair = (ynabId: string | null | undefined) => (ynabId == null ? null : own(ynabId));
+  return {
+    ...plan,
+    ...(plan.transactions == null
+      ? {}
+      : {
+          transactions: plan.transactions.map((t) => ({
+            ...t,
+            id: own(t.id),
+            transfer_transaction_id: pair(t.transfer_transaction_id),
+          })),
+        }),
+    ...(plan.subtransactions == null
+      ? {}
+      : {
+          subtransactions: plan.subtransactions.map((p) => ({
+            ...p,
+            transaction_id: own(p.transaction_id),
+            transfer_transaction_id: pair(p.transfer_transaction_id),
+          })),
+        }),
+  };
 }
 
 /** A UUID (version 8, RFC 9562) derived from a name: the same name always gives the same id. */

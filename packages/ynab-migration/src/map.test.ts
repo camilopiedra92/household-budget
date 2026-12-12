@@ -202,6 +202,29 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
     ]);
   });
 
+  it("pairs a transfer with a side entered from a scheduled transaction under the same derived id", () => {
+    const scheduled = `${id(64)}_2026-11-05`;
+    const steps = withTransactions([
+      tx(65, 30, -5_000, {
+        transfer_account_id: id(31),
+        payee_id: id(131),
+        transfer_transaction_id: scheduled,
+      }),
+      {
+        ...tx(0, 31, 5_000, {
+          transfer_account_id: id(30),
+          payee_id: id(130),
+          transfer_transaction_id: id(65),
+        }),
+        id: scheduled,
+      },
+    ]);
+    const input = inputOf(steps, "recordTransaction", 0) as { transferTransactionId: string };
+    expect(input.transferTransactionId).not.toBe(scheduled);
+    expect(input.transferTransactionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(steps.filter((s) => s.action.name === "recordTransaction")).toHaveLength(1);
+  });
+
   it("refuses a transfer whose payee is not the other account's transfer payee, never seen in YNAB", () => {
     const run = () =>
       withTransactions([

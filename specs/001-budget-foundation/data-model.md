@@ -8,7 +8,8 @@ Conventions:
 - Amounts are `Money`: int64 milliunits, with outflows negative and inflows positive, as in
   YNAB's API.
 - Dates are `IsoDate` (`YYYY-MM-DD`), and months are `YearMonth` (`YYYY-MM`).
-- Ids are UUIDs. Migrated entities keep YNAB's ids (research R7).
+- Ids are UUIDs. Migrated entities keep YNAB's ids, except a transaction YNAB ids
+  `<uuid>_<date>` (entered from a scheduled one), whose id is derived from YNAB's (research R7).
 
 ## Object Types (persisted facts)
 

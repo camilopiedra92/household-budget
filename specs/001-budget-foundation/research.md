@@ -138,6 +138,14 @@ support articles. The approach and its alternatives come from the brainstorm of 
     v1.78).
   - Migrated entities **keep YNAB's UUIDs** as their ids, so re-runs match by identity.
     Entities created in this app get UUIDv7 ids.
+  - Exception, found in the first real run (2026-12-12): YNAB ids a transaction entered from a
+    scheduled one `<scheduled transaction id>_<date>`, which is not a UUID (196 of 1,626 in
+    the real plan). Such a transaction gets a UUIDv8 derived from YNAB's id (the mapper's
+    `derivedId`, already used for assignment history), applied once to the read, so re-runs,
+    transfer pairs and split parts name it alike. Alternatives: widening the ontology's id
+    to any string, which drops the check on every id this app issues; accepting YNAB's
+    `uuid_date` form in the ontology, which leaks one source's format into every entity;
+    a separate YNAB-id column, which no reader needs while the derived id is stable.
   - The token is read from `YNAB_ACCESS_TOKEN` in `local-data/.env` (gitignored).
 - **Oracles**:
   - (a) `Plan.csv` and `Register.csv` from both exports, kept in `local-data/exports/`.
