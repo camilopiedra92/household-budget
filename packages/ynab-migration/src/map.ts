@@ -589,6 +589,9 @@ function transactionSteps(
   ]);
   const records: MigrationStep[] = [];
   const edits: MigrationStep[] = [];
+  // updateTransaction removes a transfer's old other side when the transfer becomes ordinary
+  // or moves to another account; YNAB's delta also sends that side deleted.
+  const gone = new Set<string>();
   for (const t of current) {
     if (created.has(t.id)) continue;
     const pair =
@@ -694,6 +697,8 @@ function transactionSteps(
       .sort(byPartId);
     // An empty list makes a split whole again (updateTransaction).
     if (!same(nextParts, priorParts)) patch["subtransactions"] = subtransactions;
+    if ("transferTransactionId" in patch && k.transferTransactionId !== null)
+      gone.add(k.transferTransactionId);
     if (Object.keys(patch).length > 0)
       edits.push(step(updateTransaction, { transactionId: t.id, ...patch }));
   }
@@ -721,7 +726,6 @@ function transactionSteps(
       return patch === null ? [] : [step(updateTransaction, { transactionId: t.id, ...patch })];
     });
   const partPairs = new Set(known.parts.flatMap((p) => p.transferTransactionId ?? []));
-  const gone = new Set<string>();
   const deletes: MigrationStep[] = [];
   for (const t of transactions) {
     const k = known.transactions.get(t.id);

@@ -648,6 +648,62 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
       cleared: "uncleared",
     });
   });
+
+  // updateTransaction removes the old other side itself; YNAB's delta also sends that side
+  // deleted, as it does for a deleted pair (research R7). Deleting it again was refused.
+  it("lets the edit remove the old other side when a transfer becomes an ordinary transaction (US2-AS4)", () => {
+    const steps = planToSteps(
+      deltaOf([
+        tx(52, 30, -50_000, { category_id: id(23), payee_id: id(40) }),
+        tx(53, 31, 50_000, {
+          transfer_account_id: id(30),
+          payee_id: id(130),
+          transfer_transaction_id: id(52),
+          deleted: true,
+        }),
+      ]),
+      options,
+      migrated(),
+    );
+    const after = applySteps(steps, actor, "2026-12-12", migrated());
+    expect(after.transactions.map((t) => t.id)).not.toContain(id(53));
+    expect(after.transactions.find((t) => t.id === id(52))).toMatchObject({
+      categoryId: id(23),
+      transferTransactionId: null,
+    });
+  });
+
+  it("lets the edit remove the old other side when a transfer moves to another account (US2-AS4)", () => {
+    const steps = planToSteps(
+      deltaOf([
+        tx(52, 30, -50_000, {
+          transfer_account_id: id(32),
+          payee_id: id(132),
+          transfer_transaction_id: id(58),
+          category_id: id(23),
+        }),
+        tx(53, 31, 50_000, {
+          transfer_account_id: id(30),
+          payee_id: id(130),
+          transfer_transaction_id: id(52),
+          deleted: true,
+        }),
+        tx(58, 32, 50_000, {
+          transfer_account_id: id(30),
+          payee_id: id(130),
+          transfer_transaction_id: id(52),
+        }),
+      ]),
+      options,
+      migrated(),
+    );
+    const after = applySteps(steps, actor, "2026-12-12", migrated());
+    expect(after.transactions.map((t) => t.id)).not.toContain(id(53));
+    expect(after.transactions.find((t) => t.id === id(58))).toMatchObject({
+      accountId: id(32),
+      transferTransactionId: id(52),
+    });
+  });
 });
 
 describe("the months YNAB has open (YR-36)", () => {
