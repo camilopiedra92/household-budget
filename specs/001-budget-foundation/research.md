@@ -202,9 +202,8 @@ that decided it (SC-005).
 **Lab verdicts, 2026-12-12** (docs/ynab-reference.md, Lab L-1 to L-13; each isolated,
 read twice): C-1, C-2, C-3, C-4 (same month), C-5 and C-8 are settled. Unapproved
 transactions count; a categorised transfer to a tracking account counts under its category;
-money moving out of a card into a budget account arrives in Ready to Assign. H2 and H3 below
-hold only for cards that stay in debt: the cash/credit split of each card transaction by the
-card's running balance (**C-10**) is open, and US1's tasks T019 and T021 wait for it.
+money moving out of a card into a budget account arrives in Ready to Assign. The cards'
+cash/credit split (**C-10**) was settled by L-14 to L-29 as register YR-35, below as H2/H3.
 
 **Range.** The figures start at the earliest of three months: the plan's first month
 (YNAB's `first_month` for migrated plans, the creation month otherwise), the month of the
@@ -232,44 +231,47 @@ The rules:
   ([Handling Overspending](https://support.ynab.com/en_us/overspending-in-ynab-a-guide-ryWoxEyi),
   [When the Month Rolls Over](https://support.ynab.com/en_us/when-the-month-rolls-over-a-guide-rkyyd6qC9)).
   The Ready to Assign inflow category has no available amount, because its amounts feed H5.
-- **H2. Cash first**:
-  - `cashOverspending(c,m) = min(max(0, -(carry + assigned + cashActivity)), max(0, -available(c,m)))`,
-    so that a card refund in the same month can never make cash overspending exceed the
-    total (spec scenario 15);
-  - `creditOverspending(c,m) = max(0, -available(c,m)) - cashOverspending(c,m)`.
-
-  If cashOverspending > 0, the category is shown as cash-overspent. Only cashOverspending
-  reduces the next month's Ready to Assign (Handling Overspending: "a blend of overspending
-  types will show as red").
-  - ynab_info (YR-2, level A, 373/373 cells) gives the same split as YNAB's client code:
-    `a = carry + assigned`, `unbudgetedCash = min(a + cash, 0)`,
-    `unbudgetedCredit = min(−(a + cash), credit, 0) + max(a + cash, 0)`.
-  - **Open (C-1 in docs/ynab-reference.md)**: for a same-month card refund (spec scenario 15),
-    that formula gives cash overspending 50, where our `min(…)` cap gives 30. Its 373 cells
-    may hold no such case. The primary hypothesis is 30 (support's "cash counts first" with
-    no money created). The oracle decides, and the test changes as its own step if it shows 50.
-
-- **H3. Credit card funding**: `fundable(c,m) = max(0, carry + assigned + cashActivity)`.
-  Let `spend(c,m,k) = max(0, -netCredit(c,m,k))` for each card k, `creditSpend(c,m) = Σ_k
-spend(c,m,k)`, and `totalFunded(c,m) = min(fundable(c,m), creditSpend(c,m))`. The funded
-  parts are `allocate(totalFunded, [spend(c,m,k) for each k])`, and each is added to k's
-  payment category. For a card with netCredit > 0 (a net refund) in a category that is not
-  cash-overspent, k's payment category goes down by netCredit (Lab L-4, 2026-12-12:
-  observed; ynab_info's `engine.py:186` skips it and is wrong there). In a cash-overspent
-  category the refund covers the overspending and the payment category is unchanged
-  (Lab L-1). The interaction with unfunded spending on the same card is **open C-9**, and the
-  exact boundary between the two refund cases is settled by the scripted lab (T017c) before
-  the engine is built.
+- **H2/H3. Cards: funding, payment category and overspending kind** (register YR-35, settled
+  by the lab 2026-12-12, L-1 to L-29; it replaces the earlier H2 "cash first" and H3 "credit
+  card funding" hypotheses, which held only for cards that stay in debt). The articles say
+  funded card spending moves to the payment category and credit overspending does not lower
+  Ready to Assign
+  ([Handling Credit Cards](https://support.ynab.com/en_us/handling-credit-cards-overview-ry7cNub1s),
+  [Credit Card Activity](https://support.ynab.com/en_us/credit-card-activity-an-overview-Sk2mLluA9): returns move money back out of the payment category,
+  [Credit Cards with a Positive Balance](https://support.ynab.com/en_us/credit-cards-with-a-positive-balance-an-overview-By_H6uzJo): a positive balance is treated like cash,
+  [Handling Overspending](https://support.ynab.com/en_us/overspending-in-ynab-a-guide-ryWoxEyi));
+  they are silent on cards in credit and on same-day order, which the lab settled.
+  - **Funding**, per category c and month m: `money(c,m) = carry + assigned +
+budgetActivity + cardInflows`, where `budgetActivity` is c's activity on budget accounts
+    other than cards and `cardInflows` the sum of c's inflows on every card.
+    `funded(c,m) = min(max(0, money), cardOutflows)`, shared over c's card outflows in
+    proportion to their amounts with `allocate` (YR-4; H3b below). Each outflow t gets its
+    funded part `f(t)` and its unfunded part `u(t) = outflow(t) − f(t)`.
+  - **Per card, per date**, in date order, with `B` the card's balance before that date
+    (every transaction, transfers included), `D0 = max(0, −B)`, `O` and `U` the sums of the
+    date's categorised outflows and their unfunded parts, `I` the date's categorised inflows:
+    - new debt `N = max(0, O − max(0, B))`;
+    - the payment category gains `max(0, N − U)`: unfunded spending takes the new debt
+      first, the funded rest of it moves (L-24 to L-27: funded first, whatever the entry
+      order or the amounts);
+    - it then loses `min(I, D0 + N)`, the debt the date's inflows pay down (L-4, L-14, L-17;
+      L-13 against L-28: an inflow pays down the debt its own date's spending creates);
+    - credit overspending of the date is `min(U, max(0, Dend − D0))` with
+      `Dend = max(0, −(B − O + I))`, shared over the date's unfunded outflows in proportion
+      to `u(t)` (the proportion is ours, unobserved).
+      Transfers on the card follow H4 and move its balance; they are not part of O or I.
+  - **Overspending kind**: `creditOverspending(c,m)` is the sum of c's shares above;
+    `cashOverspending(c,m) = max(0, −available(c,m)) − creditOverspending(c,m)`, which only
+    lowers next month's Ready to Assign (L-1: a card refund cannot raise cash overspending
+    above the total, C-1 settled at 30). If cashOverspending > 0 the category shows as
+    cash-overspent ("a blend of overspending types will show as red").
+  - ynab_info (YR-2, YR-3, level A, 373/373 cells) covers only cards in debt, where these
+    rules reduce to its formulas; its dataset holds no card in credit.
   - **H3b, several cards in one category-month**: the article is silent. The primary
     hypothesis, from ynab_info (YR-4, level A), shares the funded total in proportion to each
-    card's spending, which is the `allocate` call above. ynab_info computes
-    `(creditOutflows + uncovered) × share` with `uncovered = min(−available, −creditOutflows)`
-    in floats (`engine.py:185-199`). With mixed signs (one card spending, another refunding in
-    the same category-month) under a binding cap, the two differ (C-6). The shares are
-    integer milliunits: YNAB rounds every serialised amount to a whole milliunit. Whether it
-    applies largest-remainder is unverified (its dataset holds one multi-card category-month,
-    not enough to tell).
-- **H4. Payment category activity**: the funded amounts (H3), plus every amount categorised
+    outflow, which is the `allocate` call above (C-6 with mixed signs is covered: inflows
+    count in `money`, L-6). The shares are integer milliunits.
+- **H4. Payment category activity**: the movements of H2/H3, plus every amount categorised
   directly to the payment category, plus payments. A payment is a transfer from a budget
   account into the card, which is negative for the category. What a cash advance (card →
   budget account) and a balance transfer (card → card) do to the payment categories is

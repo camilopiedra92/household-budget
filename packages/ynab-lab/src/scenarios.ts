@@ -419,6 +419,193 @@ export const scenarios: readonly Scenario[] = [
       },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, lab session 3.
+    expected: {
+      "S available": -80_000,
+      "Card A payment activity": -50_000,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-24",
+    question:
+      "C-10: two outflows on one date share a card's positive balance: unfunded S entered first",
+    categories: ["P", "S", "T"],
+    steps: [
+      // T is funded, S is not; Card A holds +50 before both outflows, all dated today.
+      { kind: "assign", category: "T", amount: 40_000 },
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P" },
+      { kind: "transaction", account: "cardA", amount: -30_000, category: "S" },
+      { kind: "transaction", account: "cardA", amount: -40_000, category: "T" },
+    ],
+    readings: [
+      { label: "S available", kind: "category", category: "S", month: "this", field: "balance" },
+      { label: "T available", kind: "category", category: "T", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 3.
+    expected: {
+      "S available": -30_000,
+      "T available": 0,
+      "Card A payment activity": -10_000,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-25",
+    question:
+      "C-10: two outflows on one date share a card's positive balance: funded T entered first",
+    categories: ["P", "S", "T"],
+    steps: [
+      // T is funded, S is not; Card A holds +50 before both outflows, all dated today.
+      { kind: "assign", category: "T", amount: 40_000 },
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P" },
+      { kind: "transaction", account: "cardA", amount: -40_000, category: "T" },
+      { kind: "transaction", account: "cardA", amount: -30_000, category: "S" },
+    ],
+    readings: [
+      { label: "S available", kind: "category", category: "S", month: "this", field: "balance" },
+      { label: "T available", kind: "category", category: "T", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 3.
+    expected: {
+      "S available": -30_000,
+      "T available": 0,
+      "Card A payment activity": -10_000,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-26",
+    question: "C-10: funded first or larger first, when the funded outflow is the smaller one",
+    categories: ["P", "S", "T"],
+    steps: [
+      // T funded 20, S unfunded 40; Card A holds +50 before both outflows, all dated today.
+      { kind: "assign", category: "T", amount: 20_000 },
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P" },
+      { kind: "transaction", account: "cardA", amount: -40_000, category: "S" },
+      { kind: "transaction", account: "cardA", amount: -20_000, category: "T" },
+    ],
+    readings: [
+      { label: "S available", kind: "category", category: "S", month: "this", field: "balance" },
+      { label: "T available", kind: "category", category: "T", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 3.
+    expected: {
+      "S available": -40_000,
+      "T available": 0,
+      "Card A payment activity": -30_000,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-27",
+    question: "C-10: is funded-first per day or across the month? Unfunded S days before funded T",
+    categories: ["P", "S", "T"],
+    steps: [
+      { kind: "assign", category: "T", amount: 40_000 },
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -30_000, category: "S", day: 5 },
+      { kind: "transaction", account: "cardA", amount: -40_000, category: "T", day: 10 },
+    ],
+    readings: [
+      { label: "S available", kind: "category", category: "S", month: "this", field: "balance" },
+      { label: "T available", kind: "category", category: "T", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 3.
+    expected: {
+      "S available": -30_000,
+      "T available": 0,
+      "Card A payment activity": 20_000,
+      "next Ready to Assign delta": -70_000,
+    },
+  },
+  {
+    id: "L-28",
+    question: "C-10, L-27 in parts: refund on day 1, unfunded S on day 5",
+    categories: ["P", "S", "T"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -30_000, category: "S", day: 5 },
+    ],
+    readings: [
+      { label: "S available", kind: "category", category: "S", month: "this", field: "balance" },
+      { label: "T available", kind: "category", category: "T", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 3.
+    expected: {
+      "S available": -30_000,
+      "T available": 0,
+      "Card A payment activity": 0,
+      "next Ready to Assign delta": -30_000,
+    },
+  },
+  {
+    id: "L-29",
+    question: "C-10, L-27 in parts: refund on day 1, funded T on day 10",
+    categories: ["P", "S", "T"],
+    steps: [
+      { kind: "assign", category: "T", amount: 40_000 },
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -40_000, category: "T", day: 10 },
+    ],
+    readings: [
+      { label: "S available", kind: "category", category: "S", month: "this", field: "balance" },
+      { label: "T available", kind: "category", category: "T", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 3.
+    expected: {
+      "S available": 0,
+      "T available": 0,
+      "Card A payment activity": 0,
+      "next Ready to Assign delta": -40_000,
+    },
   },
 ];

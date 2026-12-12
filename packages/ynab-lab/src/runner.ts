@@ -29,8 +29,10 @@ export type Step =
     }
   | {
       readonly kind: "transaction";
-      /** Dated today, or on the 15th of the previous month. */
+      /** Dated today, or on the 15th of the previous month, unless `day` names the day. */
       readonly month?: "previous" | "this";
+      /** Day of its month, for two dates in one month (C-10's per-day order). */
+      readonly day?: number;
       readonly account: AccountRef;
       readonly amount: number;
       readonly category?: CategoryRef;
@@ -107,6 +109,12 @@ const LAB_GROUP = "Lab scenarios";
 const MEMO_PREFIX = "lab:";
 
 const firstOfMonth = (date: string): string => `${date.slice(0, 7)}-01`;
+
+/** A step's date: its `day` of that month, else the 15th of the previous month or today. */
+function stepDate(base: string, step: { month?: "previous" | "this"; day?: number }): string {
+  if (step.day !== undefined) return `${base.slice(0, 7)}-${String(step.day).padStart(2, "0")}`;
+  return step.month === "previous" ? `${base.slice(0, 7)}-15` : base;
+}
 const shiftMonth = (month: string, delta: number): string => {
   const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + delta;
   return `${String(Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, "0")}-01`;
@@ -206,7 +214,7 @@ export async function runScenario(
     }
     const transaction: NewTransaction = {
       accountId: accountId(step.account),
-      date: step.month === "previous" ? `${months.previous.slice(0, 7)}-15` : options.today,
+      date: stepDate(step.month === "previous" ? months.previous : options.today, step),
       amount: step.amount,
       categoryId: categoryId(step.category),
       memo: `${MEMO_PREFIX}${scenario.id}`,

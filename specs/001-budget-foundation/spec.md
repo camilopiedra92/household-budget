@@ -91,12 +91,19 @@ outcome YNAB's documentation gives for the same situation.
     card ends in credit), **Then** Dining shows -30, all of it cash overspending, the card's
     payment category is unchanged, and next month's Ready to Assign is 30 lower (Lab L-1,
     observed 2026-12-12).
-16. **Given** the same, but the card already owes 30 from uncategorised spending, **When**
-    the refund of 20 is categorised to Dining (the card stays in debt), **Then** Dining shows
-    -30, of which 50 is cash overspending, the card's payment category goes to -20, and next
-    month's Ready to Assign is 50 lower (Lab L-12, observed 2026-12-12). Scenarios 15 and 16
-    differ only in the card's balance: the rule behind them is open conflict C-10 in
-    docs/ynab-reference.md, settled by the lab before the engine encodes it.
+16. **Given** scenario 15 (the card ends 20 in credit), **When** 30 more is spent on that card
+    the same day with no category, **Then** the card's payment category goes to -20,
+    Uncategorized shows -30 of which 20 is cash overspending, and next month's Ready to Assign
+    is 50 lower (Lab L-12, observed 2026-12-12).
+17. **Given** 40 assigned to Travel, 0 to Dining, and a credit card at 0, **When** on one day
+    a refund of 50 is categorised to Gifts and the card is used for 30 in Dining and 40 in
+    Travel, in either order, **Then** Travel takes the refund's 50 first: Dining shows -30 of
+    which 10 is cash overspending, the payment category moves -10, and next month's Ready to
+    Assign is 50 lower, 40 assigned plus 10 (Lab L-24, L-25, observed 2026-12-12).
+18. **Given** the same, **When** the refund is on the 1st, Dining's 30 on the 5th and Travel's
+    40 on the 10th, **Then** Dining spent the card's credit on its own date: Dining -30, all
+    cash overspending, the payment category moves +20, and next month's Ready to Assign is 70
+    lower (Lab L-27, observed 2026-12-12). Scenarios 15 to 18 follow register YR-35.
 
 ---
 

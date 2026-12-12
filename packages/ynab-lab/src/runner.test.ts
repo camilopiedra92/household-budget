@@ -44,6 +44,7 @@ function fakeClient(readings: MonthReading[], firstMonth = "2026-12-01") {
     listTransactionIds: () => Promise.resolve(transactions.map((t) => t.id)),
     createTransaction: (_plan, t: NewTransaction) => {
       calls.push(`create ${String(t.amount)}`);
+      calls.push(`dated ${t.date}`);
       transactions = [
         ...transactions,
         { id: `t${String(transactions.length)}`, memo: t.memo ?? null },
@@ -182,5 +183,22 @@ describe("lab scenario runner (T017b)", () => {
     expect(calls).toContain("assign 2026-11-01 cat-x 10000");
     expect(calls).toContain("read 2026-11-01");
     expect(result.status).toBe("pending");
+  });
+
+  it("dates a transaction on a given day of its month (two dates in one month, C-10)", async () => {
+    const { client, calls } = fakeClient([month(0, { activity: 0, balance: 0 })]);
+    await runScenario(
+      client,
+      {
+        ...scenario("pending"),
+        steps: [
+          { kind: "transaction", account: "checking", amount: -1_000, category: "X", day: 1 },
+          { kind: "transaction", account: "checking", amount: -2_000, category: "X" },
+        ],
+      },
+      options,
+    );
+    expect(calls).toContain("dated 2026-12-01");
+    expect(calls).toContain("dated 2026-12-12");
   });
 });
