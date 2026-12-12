@@ -245,10 +245,13 @@ The rules:
   Let `spend(c,m,k) = max(0, -netCredit(c,m,k))` for each card k, `creditSpend(c,m) = Σ_k
   spend(c,m,k)`, and `totalFunded(c,m) = min(fundable(c,m), creditSpend(c,m))`. The funded
   parts are `allocate(totalFunded, [spend(c,m,k) for each k])`, and each is added to k's
-  payment category. For a card with netCredit > 0 (a net refund), k's payment category goes
-  down by netCredit. The net-refund rule is **open C-4** in docs/ynab-reference.md: ynab_info's
-  code skips a category-month whose net credit is ≥ 0, leaving the payment category unchanged
-  (`engine.py:186`), and its dataset holds no such case (0 rows, counted 2026-12-12).
+  payment category. For a card with netCredit > 0 (a net refund) in a category that is not
+  cash-overspent, k's payment category goes down by netCredit (Lab L-4, 2026-12-12:
+  observed; ynab_info's `engine.py:186` skips it and is wrong there). In a cash-overspent
+  category the refund covers the overspending and the payment category is unchanged
+  (Lab L-1). The interaction with unfunded spending on the same card is **open C-9**, and the
+  exact boundary between the two refund cases is settled by the scripted lab (T017c) before
+  the engine is built.
   - **H3b, several cards in one category-month**: the article is silent. The primary
     hypothesis, from ynab_info (YR-4, level A), shares the funded total in proportion to each
     card's spending, which is the `allocate` call above. ynab_info computes
