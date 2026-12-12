@@ -121,7 +121,7 @@ each cited scenario.
 - [x] T023 [US1] Compute the Uncategorized category (H6) in `packages/domain/src/engine/monthFigures.ts`
       Cases (`monthFigures.test.ts`): `EC:no category`, the amount is Uncategorized activity on budget accounts (split parts included) and rolls over by H1. Its effect on Ready to Assign is a T020 case for cash accounts and a T019 case for cards (C-5, C-10)
       Every rule in this task carries a comment citing the YNAB support article it implements (constitution IV). Where no article covers it, the comment cites its docs/ynab-reference.md row (`YR-n`, or `C-n` while open), and later the oracle comparison that settled it (SC-005).
-- [ ] T024 [US1] Compute account balances in `packages/domain/src/engine/accountBalances.ts`
+- [x] T024 [US1] Compute account balances in `packages/domain/src/engine/accountBalances.ts`
       Cases (`accountBalances.test.ts`): FR-012, cleared includes reconciled, uncleared separate, total = both; balances as of a date exclude later transactions; FR-005, a loan balance is the sum of its transactions; tracking accounts are computed the same way
 - [ ] T025 [US1] Guard derived sums in `packages/domain/src/engine/monthFigures.ts` and `accountBalances.ts`
       Cases (`overflow.test.ts`): `EC:edge amounts`, a sum leaving the safe range throws `MoneyOverflow` naming the category or account; 10^13 milliunits computes exactly
