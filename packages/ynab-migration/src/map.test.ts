@@ -229,3 +229,181 @@ describe("mapping a YNAB plan to Actions, structure (T041 slice 1, FR-022)", () 
     });
   });
 });
+
+const tx = (n: number, accountN: number, amount: number, extra: object = {}) => ({
+  id: id(n),
+  date: "2026-11-05",
+  amount,
+  memo: null,
+  cleared: "cleared",
+  approved: true,
+  flag_color: null,
+  flag_name: null,
+  account_id: id(accountN),
+  payee_id: null,
+  category_id: null,
+  transfer_account_id: null,
+  transfer_transaction_id: null,
+  debt_transaction_type: null,
+  deleted: false,
+  ...extra,
+});
+
+const part = (n: number, parentN: number, amount: number, extra: object = {}) => ({
+  id: id(n),
+  transaction_id: id(parentN),
+  amount,
+  memo: null,
+  payee_id: null,
+  category_id: null,
+  transfer_account_id: null,
+  transfer_transaction_id: null,
+  deleted: false,
+  ...extra,
+});
+
+describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
+  const withTransactions = (transactions: object[], subtransactions: object[] = []) =>
+    planToSteps(plan({ transactions, subtransactions } as Partial<PlanDetail>), options).filter(
+      (s) =>
+        ["recordTransaction", "updateTransaction", "updatePlanSettings"].includes(s.action.name),
+    );
+
+  it("records a transaction with every field YNAB carries, and leaves deleted ones out", () => {
+    const steps = withTransactions([
+      tx(50, 30, -12_340, {
+        payee_id: id(40),
+        category_id: id(23),
+        memo: "pan",
+        cleared: "reconciled",
+        approved: false,
+        flag_color: "red",
+        flag_name: "Revisar",
+      }),
+      tx(51, 30, -1_000, { deleted: true }),
+      tx(52, 32, 5_000, { debt_transaction_type: "interest" }),
+    ]);
+    expect(steps.map((s) => [s.action.name, s.input])).toEqual([
+      [
+        "recordTransaction",
+        {
+          transactionId: id(50),
+          accountId: id(30),
+          date: "2026-11-05",
+          amount: -12_340,
+          payeeId: id(40),
+          categoryId: id(23),
+          memo: "pan",
+          cleared: "reconciled",
+          approved: false,
+          flagColor: "red",
+        },
+      ],
+      [
+        "recordTransaction",
+        {
+          transactionId: id(52),
+          accountId: id(32),
+          date: "2026-11-05",
+          amount: 5_000,
+          cleared: "cleared",
+          approved: true,
+          debtTransactionType: "interest",
+        },
+      ],
+      ["updatePlanSettings", { flagNames: { red: "Revisar" } }],
+    ]);
+  });
+
+  it("records a transfer once, from the first side met, and sets the pair's own state", () => {
+    const steps = withTransactions([
+      tx(60, 32, 700_000, {
+        transfer_account_id: id(30),
+        transfer_transaction_id: id(61),
+        cleared: "uncleared",
+      }),
+      tx(61, 30, -700_000, {
+        transfer_account_id: id(32),
+        transfer_transaction_id: id(60),
+        category_id: id(23),
+        memo: "cuota",
+        approved: false,
+      }),
+    ]);
+    expect(steps.map((s) => [s.action.name, s.input])).toEqual([
+      [
+        "recordTransaction",
+        {
+          transactionId: id(60),
+          accountId: id(32),
+          date: "2026-11-05",
+          amount: 700_000,
+          categoryId: id(23),
+          transferAccountId: id(30),
+          transferTransactionId: id(61),
+          cleared: "uncleared",
+          approved: true,
+        },
+      ],
+      [
+        "updateTransaction",
+        {
+          transactionId: id(61),
+          memo: "cuota",
+          cleared: "cleared",
+          approved: false,
+          flagColor: null,
+        },
+      ],
+    ]);
+  });
+
+  it("records a split with its parts, the parent without category, and a part's pair after it", () => {
+    const steps = withTransactions(
+      [
+        tx(71, 31, 100_000, { transfer_account_id: id(30), cleared: "uncleared" }),
+        tx(70, 30, -300_000, { category_id: id(99) }),
+      ],
+      [
+        part(72, 70, -200_000, { category_id: id(23), memo: "mercado" }),
+        part(73, 70, -100_000, { transfer_account_id: id(31), transfer_transaction_id: id(71) }),
+        part(74, 70, -5_000, { deleted: true }),
+      ],
+    );
+    expect(steps.map((s) => [s.action.name, s.input])).toEqual([
+      [
+        "recordTransaction",
+        {
+          transactionId: id(70),
+          accountId: id(30),
+          date: "2026-11-05",
+          amount: -300_000,
+          cleared: "cleared",
+          approved: true,
+          subtransactions: [
+            { subtransactionId: id(72), amount: -200_000, categoryId: id(23), memo: "mercado" },
+            {
+              subtransactionId: id(73),
+              amount: -100_000,
+              transferAccountId: id(31),
+              transferTransactionId: id(71),
+            },
+          ],
+        },
+      ],
+      [
+        "updateTransaction",
+        { transactionId: id(71), cleared: "uncleared", approved: true, flagColor: null },
+      ],
+    ]);
+  });
+
+  it("refuses two names for one flag colour (YR-28)", () => {
+    expect(() =>
+      withTransactions([
+        tx(80, 30, -1_000, { flag_color: "blue", flag_name: "Viaje" }),
+        tx(81, 30, -1_000, { flag_color: "blue", flag_name: "Trabajo" }),
+      ]),
+    ).toThrow(MigrationRefused);
+  });
+});

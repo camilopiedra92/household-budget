@@ -7,13 +7,22 @@ import {
   loanAccountTypes,
   isoDate,
   money,
+  recordTransaction,
+  updatePlanSettings,
+  updateTransaction,
   upsertPayee,
   yearMonth,
   type Action,
   type IsoDate,
   type PlanState,
 } from "@ynab-v2/domain";
-import type { Account, CategoryBase, PlanDetail } from "ynab";
+import type {
+  Account,
+  CategoryBase,
+  PlanDetail,
+  SubTransactionBase,
+  TransactionSummaryBase,
+} from "ynab";
 
 /** The YNAB plan cannot be migrated as it stands; the message says what to fix there. */
 export class MigrationRefused extends Error {
@@ -128,7 +137,99 @@ export function planToSteps(plan: PlanDetail, options: MigrationOptions): Migrat
     ...live(plan.payees)
       .filter((p) => p.transfer_account_id == null)
       .map((p) => step(upsertPayee, { payeeId: p.id, name: p.name, hidden: p.hidden })),
+    ...transactionSteps(live(plan.transactions), live(plan.subtransactions)),
+    ...flagNameSteps(live(plan.transactions)),
   ];
+}
+
+/** YNAB's "" and null both mean no flag. */
+const flagOf = <C extends string>(color: C | "" | null | undefined): C | null =>
+  color === "" || color == null ? null : color;
+
+/** Present only when set: YNAB sends null and "" for "none". */
+const given = <K extends string, V>(key: K, value: V | null | undefined) =>
+  (value == null || value === "" ? {} : { [key]: value }) as Partial<Record<K, V>>;
+
+/**
+ * Transactions in YNAB's order. A transfer is recorded once, from the first side met, carrying
+ * its budget side's category; that Action creates the other side, whose own state then follows
+ * as an update, after every record. A split part's transfer creates its pair the same way.
+ */
+function transactionSteps(
+  transactions: readonly TransactionSummaryBase[],
+  parts: readonly SubTransactionBase[],
+): MigrationStep[] {
+  const byId = new Map(transactions.map((t) => [t.id, t]));
+  const partsOf = (t: TransactionSummaryBase) => parts.filter((p) => p.transaction_id === t.id);
+  const created = new Set(parts.flatMap((p) => p.transfer_transaction_id ?? []));
+  const records: MigrationStep[] = [];
+  for (const t of transactions) {
+    if (created.has(t.id)) continue;
+    const pair =
+      t.transfer_transaction_id == null ? undefined : byId.get(t.transfer_transaction_id);
+    if (pair !== undefined) created.add(pair.id);
+    const split = partsOf(t);
+    records.push(
+      step(recordTransaction, {
+        transactionId: t.id,
+        accountId: t.account_id,
+        date: isoDate(t.date),
+        amount: t.amount,
+        ...given("payeeId", t.payee_id),
+        ...(split.length > 0 ? {} : given("categoryId", t.category_id ?? pair?.category_id)),
+        ...given("transferAccountId", t.transfer_account_id),
+        ...given("transferTransactionId", t.transfer_transaction_id),
+        ...given("memo", t.memo),
+        cleared: t.cleared,
+        approved: t.approved,
+        ...given("flagColor", flagOf(t.flag_color)),
+        ...given("debtTransactionType", t.debt_transaction_type),
+        ...(split.length === 0
+          ? {}
+          : {
+              subtransactions: split.map((p) => ({
+                subtransactionId: p.id,
+                amount: p.amount,
+                ...given("categoryId", p.category_id),
+                ...given("payeeId", p.payee_id),
+                ...given("memo", p.memo),
+                ...given("transferAccountId", p.transfer_account_id),
+                ...given("transferTransactionId", p.transfer_transaction_id),
+              })),
+            }),
+      }),
+    );
+  }
+  const updates = transactions
+    .filter((t) => created.has(t.id))
+    .map((t) =>
+      step(updateTransaction, {
+        transactionId: t.id,
+        ...given("memo", t.memo),
+        cleared: t.cleared,
+        approved: t.approved,
+        flagColor: flagOf(t.flag_color),
+      }),
+    );
+  return [...records, ...updates];
+}
+
+/** Flag names live on each YNAB transaction; here they are the plan's, one per colour (YR-28). */
+function flagNameSteps(transactions: readonly TransactionSummaryBase[]): MigrationStep[] {
+  const names = new Map<string, string>();
+  for (const t of transactions) {
+    if (t.flag_color == null || t.flag_color === "" || t.flag_name == null) continue;
+    const known = names.get(t.flag_color);
+    if (known !== undefined && known !== t.flag_name) {
+      throw new MigrationRefused(
+        `the ${t.flag_color} flag has two names in YNAB; give it one name there and run again`,
+      );
+    }
+    names.set(t.flag_color, t.flag_name);
+  }
+  return names.size === 0
+    ? []
+    : [step(updatePlanSettings, { flagNames: Object.fromEntries(names) })];
 }
 
 /**
