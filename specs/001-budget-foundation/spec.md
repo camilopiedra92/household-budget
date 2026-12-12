@@ -200,8 +200,10 @@ reason and that the plan's facts are unchanged.
   funded by the normal rule (FR-011); anything beyond this is decided by the oracle.
 - An inflow assigned to a regular category instead of Ready to Assign: it raises that
   category's available, not Ready to Assign.
-- A transaction with no category: its amount is activity of the plan's Uncategorized
-  category, and a negative available there is treated as cash overspending (hypothesis H6 in
+- A transaction with no category on a budget account: its amount is activity of the plan's
+  Uncategorized category. Whether a negative available there is cash or credit overspending
+  when the spending was on a card is open (docs/ynab-reference.md C-5); on a cash account it is
+  cash overspending (hypothesis H6 in
   research R8, decided by the oracle; recorded as untested if the reference plans have no
   uncategorised transactions).
 - More assigned than is available (Ready to Assign negative): the negative figure is shown,

@@ -39,13 +39,13 @@ Status values:
 | YR-1 | Rollover: `available = max(prev,0) + assigned + activity` | A 373/373, docs/03 §2 | research 001 H1 | agree | 001 |
 | YR-2 | Cash spending covered before credit; `unbudgetedCash = min(carry+assigned+cash, 0)` | A 373/373, docs/03 §3 | H2 | agree; refund case **open C-1** | 001 |
 | YR-3 | Funded credit spending moves to the card's payment category | A 373/373, docs/03 §5.2 | H3 | agree for net spending; net refund **open C-4** | 001 |
-| YR-4 | Several cards in one category-month: shared in proportion to each card's credit spending | A, docs/03 §5.2 (float share in `engine.py:184-190`) | H3b via `allocate` | adopted; rounding unverified | 001 |
+| YR-4 | Several cards in one category-month: shared in proportion to each card's credit spending | code, docs/03 §5.2 (float share in `engine.py:185-199`); its dataset holds one such case | H3b via `allocate` | adopted; rounding unverified | 001 |
 | YR-5 | Payment-category activity = funded − payments | A 373/373 | H4 | agree | 001 |
 | YR-6 | `overSpent` excludes payment categories | A 11/11, docs/03 §3 | H4 | **open C-2**; primary hypothesis: the analysis | 001 |
 | YR-7 | Ready to Assign: `availableToBudget(m) = prev + overSpent(m−1) + income(m) − assigned(m)`, where income includes inflow from debt accounts (`additional_to_be_budgeted`); shown = `availableToBudget − fundedInFuture` | A 11/11, docs/03 §4 | H5 | adopted | 001 |
 | YR-8 | Inflow to Ready to Assign on a debt account (`additional_to_be_budgeted`) | A, docs/03 §4 | H5 | adopted | 001 |
 | YR-9 | Income from split parts and negative amounts categorised to Ready to Assign | not counted (`aggregate.py:101`) | counted, signed | **open C-3** | 001 |
-| YR-10 | Transfers touch no category | A, docs/03 §5.1 | FR-015 | agree | 001 |
+| YR-10 | Transfers touch no category | A for budget↔budget only; its code skips **every** transfer and mishandles split parts that are transfers, and its dataset holds no categorised transfer to a tracking or loan account | FR-015 | agree for budget↔budget; categorised off-budget transfers and transfer split parts are ours, checked by Lab L-9 | 001 |
 | YR-11 | Splits counted by part; uncategorised by amount | A, docs/03 §5.1 | FR-016, H6 | agree for split parts; for whole transactions the analysis uses YNAB's cash/credit amounts, so our account-type rule (FR-006) is **unverified by it** | 001 |
 | YR-12 | Account balances: cleared includes reconciled; rolling balance cumulative | A 304/304, docs/03 §11bis | FR-012 | agree | 001 |
 | YR-13 | Ready to Assign shown in its 5-line breakdown | A, docs/03 §4 | not modelled | deferred to the screens feature | — |
@@ -72,12 +72,22 @@ Each conflict lists the primary hypothesis our tests use, and what settles it. O
 the row's status changes and the evidence (export, month, category, or a synthetic
 reproduction; never real names or amounts) is written here.
 
+Checked 2026-12-12 with a counts-only query over the analysis's dataset (11 months, 2 cards,
+no off-budget accounts): it holds **0** cases of C-1 to C-5, 0 categorised transfers to
+off-budget accounts, 0 transfer split parts, 0 amounts categorised directly to a payment
+category, and 1 category-month spent on two cards. Its level-A rules therefore do not cover
+these cases, and the lab settles them.
+
 | Id | Question | Primary hypothesis | Settled by |
 |---|---|---|---|
-| C-1 | Same-month card refund in a cash-overspent category: is cash overspending 30 or 50? | 30 (no money created; the R8 invariant holds only for 30) | 001 T026b / T046 |
-| C-2 | Does a negative payment-category available lower next month's Ready to Assign? | no (the analysis, level A) | 001 T026b / T046 |
-| C-3 | Do split parts and negative amounts categorised to Ready to Assign count as income? | yes, signed | 001 T046 (the analysis's dataset may hold none) |
-| C-4 | Does a net refund on a card lower that card's payment category by the refund? | yes (support: "refunds move it back") | 001 T026b / T046 |
+| C-1 | Same-month card refund in a cash-overspent category: is cash overspending 30 or 50? | 30 (no money created; the R8 invariant holds only for 30) | Lab L-1 |
+| C-2 | Does a negative payment-category available lower next month's Ready to Assign? | no (the analysis's code; its dataset holds no case) | Lab L-2 |
+| C-3 | Do split parts and negative amounts categorised to Ready to Assign count as income? | yes, signed | Lab L-3 |
+| C-4 | Does a net refund on a card lower that card's payment category by the refund? | yes (support: "refunds move it back"); ynab_info's code says no (`engine.py:186`) | Lab L-4 |
+| C-5 | Is uncategorised spending on a card cash or credit overspending? | credit (ynab_info code + YNAB schema `uncategorized_credit_outflows`), so Ready to Assign is unchanged | Lab L-5 |
+| C-6 | Two cards in one category-month, one spending and one refunding, with a binding cap: how is funding shared? | per-card spending shared by `allocate`, refunds separately (ours) vs signed share of the net (ynab_info) | Lab L-6 |
+| C-7 | Cash advance (card → budget account) and balance transfer (card → card): effect on payment categories? | none on the sending card's payment category | Lab L-7 |
+| C-8 | Which category does YNAB give a card's starting debt, and does it fund the payment category? | none; payment category starts empty | Lab L-8 |
 
 ## Architecture
 
@@ -100,3 +110,25 @@ How real YNAB is built (from `~/Development/ynab_info` docs/01, 04 and 09, measu
 | YA-12 | PWA manifest, service worker, push notifications; deep links by `budgetVersionId` | installable PWA (brainstorm) | agree; push and deep links decided in 002 |
 | YA-13 | Plan (`budget_id`) separate from the synced copy (`budget_version_id`) | one Plan entity | deferred (YR-17) |
 | YA-14 | Family (`fe_family`, members, permissions) separate from plans | owner + members per plan (data-model 001) | kept ours for a household: per-plan sharing is what the owner asked for |
+
+## Lab scenarios
+
+Run in the household's YNAB plan "Lab" (research 001 R13). Accounts: `Lab Checking`
+(checking, starting balance 1,000), `Lab Card A` and `Lab Card B` (credit cards, 0) and
+`Lab Tracking` (tracking asset, 0). Each scenario uses its own fresh categories, so the
+scenarios do not interfere, and Ready to Assign is read as a delta. The verdict records the
+date and YNAB's figures for this month and the next.
+
+| Id | Recipe (this month unless stated) | Read | Verdict |
+|---|---|---|---|
+| L-1 | Category X, 0 assigned: −50 from checking, +20 refund on Card A | X available, X overspending kind, next month's Ready to Assign delta | pending |
+| L-2 | Category Y 100 assigned, −100 on Card A (payment category 100); pay 150 from checking to Card A | Card A payment category available; next month's Ready to Assign delta | pending |
+| L-3 | Inflow 100 split 60 Ready to Assign / 40 category Z; then −10 categorised to Ready to Assign from checking | Ready to Assign delta | pending |
+| L-4 | Category W 50 assigned, −30 on Card B; next, +40 refund on Card B in W | Card B payment category activity | pending |
+| L-5 | Uncategorised −30 on Card A | Uncategorized available; next month's Ready to Assign delta; Card A payment category | pending |
+| L-6 | Category V 50 assigned: −80 on Card A, +20 refund on Card B | each card's payment category activity | pending |
+| L-7 | Transfer 100 from Card A to checking (cash advance); transfer 50 from Card A to Card B | both payment categories; Ready to Assign | pending |
+| L-8 | Create `Lab Card C` with a 200 starting debt | its starting transaction's category; Card C payment category | pending |
+| L-9 | Transfer 30 checking → Lab Tracking categorised to U; a split of −40 on checking with a 15 part transferred to Card A | U activity; Card A payment category; Uncategorized | pending |
+| L-10 | A −25 unapproved transaction in category T | T activity | pending |
+| L-11 | How the API links each payment category to its card | category list vs accounts | pending |

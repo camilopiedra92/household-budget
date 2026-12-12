@@ -77,6 +77,8 @@ Conventions:
 | hidden | bool | |
 | sortOrder | int | |
 | kind | enum `standard` \| `readyToAssignInflow` \| `uncategorized` \| `creditCardPayment` | exactly one `readyToAssignInflow` and one `uncategorized` per plan |
+
+Recognising kinds on migration: the public API marks system groups and categories with `internal: true`. Ready to Assign inflow and Uncategorized are the internal categories with those roles. Payment categories sit in the Credit Card Payments group; which account each belongs to is not an explicit API field, and how to link them reliably is lab check L-11 (research R13). A split parent has category "Split" in the API and a null `categoryId` here.
 | linkedAccountId | ref Account? | required iff kind = `creditCardPayment` (one per credit card or line of credit, FR-006), or set when paired to a loan (FR-005) |
 | note | text? | |
 

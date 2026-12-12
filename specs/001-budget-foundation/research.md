@@ -200,8 +200,10 @@ that decided it (SC-005).
 
 **Range.** The figures start at the earliest of three months: the plan's first month
 (YNAB's `first_month` for migrated plans, the creation month otherwise), the month of the
-first transaction, and the month of the first assignment. They end at the later of today's
-month and the last month with a non-zero assignment. A plan with no transactions or
+first transaction, and the month of the first assignment. They end at the latest of three
+months: the month after today's month (YNAB materialises one extra month, ynab_info docs/03
+§12, unverified), the last month with a non-zero assignment, and YNAB's `last_month` for a
+migrated plan. A plan with no transactions or
 assignments gives that range with every figure 0.
 
 **Terms**, for category c and month m (every sum is over amounts dated within m, split
@@ -244,17 +246,24 @@ The rules:
   spend(c,m,k)`, and `totalFunded(c,m) = min(fundable(c,m), creditSpend(c,m))`. The funded
   parts are `allocate(totalFunded, [spend(c,m,k) for each k])`, and each is added to k's
   payment category. For a card with netCredit > 0 (a net refund), k's payment category goes
-  down by netCredit. The net-refund rule is **open C-4** in docs/ynab-reference.md, because
-  ynab_info does not cover it.
+  down by netCredit. The net-refund rule is **open C-4** in docs/ynab-reference.md: ynab_info's
+  code skips a category-month whose net credit is ≥ 0, leaving the payment category unchanged
+  (`engine.py:186`), and its dataset holds no such case (0 rows, counted 2026-12-12).
   - **H3b, several cards in one category-month**: the article is silent. The primary
     hypothesis, from ynab_info (YR-4, level A), shares the funded total in proportion to each
     card's spending, which is the `allocate` call above. ynab_info computes
     `(creditOutflows + uncovered) × share` with `uncovered = min(−available, −creditOutflows)`
-    in floats (`engine.py:184-190`). That is what the oracle compares against; how YNAB rounds
-    the shares is unverified, and the per-card payment-category figures decide it.
+    in floats (`engine.py:185-199`). With mixed signs (one card spending, another refunding in
+    the same category-month) under a binding cap, the two differ (C-6). The shares are
+    integer milliunits: YNAB rounds every serialised amount to a whole milliunit. Whether it
+    applies largest-remainder is unverified (its dataset holds one multi-card category-month,
+    not enough to tell).
 - **H4. Payment category activity**: the funded amounts (H3), plus every amount categorised
   directly to the payment category, plus payments. A payment is a transfer from a budget
-  account into the card, which is negative for the category
+  account into the card, which is negative for the category. What a cash advance (card →
+  budget account) and a balance transfer (card → card) do to the payment categories is
+  **open C-7**. ynab_info's engine ignores amounts categorised directly to a payment category,
+  and its dataset holds none, so that part of H4 is ours and is tested by the lab
   ([When Your Credit Card Payment Category is Red](https://support.ynab.com/en_us/when-your-credit-card-payment-category-is-red-a-guide-SJDSr3Q1i)).
   - **Open (C-2 in docs/ynab-reference.md)**: ynab_info (level A, 11/11 months) excludes
     payment categories from `overSpent`. So a negative payment-category available rolls over
@@ -285,9 +294,12 @@ The rules:
     (`aggregate.py:101`): split parts categorised to Ready to Assign, and negative amounts
     categorised to it, are not counted there. Our primary hypothesis counts both, signed. The
     oracle decides, and a plan holding neither leaves it untested.
-- **H6. Uncategorised**: amounts with no category (and not a transfer between two budget
-  accounts) are activity of the Uncategorized category, by `amount` and not split into cash
-  and credit (agrees with ynab_info YR-11, level A). Its available follows H1 with no
+- **H6. Uncategorised**: amounts on **budget accounts** with no category (and not a transfer
+  between two budget accounts) are activity of the Uncategorized category. Amounts on tracking
+  and loan accounts never reach a category. Whether uncategorised spending on a card is cash
+  or credit overspending is **open C-5**: ynab_info's code and YNAB's own schema
+  (`uncategorized_credit_outflows`) suggest credit, which would leave Ready to Assign
+  unchanged. Its available follows H1 with no
   assignments (carry + activity), and a negative available there is cash overspending.
   The first candidate if the oracle disagrees: available equals that month's activity alone. A transfer to a tracking or loan account counts under the category it
   carries, like any outflow. No article details this. The oracle decides it, and it is
@@ -303,6 +315,40 @@ The rules:
   AS2, AS3 and AS10, a payment beyond available, and an inflow on a card. Under C-1 it holds
   only for the 30 reading, so it doubles as a cheap discriminator for that conflict. A failure
   points at a rule that creates or destroys money.
+
+**Other rules settled as hypotheses** (each checked by the lab, R13):
+
+- Unapproved transactions count in every figure, like approved ones.
+- A starting balance is a transaction like any other: its category is whatever YNAB gave it
+  (for a budget account, Ready to Assign). For a card's starting debt, it is open which
+  category YNAB uses (C-8).
+- YNAB's month fields `deferred_income` and `previous_income` are legacy and assumed 0
+  (ynab_info docs/08 §4); the archived plan's months are checked for non-zero values.
+
+## R13. YNAB behaviour lab
+
+- **Decision**: open conflicts are settled by observing real YNAB. That outranks every other
+  source (constitution VI, item 1). The owner created a plan "Lab" (id `268b2e08…`) in the
+  household's YNAB account, on 2026-12-12, for exactly this.
+  - Each scenario in docs/ynab-reference.md ("Lab scenarios") is built in that plan through
+    the public API, the authenticated YNAB connector, or the YNAB web app driven by a browser.
+  - YNAB's computed figures (category assigned, activity, available; month to_be_budgeted;
+    account balances) are read back and recorded as the verdict.
+  - Writes go only to "Lab", never to real plans.
+- **Now**: scenarios run by hand, each with its recipe recorded, so anyone can repeat it.
+- **Later**: the `pnpm ynab-lab` command (task T045b) replays every recipe through the public
+  API with the household's token and fails if YNAB's answer ever changes. It is a regression
+  guard against YNAB changing its rules.
+- **Limits**: the public API cannot create plans, and the connector cannot create accounts
+  (accounts are created in the web app). Assignments through the connector touch only the
+  current month, so rollover effects are read in the next month, which YNAB already
+  materialises.
+- **Alternatives considered**:
+  - YNAB's internal sync API with the owner's session: undocumented, outside YNAB's terms for
+    third-party use, and needs session cookies. Rejected as a dependency; the independent
+    analysis already used it once, read-only.
+  - Waiting for the real migration (T046): the reference plans may not hold these cases. The
+    independent analysis's plan holds none of C-1 to C-5 (counted 2026-12-12). Rejected.
 
 ## R9. Persisting Actions and idempotency
 
