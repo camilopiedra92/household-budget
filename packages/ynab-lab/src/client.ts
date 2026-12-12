@@ -1,0 +1,221 @@
+import {
+  AccountsApi,
+  CategoriesApi,
+  Configuration,
+  MonthsApi,
+  TransactionsApi,
+  type Middleware,
+} from "ynab";
+
+/** The lab is the only code that writes to YNAB, and only to the Lab plan (research R13). */
+export class LabGuardError extends Error {
+  override readonly name = "LabGuardError";
+}
+
+export class RateLimited extends Error {
+  override readonly name = "RateLimited";
+  readonly retryAfterSeconds: number | null;
+  constructor(retryAfterSeconds: number | null) {
+    super(
+      `YNAB rate limit reached (200 requests per hour)${retryAfterSeconds === null ? "" : `; retry after ${String(retryAfterSeconds)} s`}`,
+    );
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+/** A YNAB API error, carrying only what YNAB said: never the request, so never the token. */
+export class YnabApiError extends Error {
+  override readonly name = "YnabApiError";
+}
+
+export interface LabConfig {
+  readonly token: string;
+  readonly labPlanId: string;
+  readonly fetch?: typeof globalThis.fetch;
+  readonly basePath?: string;
+}
+
+/** Reads the lab's configuration from `local-data/.env` (loaded with `node --env-file`). */
+export function readLabConfig(env: Readonly<Record<string, string | undefined>>): LabConfig {
+  const token = env["YNAB_ACCESS_TOKEN"];
+  const labPlanId = env["YNAB_LAB_PLAN_ID"];
+  if (token === undefined || token === "")
+    throw new Error("YNAB_ACCESS_TOKEN is not set in local-data/.env");
+  if (labPlanId === undefined || labPlanId === "")
+    throw new Error("YNAB_LAB_PLAN_ID is not set in local-data/.env");
+  return { token, labPlanId };
+}
+
+export interface NewTransaction {
+  readonly accountId: string;
+  readonly date: string;
+  /** Milliunits. */
+  readonly amount: number;
+  readonly categoryId?: string | null;
+  readonly transferAccountId?: string;
+  readonly payeeName?: string;
+  readonly memo?: string;
+  readonly approved?: boolean;
+  readonly subtransactions?: readonly {
+    readonly amount: number;
+    readonly categoryId?: string | null;
+    readonly memo?: string;
+  }[];
+}
+
+export interface MonthReading {
+  readonly toBeBudgeted: number;
+  readonly categories: Readonly<
+    Record<
+      string,
+      { readonly budgeted: number; readonly activity: number; readonly balance: number }
+    >
+  >;
+}
+
+export interface LabClient {
+  accounts(planId: string): Promise<{ id: string; name: string; type: string; balance: number }[]>;
+  categories(planId: string): Promise<{ id: string; name: string; groupName: string }[]>;
+  month(planId: string, month: string): Promise<MonthReading>;
+  listTransactionIds(planId: string): Promise<string[]>;
+  createTransaction(planId: string, transaction: NewTransaction): Promise<string>;
+  deleteTransaction(planId: string, transactionId: string): Promise<void>;
+  setAssigned(planId: string, month: string, categoryId: string, milliunits: number): Promise<void>;
+}
+
+const rateLimit: Middleware = {
+  post: (context) => {
+    if (context.response.status === 429) {
+      const header = context.response.headers.get("retry-after");
+      const seconds = header === null ? Number.NaN : Number(header);
+      throw new RateLimited(Number.isFinite(seconds) ? seconds : null);
+    }
+    return Promise.resolve(context.response);
+  },
+};
+
+async function call<T>(request: () => Promise<T>): Promise<T> {
+  try {
+    return await request();
+  } catch (error) {
+    // The SDK throws YNAB's error body on a non-2xx response; keep only its id, name and
+    // detail. Anything else (a network failure, a bug) propagates unchanged.
+    const body =
+      typeof error === "object" && error !== null && "error" in error
+        ? (error as { error: { id?: string; name?: string; detail?: string } }).error
+        : undefined;
+    if (body === undefined) throw error;
+    throw new YnabApiError(
+      `YNAB ${body.id ?? "?"} ${body.name ?? ""}: ${body.detail ?? ""}`.trim(),
+    );
+  }
+}
+
+export function createLabClient(config: LabConfig): LabClient {
+  const configuration = new Configuration({
+    accessToken: config.token,
+    ...(config.basePath === undefined ? {} : { basePath: config.basePath }),
+    ...(config.fetch === undefined ? {} : { fetchApi: config.fetch }),
+    middleware: [rateLimit],
+  });
+  const transactions = new TransactionsApi(configuration);
+  const categories = new CategoriesApi(configuration);
+  const months = new MonthsApi(configuration);
+  const accounts = new AccountsApi(configuration);
+
+  const guard = (planId: string): void => {
+    if (planId !== config.labPlanId) {
+      throw new LabGuardError(`refusing to touch plan ${planId}: only the Lab plan is allowed`);
+    }
+  };
+
+  return {
+    async accounts(planId) {
+      guard(planId);
+      const response = await call(() => accounts.getAccounts(planId));
+      return response.data.accounts
+        .filter((a) => !a.deleted)
+        .map((a) => ({ id: a.id, name: a.name, type: a.type, balance: a.balance }));
+    },
+    async categories(planId) {
+      guard(planId);
+      const response = await call(() => categories.getCategories(planId));
+      return response.data.category_groups.flatMap((group) =>
+        group.categories
+          .filter((c) => !c.deleted)
+          .map((c) => ({ id: c.id, name: c.name, groupName: group.name })),
+      );
+    },
+    async month(planId, month) {
+      guard(planId);
+      const response = await call(() => months.getPlanMonth(planId, month));
+      const detail = response.data.month;
+      return {
+        toBeBudgeted: detail.to_be_budgeted,
+        categories: Object.fromEntries(
+          detail.categories.map((c) => [
+            c.id,
+            { budgeted: c.budgeted, activity: c.activity, balance: c.balance },
+          ]),
+        ),
+      };
+    },
+    async listTransactionIds(planId) {
+      guard(planId);
+      const response = await call(() => transactions.getTransactions(planId));
+      return response.data.transactions.filter((t) => !t.deleted).map((t) => t.id);
+    },
+    async createTransaction(planId, t) {
+      guard(planId);
+      // A transfer is a transaction whose payee is the destination account's transfer payee.
+      let transferPayeeId: string | undefined;
+      if (t.transferAccountId !== undefined) {
+        const listed = await call(() => accounts.getAccounts(planId));
+        transferPayeeId =
+          listed.data.accounts.find((a) => a.id === t.transferAccountId)?.transfer_payee_id ??
+          undefined;
+        if (transferPayeeId === undefined) {
+          throw new YnabApiError(`no transfer payee for account ${t.transferAccountId}`);
+        }
+      }
+      const response = await call(() =>
+        transactions.createTransaction(planId, {
+          transaction: {
+            account_id: t.accountId,
+            date: t.date,
+            amount: t.amount,
+            category_id: t.categoryId ?? null,
+            ...(transferPayeeId === undefined ? {} : { payee_id: transferPayeeId }),
+            ...(t.payeeName === undefined ? {} : { payee_name: t.payeeName }),
+            ...(t.memo === undefined ? {} : { memo: t.memo }),
+            approved: t.approved ?? true,
+            ...(t.subtransactions === undefined
+              ? {}
+              : {
+                  subtransactions: t.subtransactions.map((s) => ({
+                    amount: s.amount,
+                    category_id: s.categoryId ?? null,
+                    ...(s.memo === undefined ? {} : { memo: s.memo }),
+                  })),
+                }),
+          },
+        }),
+      );
+      const id = response.data.transaction?.id;
+      if (id === undefined) throw new YnabApiError("YNAB created no transaction");
+      return id;
+    },
+    async deleteTransaction(planId, transactionId) {
+      guard(planId);
+      await call(() => transactions.deleteTransaction(planId, transactionId));
+    },
+    async setAssigned(planId, month, categoryId, milliunits) {
+      guard(planId);
+      await call(() =>
+        categories.updateMonthCategory(planId, month, categoryId, {
+          category: { budgeted: milliunits },
+        }),
+      );
+    },
+  };
+}

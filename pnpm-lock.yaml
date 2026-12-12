@@ -64,7 +64,17 @@ importers:
         specifier: ~0.31.11
         version: 0.31.11
 
-  packages/ynab-lab: {}
+  packages/ynab-lab:
+    dependencies:
+      '@ynab-v2/domain':
+        specifier: workspace:*
+        version: link:../domain
+      ynab:
+        specifier: ~5.1.0
+        version: 5.1.0
+      zod:
+        specifier: ~4.6.7
+        version: 4.6.7
 
   packages/ynab-migration: {}
 
@@ -1480,6 +1490,10 @@ packages:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
     engines: {node: '>=0.10.0'}
 
+  ynab@5.1.0:
+    resolution: {integrity: sha512-bJx7cG37lBtNL6sUT6ZxnMNzvWI7TXkzk0u77Cnlo6ry6M+i873h88A4XkOZTt3u6QERkn+3M0KmoKQi5quvDg==}
+    engines: {node: '>=22'}
+
   yocto-queue@0.1.0:
     resolution: {integrity: sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q==}
     engines: {node: '>=10'}
@@ -2530,6 +2544,8 @@ snapshots:
   why-is-node-running@3.2.1: {}
 
   word-wrap@1.2.5: {}
+
+  ynab@5.1.0: {}
 
   yocto-queue@0.1.0: {}
 
