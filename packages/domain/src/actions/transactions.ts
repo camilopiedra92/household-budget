@@ -167,6 +167,9 @@ function checkSplit(
   account: Account,
 ): ActionError | null {
   const parts = input.subtransactions ?? [];
+  // YNAB's API refuses one ("subtransactions are not allowed on tracking accounts", a loan
+  // account alike) and its web app offers none (lab YR-33, 2026-12-12, session 7).
+  if (!isOnBudget(account.type)) return invalid("a tracking or loan account takes no split");
   if (
     input.categoryId != null ||
     input.transferAccountId != null ||
@@ -248,8 +251,8 @@ function debtTypeOf(state: PlanState, accountId: string, amount: number) {
 
 /**
  * The whole transaction in the other account that pairs a transfer or a transfer part. It
- * starts uncleared and approved; a whole transfer's pair shares its flag, a part's pair starts
- * with none (register YR-32, YR-33, lab 2026-12-12).
+ * starts uncleared, with the entry's approved; a whole transfer's pair shares its flag, a part's
+ * pair starts with none (register YR-32, YR-33, lab 2026-12-12).
  */
 function pairRow(
   state: PlanState,
@@ -278,7 +281,7 @@ function pairRow(
       transferTransactionId: input.transactionId,
       memo: leg.memo,
       cleared: "uncleared",
-      approved: true,
+      approved: input.approved,
       debtTransactionType: debtTypeOf(state, leg.otherId, -leg.amount),
       flagColor: leg.flagColor,
     },
@@ -482,6 +485,27 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
   if (next.transferAccountId != null && patch.debtTransactionType === undefined) {
     delete next.debtTransactionType;
   }
+  // A side whose transfer ends keeps its own category, not the one its input borrows from the
+  // budget side: YNAB's API ends a loan side's transfer with none given (YR-38, session 7).
+  if (
+    tx.transferAccountId !== null &&
+    next.transferAccountId == null &&
+    patch.categoryId === undefined
+  ) {
+    next.categoryId = tx.categoryId;
+  }
+  // A side whose transfer ends keeps its stored type while it stays in its account: YNAB's API
+  // kept `payment` on a loan side made ordinary (YR-38, lab session 7, 2026-12-12). One the
+  // same edit moves carries none, as any entry it does not give one.
+  if (
+    tx.transferAccountId !== null &&
+    next.transferAccountId == null &&
+    next.accountId === tx.accountId &&
+    patch.debtTransactionType === undefined &&
+    tx.debtTransactionType !== null
+  ) {
+    next.debtTransactionType = tx.debtTransactionType;
+  }
   if (subtransactions === undefined) return next;
   if (subtransactions.length > 0) return { ...next, subtransactions };
   delete next.subtransactions;
@@ -489,12 +513,13 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
 }
 
 /**
- * What each side of a transfer keeps as its own on an edit. Memo and flag are shared: an edit
- * on either side shows on both (lab YR-32, 2026-12-12); cleared is each side's own, observed
- * the same day. Approved is assumed to be its own, not observed. Debt type is each side's own
- * too, kept unless the edit moves the side (see diff).
+ * What each side of a transfer keeps as its own on an edit. Memo, flag and approved are shared:
+ * an edit on either side shows on both (lab YR-32, 2026-12-12; approved in session 7, through
+ * the web app and the API); cleared is each side's own. A split part's pair keeps its approved
+ * too (YR-33, session 7). Debt type is each side's own, kept unless the edit moves the side
+ * (see diff).
  */
-const pairOwnFields = ["cleared", "approved"] as const;
+const pairOwnFields = ["cleared"] as const;
 
 /** A transfer side YNAB writes a new debt type on: its account, sign or destination changed. */
 const sideMoved = (prior: Row, row: Readonly<Record<string, unknown>>) =>
@@ -552,11 +577,15 @@ function diff(
     if (change.type === "Transaction" && row["transferAccountId"] !== null && !given) {
       if (!sideMoved(prior, row)) row["debtTransactionType"] = prior["debtTransactionType"];
     }
-    // A split part's pair keeps its flag; the part has none to share (lab YR-33, 2026-12-12).
-    if (ofPart) row["flagColor"] = prior["flagColor"];
+    // A split part's pair keeps its flag and approved; the part has none to share (lab YR-33).
+    if (ofPart) {
+      row["flagColor"] = prior["flagColor"];
+      row["approved"] = prior["approved"];
+    }
     if (sideOnly && isPair) {
       row["memo"] = prior["memo"];
       row["flagColor"] = prior["flagColor"];
+      row["approved"] = prior["approved"];
     }
     const changed = Object.entries(row).filter(([key, value]) => prior[key] !== value);
     if (changed.length > 0)
@@ -580,7 +609,7 @@ const partPairFields = new Set([
 
 /**
  * An edit of a split part's pair, as YNAB allows it (lab YR-33, 2026-12-12): its memo, shared
- * with the part, and its own cleared and flag. Approved is assumed to be its own, not observed.
+ * with the part, and its own cleared, flag and approved (session 7: approving the split leaves it).
  */
 function partPairEdit(state: PlanState, patch: TransactionPatch): FactChange[] {
   const pair = state.transactions.find((t) => t.id === patch.transactionId);
@@ -605,6 +634,58 @@ function partPairEdit(state: PlanState, patch: TransactionPatch): FactChange[] {
   return changes;
 }
 
+/** Folds later updates of a row into its first, so an Action writes each row once. */
+function oneUpdatePerRow(changes: readonly FactChange[]): FactChange[] {
+  const out: FactChange[] = [];
+  const first = new Map<string, number>();
+  for (const change of changes) {
+    if (change.op !== "update") {
+      out.push(change);
+      continue;
+    }
+    const key = `${change.type}:${String(change.row["id"])}`;
+    const at = first.get(key);
+    if (at === undefined) {
+      first.set(key, out.length);
+      out.push(change);
+    } else {
+      const earlier = out[at] as Extract<FactChange, { op: "update" }>;
+      out[at] = { ...earlier, row: { ...earlier.row, ...change.row } };
+    }
+  }
+  return out;
+}
+
+/**
+ * A split part's pair moved to another account, as the split's own edit: its part then
+ * transfers there and the pair keeps its id (web app "Move to Account", lab YR-33, 2026-12-12,
+ * session 7). A part left with one budget side and no category is Uncategorized, as YNAB leaves
+ * it; between two budget, or two off-budget, accounts it carries none. Moving it into the
+ * split's own account is refused by the split's checks, as YNAB moves nothing.
+ */
+function movedPartPair(
+  state: PlanState,
+  pairId: string,
+  accountId: string,
+): { split: TransactionRow; input: TransactionInput } {
+  const part = state.subtransactions.find((p) => p.transferTransactionId === pairId);
+  const split = state.transactions.find((t) => t.id === part?.transactionId);
+  if (part === undefined || split === undefined) throw new Error("not a split part's pair");
+  const current = currentInput(state, split);
+  const oneBudgetSide = onBudget(state, split.accountId) !== onBudget(state, accountId);
+  const uncategorized = state.categories.find((c) => c.kind === "uncategorized")?.id ?? null;
+  const subtransactions = (current.subtransactions ?? []).map((p) =>
+    p.subtransactionId === part.id
+      ? {
+          ...p,
+          transferAccountId: accountId,
+          categoryId: oneBudgetSide ? (p.categoryId ?? uncategorized) : null,
+        }
+      : p,
+  );
+  return { split, input: { ...current, subtransactions } };
+}
+
 /** Edits a transaction, its parts and its pairs together (FR-015, FR-016, FR-017). */
 export const updateTransaction = defineAction<PlanState, TransactionPatch>({
   name: "updateTransaction",
@@ -612,11 +693,19 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
   preconditions: (state, patch) => {
     if (isSplitPartPair(state, patch.transactionId)) {
       const pair = state.transactions.find((t) => t.id === patch.transactionId) as unknown as Row;
+      if (patch.accountId !== undefined && patch.accountId !== pair["accountId"]) {
+        const moved = checkTransaction(
+          state,
+          movedPartPair(state, patch.transactionId, patch.accountId).input,
+        );
+        if (moved) return moved;
+      }
       // A field resent at its current value changes nothing, so a client may send the whole row.
       const locked = Object.entries(patch).filter(
         ([key, value]) =>
           value !== undefined &&
           key !== "sideOnly" &&
+          key !== "accountId" &&
           !partPairFields.has(key) &&
           pair[key] !== value,
       );
@@ -625,7 +714,8 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
           `${locked.map(([key]) => key).join(", ")} of a split part's pair change through its split`,
         );
       }
-      const account = state.accounts.find((a) => a.id === pair["accountId"]);
+      // A type given with a move belongs to the account the pair ends up in.
+      const account = state.accounts.find((a) => a.id === (patch.accountId ?? pair["accountId"]));
       if (
         patch.debtTransactionType != null &&
         (account === undefined || !loanAccountTypes.includes(account.type))
@@ -639,7 +729,29 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
     return checkTransaction(state, merged(state, tx, patch));
   },
   apply: (state, patch) => {
-    if (isSplitPartPair(state, patch.transactionId)) return partPairEdit(state, patch);
+    if (isSplitPartPair(state, patch.transactionId)) {
+      const { accountId, ...own } = patch;
+      const pair = state.transactions.find((t) => t.id === patch.transactionId);
+      if (accountId === undefined || accountId === pair?.accountId) return partPairEdit(state, own);
+      const { split, input } = movedPartPair(state, patch.transactionId, accountId);
+      // A type given with the move is written in the new account even when it equals the old
+      // one: partPairEdit compares with the row before the move, which the move's rule rewrote.
+      const given: FactChange[] =
+        patch.debtTransactionType === undefined
+          ? []
+          : [
+              {
+                op: "update",
+                type: "Transaction",
+                row: { id: patch.transactionId, debtTransactionType: patch.debtTransactionType },
+              },
+            ];
+      return oneUpdatePerRow([
+        ...diff(state, split, transactionChanges(state, input)),
+        ...partPairEdit(state, own),
+        ...given,
+      ]);
+    }
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) throw new Error(tx.message);
     return diff(state, tx, transactionChanges(state, merged(state, tx, patch)), {

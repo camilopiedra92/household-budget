@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import type { PlanFacts } from "../ontology/objects.ts";
+import { applyChanges } from "./apply-changes.ts";
 import { runAction, type FactChange } from "./define.ts";
 import { deleteTransaction, recordTransaction, updateTransaction } from "./transactions.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const checking = uuid(1);
 const savings = uuid(2);
+const card = uuid(3);
+const tracking = uuid(4);
+const loan = uuid(7);
 const food = uuid(5);
 const fun = uuid(6);
 const plain = uuid(10);
@@ -35,6 +39,9 @@ function state() {
   const base = planFacts()
     .account(checking, "checking")
     .account(savings, "savings")
+    .account(card, "creditCard")
+    .account(tracking, "otherAsset")
+    .account(loan, "personalLoan")
     .categoryNamed(food)
     .categoryNamed(fun)
     .build();
@@ -45,7 +52,16 @@ function state() {
     transferAccountId: account,
     hidden: false,
   });
-  let facts: PlanFacts = { ...base, payees: [payee(21, checking), payee(22, savings)] };
+  let facts: PlanFacts = {
+    ...base,
+    payees: [
+      payee(21, checking),
+      payee(22, savings),
+      payee(23, card),
+      payee(24, tracking),
+      payee(25, loan),
+    ],
+  };
   const record = (input: Record<string, unknown>) => {
     const out = runAction(recordTransaction, stateOf(facts, "2026-12-12"), input);
     if (!out.ok) throw new Error(out.error.message);
@@ -144,6 +160,34 @@ describe("updateTransaction", () => {
         },
         { op: "update", type: "Transaction", row: { id: b, memo: "Rent", flagColor: "red" } },
       ],
+    });
+  });
+
+  // Approving or unapproving either side of a whole transfer does both, in the web app and the
+  // API; a split part's pair keeps its own (lab YR-32, YR-33, 2026-12-12, session 7).
+  it("shares approved with a whole transfer's pair, not with a split part's pair (YR-32, YR-33)", () => {
+    expect(runAction(updateTransaction, state(), { transactionId: a, approved: false })).toEqual({
+      ok: true,
+      changes: [
+        { op: "update", type: "Transaction", row: { id: a, approved: false } },
+        { op: "update", type: "Transaction", row: { id: b, approved: false } },
+      ],
+    });
+    expect(
+      runAction(updateTransaction, state(), { transactionId: parent, approved: false }),
+    ).toEqual({
+      ok: true,
+      changes: [{ op: "update", type: "Transaction", row: { id: parent, approved: false } }],
+    });
+  });
+
+  // The migration writes each side as YNAB holds it, approved included.
+  it("writes approved on this side only when asked to (YR-32)", () => {
+    expect(
+      runAction(updateTransaction, state(), { transactionId: a, approved: false, sideOnly: true }),
+    ).toEqual({
+      ok: true,
+      changes: [{ op: "update", type: "Transaction", row: { id: a, approved: false } }],
     });
   });
 
@@ -345,6 +389,124 @@ describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () =>
       ? out.changes.find((c) => c.op === "update" && c.type === "Transaction" && c.row["id"] === b)
       : undefined;
     expect(pairWrite?.op === "update" && "flagColor" in pairWrite.row).toBe(false);
+  });
+
+  // The web app's "Move to Account" on a split part's pair moves it, keeping its id, and the
+  // split's part then transfers to the new account; into a tracking account the part is left
+  // Uncategorized; into the split's own account nothing moves (lab YR-33, 2026-12-12, session 7).
+  it("moves a split part's pair: its part follows, the pair keeps its id (YR-33)", () => {
+    expect(
+      runAction(updateTransaction, state(), { transactionId: partPair, accountId: card }),
+    ).toEqual({
+      ok: true,
+      changes: [
+        {
+          op: "update",
+          type: "Transaction",
+          row: { id: partPair, accountId: card },
+        },
+        {
+          op: "update",
+          type: "Subtransaction",
+          row: { id: uuid(32), transferAccountId: card, payeeId: uuid(23) },
+        },
+      ],
+    });
+  });
+
+  it("moves a split part's pair into a tracking account, the part Uncategorized (YR-33)", () => {
+    const s = state();
+    const uncategorized = s.categories.find((c) => c.kind === "uncategorized")?.id;
+    expect(
+      runAction(updateTransaction, s, { transactionId: partPair, accountId: tracking }),
+    ).toMatchObject({
+      ok: true,
+      changes: [
+        { row: { id: partPair, accountId: tracking } },
+        {
+          type: "Subtransaction",
+          row: { id: uuid(32), transferAccountId: tracking, categoryId: uncategorized },
+        },
+      ],
+    });
+  });
+
+  // Review of 295dc39 (F2): a type given with the move is checked against, and written in, the
+  // account the pair ends up in.
+  it("takes a debt type given with a move into a loan, and the move is one change per row", () => {
+    expect(
+      runAction(updateTransaction, state(), {
+        transactionId: partPair,
+        accountId: loan,
+        debtTransactionType: "interest",
+        memo: "Loan",
+      }),
+    ).toEqual({
+      ok: true,
+      changes: [
+        {
+          op: "update",
+          type: "Transaction",
+          row: { id: partPair, accountId: loan, debtTransactionType: "interest", memo: "Loan" },
+        },
+        {
+          op: "update",
+          type: "Subtransaction",
+          row: {
+            id: uuid(32),
+            transferAccountId: loan,
+            payeeId: uuid(25),
+            categoryId: state().categories.find((c) => c.kind === "uncategorized")?.id,
+            memo: "Loan",
+          },
+        },
+      ],
+    });
+  });
+
+  it("refuses a debt type given with a move out of a loan (YR-38)", () => {
+    const moved = runAction(updateTransaction, state(), {
+      transactionId: partPair,
+      accountId: loan,
+    });
+    if (!moved.ok) throw new Error(moved.error.message);
+    const inLoan = applyChanges(state(), moved.changes);
+    expect(
+      runAction(updateTransaction, inLoan, {
+        transactionId: partPair,
+        accountId: tracking,
+        debtTransactionType: "charge",
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { message: "only loan accounts carry a debt type (FR-017)" },
+    });
+  });
+
+  // Re-check of the F2 fix: a type given with the move is written even when it equals the
+  // pair's value before the move, none included.
+  it("writes a debt type given with a move that equals the pair's old one, none included", () => {
+    const pairRow = (st: ReturnType<typeof state>) =>
+      st.transactions.find((t) => t.id === partPair);
+    const moveNone = runAction(updateTransaction, state(), {
+      transactionId: partPair,
+      accountId: loan,
+      debtTransactionType: null,
+    });
+    if (!moveNone.ok) throw new Error(moveNone.error.message);
+    expect(pairRow(applyChanges(state(), moveNone.changes))).toMatchObject({
+      accountId: loan,
+      debtTransactionType: null,
+    });
+  });
+
+  it("refuses to move a split part's pair into the split's own account (YR-33)", () => {
+    expect(
+      runAction(updateTransaction, state(), { transactionId: partPair, accountId: checking }),
+    ).toMatchObject({
+      ok: false,
+      error: { message: "a transfer needs two different accounts" },
+    });
   });
 
   it("accepts a split part's pair edit that resends locked fields at their current value", () => {

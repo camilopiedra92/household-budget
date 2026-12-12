@@ -115,6 +115,63 @@ describe("transfers (FR-015)", () => {
     });
   });
 
+  // An unapproved entry, as from a bank import or the API, records both sides unapproved; a
+  // split part's pair too (lab YR-32, YR-33, 2026-12-12, session 7).
+  it("gives the pair the entry's approved, whole or a split part's (YR-32, YR-33)", () => {
+    expect(runAction(recordTransaction, state(), transfer({ approved: false }))).toMatchObject({
+      ok: true,
+      changes: [{ row: { approved: false } }, { row: { id: pair, approved: false } }],
+    });
+    const split = runAction(recordTransaction, state(), {
+      ...transfer({ approved: false }),
+      transferAccountId: undefined,
+      transferTransactionId: undefined,
+      subtransactions: [
+        { subtransactionId: uuid(31), amount: -20_000, categoryId: food },
+        {
+          subtransactionId: uuid(32),
+          amount: -30_000,
+          transferAccountId: savings,
+          transferTransactionId: pair,
+        },
+      ],
+    });
+    expect(
+      split.ok && split.changes.find((c) => c.op === "insert" && c.row["id"] === pair),
+    ).toMatchObject({
+      row: { approved: false },
+    });
+  });
+
+  // YNAB's API answers 400 "subtransactions are not allowed on tracking accounts", for a
+  // tracking and a loan account alike, and its web app offers no split there (lab YR-33,
+  // 2026-12-12, session 7).
+  it("refuses a split in a tracking or loan account (YR-33)", () => {
+    for (const accountId of [brokerage, mortgage]) {
+      expect(
+        runAction(recordTransaction, state(), {
+          ...transfer(),
+          accountId,
+          transferAccountId: undefined,
+          transferTransactionId: undefined,
+          subtransactions: [
+            {
+              subtransactionId: uuid(31),
+              amount: -20_000,
+              categoryId: food,
+              transferAccountId: checking,
+              transferTransactionId: pair,
+            },
+            { subtransactionId: uuid(32), amount: -30_000 },
+          ],
+        }),
+      ).toMatchObject({
+        ok: false,
+        error: { code: "input.invalid", message: "a tracking or loan account takes no split" },
+      });
+    }
+  });
+
   it("refuses a category on a transfer between budget accounts (US4-AS4)", () => {
     expect(runAction(recordTransaction, state(), transfer({ categoryId: food }))).toMatchObject({
       ok: false,

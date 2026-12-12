@@ -12,7 +12,7 @@ describe("lab scenarios are well formed", () => {
       const declared = new Set(scenario.categories);
       for (const step of scenario.steps) {
         const named = [
-          step.category,
+          "category" in step ? step.category : undefined,
           ...("splits" in step ? (step.splits ?? []).map((s) => s.category) : []),
         ];
         for (const ref of named) {

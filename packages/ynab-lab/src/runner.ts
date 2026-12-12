@@ -28,6 +28,13 @@ export type Step =
       readonly month?: MonthRef;
     }
   | {
+      /** Assigns to a card's payment category (C-2: a negative assignment there). */
+      readonly kind: "assign";
+      readonly card: AccountRef;
+      readonly amount: number;
+      readonly month?: MonthRef;
+    }
+  | {
       readonly kind: "transaction";
       /** Dated today, or on the 15th of the previous month, unless `day` names the day. */
       readonly month?: "previous" | "this";
@@ -220,7 +227,10 @@ export async function runScenario(
   const sentCategory = new Map<string, string | null>();
   for (const step of scenario.steps) {
     if (step.kind === "assign") {
-      const id = categoryId(step.category);
+      const id =
+        "card" in step
+          ? systemCategory(accountNames[step.card], "Credit Card Payments")
+          : categoryId(step.category);
       if (id === null) throw new Error(`${scenario.id}: assign needs a category`);
       await client.setAssigned(options.planId, months[step.month ?? "this"], id, step.amount);
       continue;
