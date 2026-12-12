@@ -155,7 +155,8 @@ describe("refunds and a card in credit (YR-35, Lab L-1 to L-29)", () => {
           .transaction("checking", "2026-12-12", -50_000, "X")
           .transaction("A", "2026-12-12", 20_000, "X")
           .transaction("A", "2026-12-12", -30_000, null),
-      // The uncategorised split follows L-24 and L-76 (all credit); "cash 20" had been inferred.
+      // Rerun 2026-12-12 (session 7), inspector: Uncategorized all credit; "cash 20" had been
+      // inferred from the totals.
       expected: {
         "pay A": -20_000,
         X: -30_000,
