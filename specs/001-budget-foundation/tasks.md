@@ -103,7 +103,7 @@ writes (FR-027).
 **Independent Test**: build facts in memory and compare `monthFigures` / `accountBalances` with
 each cited scenario.
 
-- [ ] T018 [US1] Compute the month range and rollover (H1, research R8 Range) in `packages/domain/src/engine/monthFigures.ts`
+- [x] T018 [US1] Compute the month range and rollover (H1, research R8 Range) in `packages/domain/src/engine/monthFigures.ts`
       Cases (`monthFigures.test.ts`): FR-009, FR-008; `EC:hidden categories`, a hidden category's history still counts; US1-AS8, 100 left rolls into next month; `EC:empty plan`, figures run from `firstMonth` to today's month, all 0; `EC:month with no facts`, balances carry forward; the range extends to the last month with a non-zero assignment
       Every rule in this task carries a comment citing the YNAB support article it implements (constitution IV). Where no article covers it, the comment cites its docs/ynab-reference.md row (`YR-n`, or `C-n` while open), and later the oracle comparison that settled it (SC-005).
 - [ ] T019 [US1] Compute cash overspending and its deduction from next month (H2) in `packages/domain/src/engine/overspending.ts`
@@ -213,7 +213,7 @@ real run (T046) proves SC-001 to SC-004 and SC-006.
 ## Dependencies & Execution Order
 
 - **Setup (T001–T006)** → **Foundational (T007–T017)** → **Lab (T017a–T017c)** → US1 → US4 → US3 → US2 → Polish.
-- T017c needs the owner's YNAB personal access token in `local-data/.env`. US1's rule tasks (T018–T023) start only after T017c; T024–T026 may start after T012.
+- T017c needs the owner's YNAB personal access token in `local-data/.env`. US1's tasks whose rules the lab has settled (T018 rollover, T020 Ready to Assign, T022 splits and transfers, T023 Uncategorized, T024 balances) start once T017b's first run is recorded; T019 and T021 (card cash/credit, C-10) wait for T017c; T025–T026 follow the rules they guard.
 - US1 needs only money, time and the ontology types (T007–T012), so it can start once those
   are done, while T013–T017 proceed.
 - US4 needs T013–T017. US3 needs US4's `applyAction` wiring (T035). US2 needs US1 (figures),
