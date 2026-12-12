@@ -237,6 +237,7 @@ function pairRow(
     amount: number;
     categoryId: string | null;
     memo: string | null;
+    flagColor: TransactionInput["flagColor"] | null;
     otherId: string;
     pairId: string;
   },
@@ -258,7 +259,7 @@ function pairRow(
       cleared: "uncleared",
       approved: true,
       debtTransactionType: null,
-      flagColor: null,
+      flagColor: leg.flagColor,
     },
   };
 }
@@ -294,6 +295,7 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
       amount: input.amount,
       categoryId: category,
       memo: input.memo ?? null,
+      flagColor: input.flagColor ?? null,
       otherId,
       pairId,
     };
@@ -312,6 +314,8 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
           amount: part.amount,
           categoryId: partCategory,
           memo: part.memo ?? null,
+          // Parts carry no flag of their own; how YNAB flags a part's pair is not observed.
+          flagColor: null,
           otherId: partOther,
           pairId: partPair,
         }),
@@ -443,7 +447,12 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
 }
 
 /** The state a pair keeps as its own when the other side is edited (register YR-32). */
-const pairOwnFields = ["cleared", "approved", "flagColor", "debtTransactionType", "memo"] as const;
+/**
+ * What each side of a transfer keeps as its own on an edit. Memo and flag are shared: an edit
+ * on either side shows on both (lab YR-32, 2026-12-12); cleared is each side's own, observed
+ * the same day; approved and debt type are assumed to be, not observed.
+ */
+const pairOwnFields = ["cleared", "approved", "debtTransactionType"] as const;
 
 /**
  * Turns the rows a transaction owns before and after an edit into the fewest changes:

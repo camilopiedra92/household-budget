@@ -84,12 +84,11 @@ function state() {
       },
     ],
   });
-  // The pair side was reconciled by hand in its own account.
+  // The pair side was reconciled by hand in its own account: cleared is each side's own
+  // (lab YR-32, 2026-12-12).
   facts = {
     ...facts,
-    transactions: facts.transactions.map((t) =>
-      t.id === b ? { ...t, cleared: "reconciled", flagColor: "blue" } : t,
-    ),
+    transactions: facts.transactions.map((t) => (t.id === b ? { ...t, cleared: "reconciled" } : t)),
   };
   return stateOf(facts, "2026-12-12");
 }
@@ -116,6 +115,27 @@ describe("updateTransaction", () => {
       changes: [
         { op: "update", type: "Transaction", row: { id: a, amount: -70_000, date: "2026-12-11" } },
         { op: "update", type: "Transaction", row: { id: b, amount: 70_000, date: "2026-12-11" } },
+      ],
+    });
+  });
+
+  it("shares memo and flag with the pair, but not cleared (YR-32, lab 2026-12-12)", () => {
+    expect(
+      runAction(updateTransaction, state(), {
+        transactionId: a,
+        memo: "Rent",
+        flagColor: "red",
+        cleared: "uncleared",
+      }),
+    ).toEqual({
+      ok: true,
+      changes: [
+        {
+          op: "update",
+          type: "Transaction",
+          row: { id: a, memo: "Rent", flagColor: "red", cleared: "uncleared" },
+        },
+        { op: "update", type: "Transaction", row: { id: b, memo: "Rent", flagColor: "red" } },
       ],
     });
   });

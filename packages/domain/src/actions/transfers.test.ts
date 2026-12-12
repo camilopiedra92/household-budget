@@ -96,6 +96,25 @@ describe("transfers (FR-015)", () => {
     });
   });
 
+  it("gives the pair the same flag, since the two sides share it (YR-32)", () => {
+    const result = runAction(recordTransaction, state(), transfer({ flagColor: "purple" }));
+    expect(result).toMatchObject({
+      ok: true,
+      changes: [
+        { row: { id: tx, flagColor: "purple" } },
+        {
+          row: {
+            id: pair,
+            flagColor: "purple",
+            memo: "Move",
+            cleared: "uncleared",
+            approved: true,
+          },
+        },
+      ],
+    });
+  });
+
   it("refuses a category on a transfer between budget accounts (US4-AS4)", () => {
     expect(runAction(recordTransaction, state(), transfer({ categoryId: food }))).toMatchObject({
       ok: false,
