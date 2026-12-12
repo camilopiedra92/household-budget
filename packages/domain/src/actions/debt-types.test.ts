@@ -14,6 +14,7 @@ const checking = uuid(1);
 const tracking = uuid(2);
 const loan = uuid(3);
 const card = uuid(4);
+const mortgage = uuid(6);
 const food = uuid(5);
 const tx = uuid(10);
 const pair = uuid(11);
@@ -24,6 +25,7 @@ function initial(): PlanState {
     .account(tracking, "otherAsset")
     .account(loan, "personalLoan")
     .account(card, "creditCard")
+    .account(mortgage, "mortgage")
     .categoryNamed(food)
     .build();
   const payee = (n: number, account: string) => ({
@@ -36,7 +38,13 @@ function initial(): PlanState {
   return stateOf(
     {
       ...facts,
-      payees: [payee(21, checking), payee(22, tracking), payee(23, loan), payee(24, card)],
+      payees: [
+        payee(21, checking),
+        payee(22, tracking),
+        payee(23, loan),
+        payee(24, card),
+        payee(25, mortgage),
+      ],
     },
     "2026-12-12",
   );
@@ -125,6 +133,17 @@ describe("a transfer side's debt type on creation (YR-38, lab L-54, L-55d)", () 
       [tx]: [checking, null],
       [pair]: [loan, "payment"],
     });
+  });
+
+  // A mortgage as the personal loan: in is payment, out is charge (lab session 7, 2026-12-12).
+  it("follows the same rule in a mortgage", () => {
+    const into = run(["record", transfer({ transferAccountId: mortgage, categoryId: food })]);
+    expect(debtTypes(into)[pair]).toEqual([mortgage, "payment"]);
+    const out = run([
+      "record",
+      transfer({ accountId: mortgage, amount: -6_000, transferAccountId: checking }),
+    ]);
+    expect(debtTypes(out)[tx]).toEqual([mortgage, "charge"]);
   });
 
   it("is none on a transfer into a credit card (none in 211 real card transfers)", () => {
