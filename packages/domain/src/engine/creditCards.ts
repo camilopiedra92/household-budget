@@ -165,21 +165,23 @@ export class CardLedger {
               credit.set(o.categoryId, add(credit.get(o.categoryId) ?? ZERO, share, "credit"));
           }
         }
-        // Amounts filed under Ready to Assign: income counts as income (YR-8); debt, as YNAB
-        // files a card's starting debt, is not income and funds nothing (L-8, L-31). Both are
-        // taken after the date's categorised amounts; where that order could change a figure
-        // it is unobserved, and so is debt filed this way on a card in credit.
+        // Amounts filed under Ready to Assign, taken after the date's categorised amounts
+        // (L-36). Income onto a card that owes nothing is income (YR-8, L-44); onto a card in
+        // debt it pays the debt and is not income (L-36). An outflow within the card's credit
+        // counts like cash (L-37); one on a card at or in debt, as YNAB files a card's starting
+        // debt, is not income and funds nothing (L-8, L-31). Crossing between the two is
+        // unobserved.
         for (const amount of day.readyToAssign) {
-          if (amount > 0 && (day.outflows.length > 0 || day.inflows.length > 0))
-            throw new UnsettledRule("YR-8", `income and spending on card ${card} on ${day.date}`);
-          if (amount < 0) {
-            if (balance > 0)
-              throw new UnsettledRule(
-                "YR-35",
-                `debt under Ready to Assign on card ${card} in credit`,
-              );
+          const debt = positive(neg(balance));
+          if (amount > 0 && debt > 0) {
+            if (amount > debt)
+              throw new UnsettledRule("YR-8", `income beyond the debt of card ${card}`);
             readyToAssign = sub(readyToAssign, amount, "Ready to Assign");
           }
+          if (amount < 0 && balance <= 0)
+            readyToAssign = sub(readyToAssign, amount, "Ready to Assign");
+          if (amount < 0 && balance > 0 && add(balance, amount, `card ${card}`) < 0)
+            throw new UnsettledRule("YR-35", `outflow beyond the credit of card ${card}`);
           balance = add(balance, amount, `card ${card}`);
         }
         for (const t of day.transfers) {

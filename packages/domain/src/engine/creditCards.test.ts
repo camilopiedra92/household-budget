@@ -376,6 +376,33 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     ]);
   });
 
+  it("an outflow under Ready to Assign within the card's credit counts like cash (YR-35, L-37)", () => {
+    const r = read(
+      plan()
+        .transaction("A", "2026-12-01", 50_000, "P")
+        .transaction("A", "2026-12-05", -30_000, "rta"),
+    );
+    expect([r.available("P"), r.paymentActivity("A")]).toEqual([50_000, 0]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([-30_000, -30_000]);
+  });
+
+  it("income under Ready to Assign onto a card in debt pays the debt and is not income (YR-8, L-36)", () => {
+    const r = read(
+      plan()
+        .transaction("A", "2026-12-12", -30_000, "S")
+        .transaction("A", "2026-12-12", 20_000, "rta"),
+    );
+    expect([r.available("S"), r.credit("S"), r.paymentActivity("A")]).toEqual([-30_000, 30_000, 0]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, 0]);
+  });
+
+  it("income under Ready to Assign onto a card that owes nothing is income (YR-8, L-44)", () => {
+    const r = read(plan().transaction("A", "2026-12-05", 20_000, "rta"));
+    expect([r.paymentActivity("A"), r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([
+      0, 20_000, 20_000,
+    ]);
+  });
+
   it("refuses to guess what the lab has not observed (constitution VI)", () => {
     const cases: [string, (b: FactsBuilder) => FactsBuilder][] = [
       [
@@ -395,7 +422,14 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
         (b) => transfer(b.transaction("B", "2026-12-01", -10_000, "X"), "A", "B", 30_000),
       ],
       [
-        "income to Ready to Assign on a card on a date with spending",
+        "an outflow under Ready to Assign beyond the card's credit",
+        (b) =>
+          b
+            .transaction("A", "2026-12-01", 10_000, "P")
+            .transaction("A", "2026-12-05", -30_000, "rta"),
+      ],
+      [
+        "income to Ready to Assign beyond the card's debt",
         (b) =>
           b
             .transaction("A", "2026-12-12", 20_000, "rta")
