@@ -76,9 +76,11 @@ outcome YNAB's documentation gives for the same situation.
 12. **Given** a transfer from a budget account to a tracking or loan account, **When** it is
     recorded, **Then** it carries a category, and that category's activity reflects it
     ([Transfer Transactions](https://support.ynab.com/en_us/transfer-transactions-a-guide-HJOsZz4Jj)).
-13. **Given** Dining is overspent by 70, of which 50 was spent from checking and 20 on a
-    credit card, **When** figures are computed, **Then** cash spending counts first and the
-    overspending shows as cash overspending
+13. **Given** 0 available in Dining, **When** 50 is spent from checking and 20 on a credit
+    card in the same month, **Then** cash spending counts first: 50 is cash overspending and
+    20 is credit overspending, the category is shown as cash-overspent (red), and next
+    month's Ready to Assign is 50 lower. The split of the amounts is hypothesis H2 in
+    research R8, decided by the oracle
     ([Handling Overspending](https://support.ynab.com/en_us/overspending-in-ynab-a-guide-ryWoxEyi)).
 14. **Given** Ready to Assign is 0 this month and more is assigned in a future month than the
     plan holds, **When** figures are computed, **Then** that future month's Ready to Assign is
@@ -162,8 +164,9 @@ reason and that the plan's facts are unchanged.
 
 **Acceptance Scenarios**:
 
-1. **Given** a COP plan (no decimals), **When** a transaction of 10.50 is recorded, **Then**
-   it is refused because the amount does not fit the currency's precision.
+1. **Given** a plan set to 0 decimal places, **When** a transaction of 10.50 is recorded,
+   **Then** it is refused because the amount does not fit the plan's precision; in a plan set
+   to 2 decimal places, 10.505 is refused the same way.
 2. **Given** a transaction of 300, **When** it is split into parts totalling 290, **Then**
    it is refused because the parts do not add up to the total.
 3. **Given** a category in one plan, **When** a transaction in another plan uses it,
@@ -179,19 +182,29 @@ reason and that the plan's facts are unchanged.
   overspending, and none of it moves to the payment category.
 - A credit card with a starting balance owed: the debt exists, but the payment category
   starts with nothing in it.
-- A credit card paid beyond its balance (positive balance): handled as YNAB documents.
+- A payment to a credit card beyond its payment category's available: the payment category
+  goes negative, which is cash overspending
+  ([When Your Credit Card Payment Category is Red](https://support.ynab.com/en_us/when-your-credit-card-payment-category-is-red-a-guide-SJDSr3Q1i)).
+  A card with a positive balance shows that balance as it is, and later spending on it is
+  funded by the normal rule (FR-011); anything beyond this is decided by the oracle.
 - An inflow assigned to a regular category instead of Ready to Assign: it raises that
   category's available, not Ready to Assign.
-- A transaction with no category: its amount is reported as uncategorised activity, as YNAB
-  reports it.
+- A transaction with no category: its amount is activity of the plan's Uncategorized
+  category, and a negative available there is treated as cash overspending (hypothesis H6 in
+  research R8, decided by the oracle; recorded as untested if the reference plans have no
+  uncategorised transactions).
 - More assigned than is available (Ready to Assign negative): the negative figure is shown,
   not clamped.
-- Assignments in future months: they reduce what is left to assign now; assigning more than
-  the plan holds shows as a negative Ready to Assign in the future-most month.
+- Assignments in future months: they reduce what is left to assign now. Assigning more than
+  the plan holds shows as a negative Ready to Assign in every month from the first month whose
+  running total goes negative (research R8, H5).
 - A month with no transactions or assignments: categories carry their balances forward.
 - Hidden categories and categories that no longer receive money: their history still counts.
+- A category deleted in YNAB: YNAB has already moved its transactions to the category the
+  user chose. The migration receives those as updates, then deletes the category, and the
+  figures follow the target category.
 - A category that moved between groups: its history follows it.
-- A split part that is itself a transfer.
+- A split part that is itself a transfer: FR-015's rules apply to that part (see FR-016).
 - Entries dated after the export date in the reference register (2027 and 2028): they are
   YNAB scheduled transactions, not transactions, and this feature neither migrates them nor
   compares them.
@@ -200,7 +213,12 @@ reason and that the plan's facts are unchanged.
 - Names with emoji, accents and dashes of any kind.
 - A plan created by a YNAB fresh start: it begins with starting balances and no earlier
   history.
-- Amounts at the edge of what a household plan can hold (for example 10,000,000,000 COP).
+- Amounts at the edge of what a plan can hold: 10,000,000,000 COP (10^13 milliunits) is
+  accepted and computed exactly. An amount outside ±(2^53−1) milliunits is refused
+  (`amount.unsafe`). A derived sum that would leave that range fails with an error naming
+  the account or category; it never returns a wrong value.
+- A plan with no transactions or assignments: its figures run from the plan's first month to
+  today's month, all 0.
 
 ## Requirements *(mandatory)*
 
@@ -209,8 +227,11 @@ reason and that the plan's facts are unchanged.
 **Plan model**
 
 - **FR-001**: A person MUST be able to own any number of plans.
-- **FR-002**: Each plan MUST have exactly one currency, set when the plan is created, with
-  that currency's display precision (COP with 0 decimal places, EUR with 2).
+- **FR-002**: Each plan MUST have exactly one currency and a number of decimal places (0–3),
+  both set when the plan is created. A migrated plan takes them from YNAB's currency format
+  (the reference COP plans use 2: both exports show amounts such as 238243.10). A new plan
+  defaults to the currency's ISO 4217 minor unit, and the owner may choose fewer. Every
+  amount MUST be a whole multiple of the plan's smallest step.
 - **FR-003**: A plan's owner MUST be able to add and remove members. Only the owner may
   change membership.
 - **FR-004**: Each plan MUST hold its own accounts, category groups, categories, payees,
@@ -222,8 +243,13 @@ reason and that the plan's facts are unchanged.
   Loan accounts MUST keep their loan details (interest rate, minimum payment, escrow where
   present) and MAY have one paired category, usable only for payments to that loan
   ([Loan Accounts](https://support.ynab.com/en_us/loan-accounts-a-guide-HkNSkPHJi)).
-- **FR-006**: Every account that YNAB treats as a credit card MUST have exactly one payment
-  category, created with the account.
+  In this feature a loan account's balance is the sum of its transactions. Interest
+  calculation, escrow handling and payoff projections are out of scope. If YNAB's balance for
+  a migrated loan differs from that sum, the account-balance reconciliation (SC-001) shows
+  it, and this requirement is revised.
+- **FR-006**: Every account of type credit card or line of credit MUST have exactly one
+  payment category, created with the account. Spending on either type is credit spending.
+  Spending on any other budget account is cash spending.
 
 **Facts and derived figures**
 
@@ -237,14 +263,23 @@ reason and that the plan's facts are unchanged.
 - **FR-009**: For any month, the plan MUST give each category's assigned, activity and
   available amounts, following YNAB's documented rules: positive available rolls over; cash
   overspending resets to zero the following month and reduces that month's Ready to Assign;
-  credit overspending does not reduce Ready to Assign and remains as debt on the card.
+  credit overspending does not reduce Ready to Assign and remains as debt on the card. These
+  rules apply to standard and credit card payment categories. The Ready to Assign inflow
+  category has no available amount, because its amounts feed Ready to Assign (FR-010). The
+  Uncategorized category follows the edge case above. The exact computations are research
+  R8, H1 to H6.
 - **FR-010**: For any month, the plan MUST give Ready to Assign as YNAB defines it,
   including money assigned to future months and overspending carried in from earlier months.
 - **FR-011**: Spending on a credit card from a category with money available MUST move the
   funded part to that card's payment category; refunds MUST move it back; payments to the
-  card MUST reduce the payment category.
-- **FR-012**: For any date, the plan MUST give each account's cleared, uncleared and total
-  balance.
+  card MUST reduce the payment category. The funded part is the card's net spending in the
+  category that month, capped by what the category holds after its cash spending (research
+  R8, H3). When one category is spent on several cards in one month, the order in which the
+  cards are funded is hypothesis H3b, decided by each card's payment-category figures in
+  both exports.
+- **FR-012**: For any date and every account type, the plan MUST give: cleared balance = the
+  sum of transactions marked cleared or reconciled dated on or before that date; uncleared
+  balance = the sum of uncleared ones; total = cleared + uncleared.
 - **FR-013**: The plan MUST identify, per month, which categories are overspent and whether
   the overspending is cash or credit.
 - **FR-014**: A transaction MUST NOT be dated after the plan's today. "Today" is the
@@ -253,8 +288,12 @@ reason and that the plan's facts are unchanged.
 - **FR-015**: Transfers MUST be recorded as a linked pair, one in each account. A transfer
   between two budget accounts carries no category. A transfer between a budget account and
   a tracking or loan account carries a category on its budget side.
-- **FR-016**: A transaction MAY be split into parts, each with its own category or transfer,
-  amount and memo; the parts MUST add up exactly to the transaction's amount.
+- **FR-016**: A transaction MAY be split into two or more parts, each with its own category
+  or transfer, amount and memo. A part may be zero, positive or negative, whatever the
+  parent's sign. The parts MUST add up exactly to the transaction's amount. A part that is a
+  transfer follows FR-015: its pair is a whole transaction in the other account, linked to
+  that part, and the category rule is checked per part. Deleting the parent deletes its
+  parts' pairs.
 - **FR-017**: Transactions MUST keep their payee, memo, cleared state (uncleared, cleared,
   reconciled), approval state, flag (colour and name) and date.
 - **FR-018**: Moving money between categories in a month MUST change the available amounts
@@ -267,21 +306,34 @@ reason and that the plan's facts are unchanged.
   its reason.
 - **FR-020**: Every operation MUST carry an identity chosen by whoever issues it, so that
   the same operation received twice is applied once.
-- **FR-021**: Every applied operation MUST be recorded with who issued it and when, so the
-  history of every fact can be traced.
+- **FR-021**: Every applied operation MUST be recorded with who issued it, when, its input,
+  and the fact changes it applied, including the full prior state of anything it updated or
+  deleted. A migration is recorded with the member who ran it.
+- **FR-022a**: While an operation or a migration batch is being applied to a plan, any other
+  write to that plan MUST wait until it finishes. In this feature only the migration writes;
+  rules for concurrent edits from devices arrive with sync.
 
 **Migration**
 
 - **FR-022**: A household member MUST be able to migrate a YNAB plan they can access,
   including all facts listed in FR-004 to FR-018 and hidden categories.
 - **FR-023**: Migration MUST be repeatable: running it again on an unchanged YNAB plan
-  changes nothing, and on a changed one it applies exactly the differences.
+  changes nothing, and on a changed one it applies exactly the differences, deletions of
+  transactions, categories, groups, payees and accounts included. A deletion that would leave
+  another fact pointing at the deleted one refuses the whole run. The point the migration has
+  reached in YNAB's history is saved in the same all-or-nothing step, so a failed run is
+  repeated from the same point.
 - **FR-024**: Migration MUST be all-or-nothing: a run that fails leaves the plan as it was.
 - **FR-025**: A reconciliation MUST compare the migrated plan with YNAB's exported figures
   and account balances, and list every difference with both values. Zero differences is the
   migration's acceptance condition.
-- **FR-026**: Real exported data used to verify the migration MUST stay on the household's
-  own machine and MUST NOT be published with the project.
+- **FR-026**: Real data MUST stay on the household's own machine and MUST NOT be published
+  with the project. That covers the YNAB access token, the exports, saved YNAB responses, the
+  local database files, and the output of migration and reconciliation runs (which contain
+  real names and amounts and go only to the local terminal or local files). Automated checks
+  on shared infrastructure never read real data.
+- **FR-027**: The migration MUST only read from YNAB, never write to it. The access token is
+  never printed, logged, or passed on a command line.
 
 ### Key Entities
 
@@ -309,19 +361,25 @@ reason and that the plan's facts are unchanged.
 
 ### Measurable Outcomes
 
-- **SC-001**: After migrating the 2026-12-12 export of the shared household plan, 100% of its
-  category-month cells (assigned, activity, available) match YNAB's plan export exactly,
-  and 100% of its account balances match.
-- **SC-002**: After migrating the plan behind the 2026-02-09 export (June 2022 to February
-  2026), 100% of its category-month cells match YNAB's plan export exactly.
-- **SC-003**: Ready to Assign for every month of both migrated plans matches what YNAB
-  reports for that month.
+- **SC-001**: After migrating the shared household plan, 100% of its category-month cells
+  (assigned, activity, available) match YNAB's plan export exactly, and 100% of its account
+  balances match. The verdict counts only when YNAB recorded no change to the plan between
+  the export and the migration's read. The reconciliation checks this and refuses to judge
+  otherwise; a fresh export is then taken.
+- **SC-002**: The same exact match, under the same condition, for the archived plan (June 2022
+  to the 2026-03-02 fresh start).
+- **SC-003**: Ready to Assign for every month of both migrated plans, past months included,
+  matches YNAB's month figures saved together with the export.
 - **SC-004**: Re-running a migration on an unchanged YNAB plan changes 0 facts.
-- **SC-005**: Every rule in FR-009 to FR-018 has at least one acceptance example, and each
-  example cites the YNAB support article it comes from.
-- **SC-006**: Migrating a plan of 6,000 transactions completes in under 2 minutes.
-- **SC-007**: The figures for any month of a plan with 6,000 transactions are available in
-  under 1 second.
+- **SC-005**: Every rule in FR-009 to FR-018 has at least one acceptance example. Each example
+  cites the YNAB support article it comes from or, where research R8 records that no article
+  covers it, the oracle comparison (export, month, category) that decided it.
+- **SC-006**: Migrating the archived reference plan (5,655 transactions) into an empty plan
+  takes under 2 minutes from start to exit on the owner's development Mac, YNAB's response
+  time included.
+- **SC-007**: For a synthetic plan with 6,000 transactions over 48 months, 13 accounts and 100
+  categories, the figures for the latest month are computed in under 1 second (median of 20
+  runs after one warm-up) on the same machine.
 - **SC-008**: Every invalid operation in User Story 4 is refused with its reason, and leaves
   0 facts changed.
 
@@ -346,5 +404,9 @@ reason and that the plan's facts are unchanged.
   reference plans), because YNAB itself works on the device's local date.
 - The household's YNAB account holds 12 plans across COP, USD and MXN (checked 2026-12-12);
   migration works on any one of them, one at a time.
+- YNAB's month figures expose Ready to Assign per month (`to_be_budgeted`). That this equals
+  what the YNAB app shows has not been observed yet; it is checked once for the current and
+  one past month of each reference plan before SC-003 is judged, and the check is recorded in
+  research R7.
 - Where the support documentation lags behind the app, YNAB's current behaviour, as shown by
   its own figures for the reference plans, is what this app reproduces.

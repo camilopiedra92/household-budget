@@ -23,34 +23,32 @@ pnpm check
 Expected: format, lint, type check and every test pass. This includes the rule tests built
 from the YNAB articles cited in the spec, and the money and engine property tests.
 
-## 2. Migrate and reconcile the 2026 fresh start (SC-001, SC-003)
+## 2. Take a fresh export and snapshot it
+
+In YNAB, export the plan (Plan.csv and Register.csv) into `local-data/exports/<date>/`, then
+immediately run:
+
+```bash
+pnpm ynab-snapshot --ynab-plan <plan-id> --out local-data/exports/<date>
+```
+
+## 3. Migrate and reconcile (SC-001, SC-003)
 
 ```bash
 pnpm migrate --ynab-plan <plan-id>
-pnpm reconcile --plan <planId from the output> --export local-data/exports/2026-12-12 \
-  --ynab-plan <plan-id>
+pnpm reconcile --plan <planId from the output> --export local-data/exports/<date>
 ```
 
-Expected: `0 differences`, exit code 0.
+Expected: `0 differences`, exit code 0. Exit code 3 means YNAB changed after the export:
+repeat step 2.
 
-Caveat: the plan in YNAB keeps changing after the export. Compare against an export taken at
-the time of the migration, or reconcile Ready to Assign through the API only.
-
-## 3. Migrate and reconcile the archived plan (SC-002)
-
-```bash
-pnpm migrate --ynab-plan <archived-plan-id>
-pnpm reconcile --plan <planId> --export local-data/exports/2026-02-09 \
-  --ynab-plan <archived-plan-id>
-```
-
-Expected: `0 differences`. The archived plan was last modified on 2026-11-11, after its
-export. If the reconciliation reports differences confined to rows changed after 2026-02-09,
-take a fresh export of the archived plan and use that as the oracle.
+For the archived plan (SC-002), run steps 2 and 3 with
+`<archived-plan-id>`. The 2026-02-09 export predates later edits to that
+plan (last modified 2026-11-11), so it needs a fresh export.
 
 ## 4. Idempotency (SC-004)
 
-Run `pnpm migrate` from step 2 again. Expected: `created 0, updated 0, deleted 0`.
+Run `pnpm migrate` from step 3 again. Expected: `created 0, updated 0, deleted 0`.
 
 ## 5. Performance (SC-006, SC-007)
 

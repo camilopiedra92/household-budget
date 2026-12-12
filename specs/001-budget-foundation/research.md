@@ -47,6 +47,9 @@ support articles. The approach and its alternatives come from the brainstorm of 
   - sum of every inflow and outflow ever recorded: 1.85×10¹² milliunits. A `number` keeps
   arithmetic native, serialises as plain JSON, and matches what the SQLite and Postgres
   drivers can return in number mode. Overflow is never silent, because the guard throws.
+- **Overflow**: an Action amount outside ±(2^53−1) is refused with `amount.unsafe`. A
+  derived sum leaving that range throws `MoneyOverflow`, naming the account or category; no
+  wrapped value is ever returned.
 - **Alternatives considered**:
   - *`bigint`*: exact without limit, but it is not valid JSON, it is slower, and every driver
     and serialiser boundary would need custom handling. Not needed below 9×10¹⁵. Rejected.
@@ -145,6 +148,22 @@ support articles. The approach and its alternatives come from the brainstorm of 
   requests per hour (api.ynab.com, "Rate Limiting"), and a full migration needs fewer than 10.
 - **Alternatives considered**: *CSV only*: it cannot tell a credit card from checking, or
   pair transfers. Rejected, and kept as the oracle instead.
+- **API facts checked 2026-12-12** (api.ynab.com, whose changelog runs to v1.93 of
+  2026-12-02):
+  - delta requests return only the entities changed since `last_knowledge_of_server`;
+  - money movements have their own endpoints since v1.78.
+
+  **Pending check**: that deleted entities arrive in deltas flagged `deleted: true` and that
+  `to_be_budgeted` equals the Ready to Assign the app shows. Both are observed on the first
+  real run and recorded here with their date.
+- **Token handling**: the migration only issues GET requests. The token is a personal access
+  token, which has full access, since YNAB offers no read-only scope (not verified; treated
+  as full access either way). It is read from `local-data/.env` and never printed, logged or
+  passed as an argument.
+- **Snapshot for judging**: right after exporting from YNAB, `pnpm ynab-snapshot` saves the
+  months response (`months.json`) and the `server_knowledge` next to the export. A
+  reconciliation is judged only if a delta from that knowledge is empty, which means YNAB
+  recorded no change since the export (SC-001 to SC-003).
 - **Reference plans** (`list_plans`, 2026-12-12):
   - the shared plan (0195c5b2…), which matches the 2026-12-12 export.
   - the archived shared plan (0195c5b3…), which matches the 2026-02-09
@@ -152,39 +171,75 @@ support articles. The approach and its alternatives come from the brainstorm of 
 
 ## R8. Engine algorithm (hypotheses verified by the oracles)
 
-The engine computes all months from the first month with facts to the later of today's month
-and the last month with an assignment. Each rule below is written as a test from its YNAB
-article first, then checked against both oracles. Where a hypothesis fails the oracle, the
-oracle wins and the hypothesis is corrected here before the code changes.
+Each rule below is written as a test from its YNAB article first, then checked against both
+oracles. Where a hypothesis fails the oracle, the oracle wins: the hypothesis is corrected
+here before the code changes, and the correction records the export, month and category
+that decided it (SC-005).
 
-- **H1. Rollover**: `available(c,m) = max(0, available(c,m-1)) + assigned(c,m) + activity(c,m)`.
-  Both kinds of overspending reset to 0 at rollover
+**Range.** The figures start at the earliest of three months: the plan's first month
+(YNAB's `first_month` for migrated plans, the creation month otherwise), the month of the
+first transaction, and the month of the first assignment. They end at the later of today's
+month and the last month with a non-zero assignment. A plan with no transactions or
+assignments gives that range with every figure 0.
+
+**Terms**, for category c and month m (every sum is over amounts dated within m, split
+parts included):
+
+- `carry(c,m) = max(0, available(c,m-1))`, which is 0 in the first month;
+- `cashActivity(c,m)`: the sum of c's amounts on budget accounts other than credit card and
+  line of credit;
+- `netCredit(c,m,k)`: the sum of c's amounts on card k (a credit card or line of credit
+  account), refunds included;
+- `activity(c,m)`: cashActivity plus the netCredit over every card.
+
+The rules:
+
+- **H1. Rollover** (standard and credit card payment categories):
+  `available(c,m) = carry(c,m) + assigned(c,m) + activity(c,m)`. Both kinds of overspending
+  reset to 0 at rollover
   ([Handling Overspending](https://support.ynab.com/en_us/overspending-in-ynab-a-guide-ryWoxEyi),
   [When the Month Rolls Over](https://support.ynab.com/en_us/when-the-month-rolls-over-a-guide-rkyyd6qC9)).
-- **H2. Cash first**: within a category-month, cash spending is applied before credit
-  spending. The cash overspending is `max(0, -(carry + assigned + cashActivity))`, and the
-  rest of a negative available is credit overspending (same article).
-- **H3. Credit card funding**: credit spending in category c is funded up to
-  `max(0, carry + assigned + cashActivity)`. The funded part becomes activity of that card's
-  payment category, and refunds reverse it. With several cards in one category-month, the
-  allocation order is not documented: test candidates against the oracle, starting with date
-  order.
-- **H4. Payment category**: its activity is the funded amounts, minus payments (transfers
-  from budget accounts into the card), plus spending categorised directly to it. A negative
-  available is cash overspending ([When Your Credit Card Payment Category is Red](https://support.ynab.com/en_us/when-your-credit-card-payment-category-is-red-a-guide-SJDSr3Q1i)).
-- **H5. Ready to Assign**: `cum(m)` = inflows to Ready to Assign dated up to the end of m,
-  minus the total assigned in months ≤ m, minus cash overspending from months < m. The value
-  shown for m is `cum(m)` when that is negative; otherwise it is
-  `max(0, min over m' ≥ m of cum(m'))`. This reproduces "Ready to Assign is current in the
-  future-most month"
+  The Ready to Assign inflow category has no available amount, because its amounts feed H5.
+- **H2. Cash first**:
+  - `cashOverspending(c,m) = max(0, -(carry + assigned + cashActivity))`;
+  - `creditOverspending(c,m) = max(0, -available(c,m)) - cashOverspending(c,m)`.
+
+  If cashOverspending > 0, the category is shown as cash-overspent. Only cashOverspending
+  reduces the next month's Ready to Assign (Handling Overspending: "a blend of overspending
+  types will show as red"). That article does not split the amounts, so the oracle decides
+  the split.
+- **H3. Credit card funding**: `fundable(c,m) = max(0, carry + assigned + cashActivity)`.
+  For a card k with netCredit < 0 (net spending), the funded part is
+  `min(-netCredit, the part of fundable still unallocated)`, and it is added to k's payment
+  category. For a card with netCredit > 0 (a net refund), k's payment category goes down by
+  netCredit.
+  - **H3b, several cards in one category-month**: the article is silent. The first
+    candidate funds cards in the date order of their first transaction that month, then
+    by account id. The per-card payment-category figures in both exports decide it.
+- **H4. Payment category activity**: the funded amounts (H3), plus every amount categorised
+  directly to the payment category, plus payments. A payment is a transfer from a budget
+  account into the card, which is negative for the category. A negative available is cash
+  overspending
+  ([When Your Credit Card Payment Category is Red](https://support.ynab.com/en_us/when-your-credit-card-payment-category-is-red-a-guide-SJDSr3Q1i)).
+- **H5. Ready to Assign**: `cum(m)` is built from three parts:
+  - plus the signed sum of every amount (whole transaction or split part) categorised to
+    the Ready to Assign inflow category, dated on or before the last day of m;
+  - minus the total assigned in all months ≤ m;
+  - minus cashOverspending summed over all months < m.
+
+  The value shown for m is `cum(m)` if that is negative. Otherwise it is
+  `max(0, min of cum(m') for every m' ≥ m in the range)`. This rule applies to every month,
+  past ones included, and SC-003 checks it against `to_be_budgeted` for every month
   ([When Ready to Assign is Negative](https://support.ynab.com/en_us/when-ready-to-assign-is-negative-an-overview-HylZA0zCc)).
-  How past months appear is decided by the API's `to_be_budgeted` oracle.
-- **H6. Uncategorised** transactions and **transfers to tracking or loan accounts** behave
-  as the oracle shows. There is no article detailing their effect on Ready to Assign.
-- **Invariant (property test)**: for any month, the sum of the available amounts in all
-  categories plus Ready to Assign plus pending overspending adjustments equals the sum of
-  budget-account balances net of uncovered credit card debt. A failure points at a rule that
-  creates or destroys money.
+- **H6. Uncategorised**: amounts with no category (and not a transfer between two budget
+  accounts) are activity of the Uncategorized category, and a negative available there is
+  cash overspending. A transfer to a tracking or loan account counts under the category it
+  carries, like any outflow. No article details this. The oracle decides it, and it is
+  recorded as untested if neither reference plan holds such amounts.
+- **Invariant (property test)**: for any month, the sum of available over all categories,
+  plus Ready to Assign, equals the sum of budget-account balances dated up to that month's
+  end, plus credit overspending not yet absorbed into card debt. A failure points at a rule
+  that creates or destroys money.
 
 ## R9. Persisting Actions and idempotency
 

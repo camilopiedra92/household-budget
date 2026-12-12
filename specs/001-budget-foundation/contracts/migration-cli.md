@@ -3,6 +3,11 @@
 Run from the repository root. The token and the reference exports are read from
 `local-data/` (gitignored, constitution VII).
 
+## `pnpm ynab-snapshot --ynab-plan <ynab-plan-id> --out <export-dir>`
+
+Run right after exporting the plan from YNAB. It saves `months.json` (YNAB's month figures,
+including `to_be_budgeted`) and `server-knowledge.json` into the export folder. Read-only.
+
 ## `pnpm migrate --ynab-plan <ynab-plan-id> [--plan <plan-id>]`
 
 - Reads the YNAB plan through the API. The first run is a full read; later runs send
@@ -17,13 +22,30 @@ Run from the repository root. The token and the reference exports are read from
 
 ## `pnpm reconcile --plan <plan-id> --export <dir> [--ynab-plan <id>]`
 
+- First makes a delta request from `<dir>/server-knowledge.json`. If YNAB reports any change
+  since the export, it refuses to judge (exit 3) and asks for a fresh export.
 - Compares `monthFigures` with `<dir>/*Plan.csv` for every category and month: assigned,
   activity and available, exact to the milliunit.
+  - CSV amounts are parsed as text: strip the currency symbol and group separator, read the
+    decimal separator, and convert to integer milliunits without floating point. A value that
+    does not parse is reported as a difference, never skipped.
+  - A Plan.csv row matches a category by (group name, category name), compared byte for byte
+    with trailing spaces included. A key that matches no category or several is reported as a
+    difference.
 - Compares account balances with `<dir>/*Register.csv`, summed per account, excluding rows
   dated after the export date (those are scheduled transactions, per the spec's
-  Clarifications).
-- With `--ynab-plan`, also compares Ready to Assign per month with the API's
-  `to_be_budgeted`.
+  Clarifications). The export date is the date in the export folder's name (YNAB names it
+  "… as of YYYY-MM-DD HH-MM"; the time zone of that stamp is assumed local and not
+  verified). It is compared as a plain date with the Register's dates, which carry no time
+  zone.
+- Compares Ready to Assign per month with `<dir>/months.json`.
 - Output: one line per difference, `month, category|account, figure, ynab, ours`, then a
   total.
-- Exit codes: `0` when there are 0 differences, `1` otherwise.
+- Exit codes: `0` when there are 0 differences, `1` otherwise, `3` when YNAB changed since
+  the export.
+
+## Output and privacy
+
+Output from `ynab-snapshot`, `migrate` and `reconcile` contains real names and amounts. It goes
+to the local terminal or to files under `local-data/`. It is never put in commits, issues or
+pull requests, and CI never runs these commands (FR-026).

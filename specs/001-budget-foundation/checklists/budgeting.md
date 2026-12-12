@@ -15,13 +15,13 @@ privacy, before `/speckit-tasks`.
 - [ ] CHK001 Is the rollover rule for positive available stated for every category kind, including credit card payment categories? [Completeness, Spec §FR-009]
 - [ ] CHK002 Is the rule for how much of a credit-card purchase is "funded" stated precisely enough to compute it, including when the category already holds cash spending that month? [Completeness, Spec §FR-011, Research §R8 H2–H3]
 - [ ] CHK003 Is the funding allocation defined when one category is spent on several credit cards in the same month? [Gap, Research §R8 H3]
-- [ ] CHK004 Is the effect on the payment category defined for spending categorised directly to a credit card payment category? [Gap, Research §R8 H4]
+- [x] CHK004 Is the effect on the payment category defined for spending categorised directly to a credit card payment category? [Gap, Research §R8 H4]
 - [ ] CHK005 Is the effect of uncategorised transactions on Ready to Assign and on category figures specified? [Gap, Spec §Edge Cases, Research §R8 H6]
 - [ ] CHK006 Is the Ready to Assign shown for past months specified? [Gap, Spec §FR-010, Research §R8 H5]
 - [ ] CHK007 Is the definition of Ready to Assign complete for inflows categorised to Ready to Assign inside splits? [Completeness, Spec §FR-010, Spec §FR-016]
 - [ ] CHK008 Are the account balance figures (cleared, uncleared, total) defined for tracking and loan accounts as well as budget accounts? [Completeness, Spec §FR-012]
 - [ ] CHK009 Are loan-account behaviours beyond storage specified, such as interest and escrow, or explicitly excluded? [Gap, Spec §FR-005]
-- [ ] CHK010 Is the set of YNAB entities the migration must bring across enumerated, including money movements, flags with names, approval, and closed accounts? [Completeness, Spec §FR-022]
+- [x] CHK010 Is the set of YNAB entities the migration must bring across enumerated, including money movements, flags with names, approval, and closed accounts? [Completeness, Spec §FR-022]
 - [ ] CHK011 Are requirements defined for YNAB entities deleted after a first migration (transactions, categories, accounts)? [Completeness, Spec §US2 scenario 4, Spec §FR-023]
 - [ ] CHK012 Is the audit record's content specified (what, who, when, input) for migration-issued operations as well as manual ones? [Completeness, Spec §FR-021]
 
@@ -29,14 +29,14 @@ privacy, before `/speckit-tasks`.
 
 - [ ] CHK013 Is "cash spending counts first" defined as an exact computation, rather than only as an example? [Clarity, Spec §US1 scenario 13]
 - [ ] CHK014 Is "future-most month" defined unambiguously, as the latest month with any assignment or the latest month YNAB exposes? [Ambiguity, Spec §US1 scenario 14]
-- [ ] CHK015 Is the "plan's today" defined at day boundaries, for instance a transaction recorded at 23:30 Bogotá time that is already the next day in UTC? [Clarity, Spec §FR-014]
+- [x] CHK015 Is the "plan's today" defined at day boundaries, for instance a transaction recorded at 23:30 Bogotá time that is already the next day in UTC? [Clarity, Spec §FR-014]
 - [ ] CHK016 Is "fits the currency's precision" defined numerically per decimal count (COP, USD, 3-decimal currencies)? [Clarity, Spec §US4 scenario 1, Data Model §Plan]
 - [ ] CHK017 Is "matches exactly" defined for the CSV oracle, whose amounts are printed with a currency symbol and decimals, including how CSV values convert to milliunits? [Clarity, Spec §SC-001]
 - [ ] CHK018 Is the identity used to match CSV category rows to migrated categories specified, given duplicate names across groups and trailing spaces in YNAB names? [Ambiguity, Spec §SC-001]
 
 ## Requirement Consistency
 
-- [ ] CHK019 Is the original input's "future-dated transactions that count only from their date" reconciled with FR-014, which refuses future dates, so that no stale statement remains? [Conflict, Spec §Input, Spec §FR-014]
+- [x] CHK019 Is the original input's "future-dated transactions that count only from their date" reconciled with FR-014, which refuses future dates, so that no stale statement remains? [Conflict, Spec §Input, Spec §FR-014]
 - [ ] CHK020 Are Money Movement semantics consistent between the spec, where it is a fact (FR-007), and the data model, where it is history that never enters a figure? [Consistency, Spec §FR-007, Data Model §MoneyMovement]
 - [ ] CHK021 Is the rule that a 0 assignment is removed consistent with "only facts stored" and with idempotent re-migration? [Consistency, Data Model §Assignment, Spec §FR-023]
 - [ ] CHK022 Do the transfer rules in FR-015, the Edge Cases and the contract's error codes agree for split parts that are transfers? [Consistency, Spec §FR-015, Contracts §actions]
@@ -51,7 +51,7 @@ privacy, before `/speckit-tasks`.
 
 ## Scenario Coverage
 
-- [ ] CHK028 Are exception scenarios specified for the YNAB API being unavailable or rate-limited mid-migration? [Coverage, Exception Flow, Spec §FR-024]
+- [x] CHK028 Are exception scenarios specified for the YNAB API being unavailable or rate-limited mid-migration? [Coverage, Exception Flow, Spec §FR-024]
 - [ ] CHK029 Is recovery specified for a migration interrupted after YNAB data was read but before it was applied, including whether the stored `server_knowledge` advances? [Coverage, Recovery, Spec §US2 scenario 5]
 - [ ] CHK030 Are concurrent-write scenarios (a manual Action while a migration batch runs on the same plan) addressed or explicitly deferred? [Coverage, Gap]
 - [ ] CHK031 Are the requirements for a credit card with a positive balance (overpaid) stated beyond "as YNAB documents", with a cited article? [Coverage, Spec §Edge Cases]
@@ -61,7 +61,7 @@ privacy, before `/speckit-tasks`.
 
 - [ ] CHK033 Are amounts at the safe-integer boundary, and sums that would exceed it, given a defined outcome? [Edge Case, Spec §Edge Cases, Research §R2]
 - [ ] CHK034 Is the behaviour defined for a split whose parts include a 0 amount, or a negative part on a positive transaction? [Edge Case, Spec §FR-016]
-- [ ] CHK035 Is the behaviour defined when YNAB data violates one of this app's preconditions, for example a future-dated transaction already in YNAB's transactions? [Edge Case, Spec §FR-019, Spec §FR-022]
+- [x] CHK035 Is the behaviour defined when YNAB data violates one of this app's preconditions, for example a future-dated transaction already in YNAB's transactions? [Edge Case, Spec §FR-019, Spec §FR-022]
 - [ ] CHK036 Is a plan with no transactions or no assignments covered, including which months the figures span? [Edge Case, Research §R8]
 
 ## Non-Functional: Data Privacy & Integrity

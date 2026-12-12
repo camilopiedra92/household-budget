@@ -24,12 +24,14 @@ English text for logs; screens localise them by `code`.
 | Code | When |
 |---|---|
 | `amount.precision` | the amount is not a multiple of the currency's step |
-| `amount.unsafe` | the amount is outside the safe integer range |
+| `amount.unsafe` | the amount is outside ±(2^53−1) milliunits |
+| `split.parts` | a split has fewer than two parts |
+| `delete.referenced` | a deletion would leave another fact pointing at the deleted entity |
 | `split.sum` | the parts do not add up to the transaction amount |
 | `date.future` | the date is after the plan's today |
 | `ref.crossPlan` | a referenced entity belongs to another plan |
 | `ref.missing` | a referenced entity does not exist |
-| `transfer.category` | a category is set on a budget↔budget transfer, or missing on a budget↔tracking/loan transfer |
+| `transfer.category` | a category is set on a budget↔budget transfer, or missing on a budget↔tracking/loan transfer; checked per split part |
 | `loan.pairedCategory` | a paired loan category is used for anything but that loan |
 | `membership.notOwner` | someone other than the owner changes membership |
 
@@ -49,5 +51,14 @@ English text for logs; screens localise them by `code`.
 | `deleteTransaction` | id | removes the transaction and its pair |
 | `assign` | categoryId, month, amount | Assignment set to the amount |
 | `moveMoney` | month, from?, to?, amount | two Assignment changes plus a MoneyMovement |
+| `recordMoneyMovement` | id, month, from?, to?, amount, movedAt | the MoneyMovement history row only (migration) |
+| `deleteCategory` / `deleteCategoryGroup` / `deletePayee` / `deleteAccount` | id | removes the entity; refused with `delete.referenced` while any fact refers to it |
+| `recordMigrationRun` | ynabPlanId, serverKnowledge | MigrationSource; last Action of a migration batch |
 
 The migration issues these same Actions. Its batch is applied in one transaction (FR-024).
+Within a batch, updates come before deletions, so references are moved before the deleted
+entity goes. Applying an Action or a batch locks the plan's row, and any other write to that
+plan waits (FR-022a).
+
+Every applied Action writes one Operation row, with its input and the fact changes it made,
+including the prior state of updated and deleted rows (FR-021).

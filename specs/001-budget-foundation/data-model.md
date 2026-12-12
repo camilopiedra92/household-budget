@@ -27,8 +27,9 @@ Conventions:
 | name | text | non-empty |
 | ownerId | ref Person | |
 | currency | ISO 4217 code | immutable after creation (FR-002) |
-| currencyDecimals | 0–3 | from the currency; amounts must be a multiple of 10^(3−decimals) milliunits |
+| currencyDecimals | 0–3 | YNAB's `currency_format.decimal_digits` for migrated plans (2 for the reference COP plans); for new plans the ISO 4217 minor unit unless the owner chooses fewer; amounts must be a multiple of 10^(3−decimals) milliunits |
 | timeZone | IANA zone | defines the plan's "today" (FR-014) |
+| firstMonth | YearMonth | YNAB's `first_month` for migrated plans, the creation month otherwise; start of the figures range (research R8) |
 
 ### PlanMember
 
@@ -44,7 +45,7 @@ Conventions:
 | id | uuid | |
 | planId | ref Plan | |
 | name | text | unique among open accounts in the plan |
-| type | enum | budget: `checking`, `savings`, `cash`, `creditCard`, `lineOfCredit`; tracking: `otherAsset`, `otherLiability`; loan: `mortgage`, `autoLoan`, `studentLoan`, `personalLoan`, `medicalDebt`, `otherDebt` (FR-005) |
+| type | enum | budget (credit spending on `creditCard` and `lineOfCredit`, cash spending on the rest): `checking`, `savings`, `cash`, `creditCard`, `lineOfCredit`; tracking: `otherAsset`, `otherLiability`; loan: `mortgage`, `autoLoan`, `studentLoan`, `personalLoan`, `medicalDebt`, `otherDebt` (FR-005) |
 | onBudget | derived from type | true for budget types |
 | closed | bool | |
 | note | text? | |
@@ -109,9 +110,10 @@ Conventions:
 |---|---|---|
 | id | uuid | |
 | transactionId | ref Transaction | the parent has categoryId null |
-| amount | Money | the parts sum to the parent's amount exactly (FR-016) |
+| amount | Money | any sign, zero allowed; a split has ≥ 2 parts that sum to the parent's amount exactly (FR-016) |
 | categoryId | ref Category? | |
 | transferAccountId | ref Account? | |
+| transferTransactionId | ref Transaction? | the whole transaction in the other account that pairs this part (FR-016) |
 | payeeId | ref Payee? | |
 | memo | text? | |
 
@@ -122,7 +124,7 @@ Conventions:
 | planId | ref Plan | |
 | categoryId | ref Category | key with month |
 | month | YearMonth | |
-| amount | Money | YNAB's "Assigned"; a row with amount 0 is removed, not kept |
+| amount | Money | YNAB's "Assigned"; a row with amount 0 is removed, not kept; an absent row reads as 0, and the migration treats YNAB `budgeted: 0` as equal to no row |
 
 ### MoneyMovement (history of moves)
 
@@ -136,9 +138,11 @@ Conventions:
 | amount | Money | > 0 |
 | movedAt | timestamp | |
 
-A move changes the two Assignment rows of its month. The MoneyMovement row is its history,
-and it is never added into any figure (research R8; this mirrors YNAB, where moving money
-changes the Assigned column).
+A move made in this app (`moveMoney`) changes the two Assignment rows of its month and
+writes a MoneyMovement row as its history. The history row never enters a figure; this
+mirrors YNAB, where moving money changes the Assigned column. The migration sets Assignments
+from YNAB's months and records YNAB's movements with `recordMoneyMovement`, which writes only
+the history row, so nothing is counted twice.
 
 ### Operation (audit and idempotency, FR-020 and FR-021)
 
@@ -147,8 +151,9 @@ changes the Assigned column).
 | id | uuid | chosen by the issuer; primary key |
 | planId | ref Plan | |
 | action | text | Action name |
-| actor | text | person id, or `migration:ynab` |
+| actor | text | person id, or `migration:ynab:<personId>` for the member who ran a migration |
 | input | json | the validated Action input |
+| changes | json | the fact changes applied, with the full prior row of anything updated or deleted (FR-021) |
 | appliedAt | timestamp | |
 
 ### MigrationSource (one per migrated plan)
@@ -159,6 +164,9 @@ changes the Assigned column).
 | ynabPlanId | uuid | |
 | serverKnowledge | int | the last `server_knowledge` applied (delta requests) |
 | lastRunAt | timestamp | |
+
+Written only by the `recordMigrationRun` Action, which comes last in a run's batch, in the
+same transaction: a failed or interrupted run leaves `serverKnowledge` unchanged.
 
 ## Link Types
 
