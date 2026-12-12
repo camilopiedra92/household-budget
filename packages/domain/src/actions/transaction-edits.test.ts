@@ -244,6 +244,27 @@ describe("updateTransaction", () => {
 });
 
 describe("a split part's pair written on its side only (YR-33)", () => {
+  // A transfer part into a loan: YNAB gives the loan side its debt type, each side's own as on a
+  // whole transfer (pairOwnFields); the re-check of T050's fixes found the migration refused.
+  it("takes its own debt type", () => {
+    expect(
+      runAction(updateTransaction, state(), {
+        transactionId: partPair,
+        debtTransactionType: "payment",
+        sideOnly: true,
+      }),
+    ).toEqual({
+      ok: true,
+      changes: [
+        {
+          op: "update",
+          type: "Transaction",
+          row: { id: partPair, debtTransactionType: "payment" },
+        },
+      ],
+    });
+  });
+
   it("leaves the part's memo when asked to", () => {
     expect(
       runAction(updateTransaction, state(), {

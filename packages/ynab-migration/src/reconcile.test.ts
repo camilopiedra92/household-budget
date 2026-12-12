@@ -275,6 +275,49 @@ describe("compareFacts: every transaction and part against YNAB's read (FR-025, 
     ]);
   });
 
+  // Re-check of T052 (LOW): the two skips hid a wrong link or category of ours, and a part
+  // whose parent YNAB deleted had no month.
+  it("still reports a wrong link of ours on a part's pair, a category on our split parent, and dates an orphan part", () => {
+    const read = {
+      ...ynab(),
+      transactions: [
+        ...(ynab().transactions ?? []),
+        tx(81, 31, 40_000, { payee_id: id(130), transfer_account_id: id(30) }),
+        tx(80, 30, -100_000, { deleted: true }),
+      ],
+      subtransactions: [
+        ...(ynab().subtransactions ?? []),
+        part(83, 80, -40_000, { transfer_account_id: id(31), transfer_transaction_id: id(81) }),
+      ],
+    } as PlanDetail;
+    const ours = facts();
+    const side = ours.transactions.find((t) => t.id === id(53));
+    if (side === undefined) throw new Error("the fixture has transfer side 53");
+    const withPair = {
+      ...ours,
+      transactions: [
+        ...ours.transactions.map((t) => (t.id === id(54) ? { ...t, categoryId: id(23) } : t)),
+        {
+          ...side,
+          id: id(81),
+          amount: 40_000,
+          transferAccountId: id(32),
+          transferTransactionId: null,
+          memo: null,
+          flagColor: null,
+        },
+      ],
+    } as PlanFacts;
+    const found = compareFacts(withPair, read).map((d) => [d.month, d.subject, d.figure]);
+    expect(found).toEqual(
+      expect.arrayContaining([
+        ["2026-11", `transaction ${id(54)}`, "categoryId"],
+        ["2026-11", `transaction ${id(81)}`, "transferAccountId"],
+        ["2026-11", `split part ${id(83)}`, "split part"],
+      ]),
+    );
+  });
+
   // YNAB keeps a category on a split's parent (191 in two real plans); the plan gives the parent
   // none, its parts carry them (FR-016). YNAB links a split part's pair back to nothing (12 in a
   // real plan); the plan links it, and the part carries YNAB's link (register YR-37).

@@ -369,13 +369,15 @@ export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference
       ["date", t.date, o.date],
       ["amount", t.amount, o.amount],
       ["payeeId", t.payee_id, o.payeeId],
-      ...(parents.has(t.id) ? [] : [["categoryId", t.category_id, o.categoryId] as const]),
-      ...(partPairs.has(t.id)
+      // A split's parent has no category of ours, whatever YNAB keeps on it (YR-37).
+      ["categoryId", parents.has(t.id) ? null : t.category_id, o.categoryId],
+      // A part's pair: only the links YNAB leaves out are ours alone (YR-37).
+      ...(partPairs.has(t.id) && t.transfer_account_id == null
         ? []
-        : [
-            ["transferAccountId", t.transfer_account_id, o.transferAccountId] as const,
-            ["transferTransactionId", t.transfer_transaction_id, o.transferTransactionId] as const,
-          ]),
+        : [["transferAccountId", t.transfer_account_id, o.transferAccountId] as const]),
+      ...(partPairs.has(t.id) && t.transfer_transaction_id == null
+        ? []
+        : [["transferTransactionId", t.transfer_transaction_id, o.transferTransactionId] as const]),
       ["memo", t.memo, o.memo],
       ["cleared", t.cleared, o.cleared],
       ["approved", t.approved, o.approved],
@@ -392,7 +394,8 @@ export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference
   const ourParts = new Map(facts.subtransactions.map((p) => [p.id, p]));
   const monthOf = (transactionId: string) =>
     ours.get(transactionId)?.date.slice(0, 7) ??
-    live.find((t) => t.id === transactionId)?.date.slice(0, 7) ??
+    // A part whose parent YNAB deleted and we lack: the deleted parent still dates it.
+    plan.transactions?.find((t) => t.id === transactionId)?.date.slice(0, 7) ??
     "";
   for (const p of parts) {
     const subject = `split part ${p.id}`;

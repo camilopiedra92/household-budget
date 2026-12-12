@@ -669,6 +669,35 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     ]);
   });
 
+  // Re-check of T050's fixes: a split part's transfer into a loan refused the whole run.
+  it("migrates a split part's transfer into a loan with the loan side's debt type", () => {
+    const { p, movements } = richPlan();
+    const withPart = {
+      ...p,
+      transactions: [
+        ...(p.transactions ?? []),
+        tx(80, 30, -100_000),
+        tx(81, 32, 40_000, { payee_id: id(130), debt_transaction_type: "payment" }),
+      ],
+      subtransactions: [
+        ...(p.subtransactions ?? []),
+        part(82, 80, -60_000, { category_id: id(23) }),
+        part(83, 80, -40_000, {
+          transfer_account_id: id(32),
+          payee_id: id(132),
+          transfer_transaction_id: id(81),
+          category_id: id(23),
+        }),
+      ],
+    } as PlanDetail;
+    const full = read(withPart, { moneyMovements: movements });
+    const state = applySteps(planToSteps(full, options), actor, "2026-12-12");
+    expect(state.transactions.find((t) => t.id === id(81))?.debtTransactionType).toBe("payment");
+    expect(planToSteps(full, options, state).map((s) => s.action.name)).toEqual([
+      "recordMigrationRun",
+    ]);
+  });
+
   // A real plan held 6 transfers from checking to a loan whose loan side carries YNAB's
   // "payment" debt type and whose checking side carries none (2026-12-12).
   it("keeps the debt type of a transfer's other side, on every run (FR-022)", () => {

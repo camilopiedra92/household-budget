@@ -518,8 +518,18 @@ function diff(
   return [...deletes, ...writes];
 }
 
-/** What may change on a split part's pair; the rest changes through its split (YR-33). */
-const partPairFields = new Set(["transactionId", "memo", "cleared", "approved", "flagColor"]);
+/**
+ * What may change on a split part's pair; the rest changes through its split (YR-33). Its debt
+ * type is its own, as on a whole transfer's side (pairOwnFields): assumed, not observed in YNAB.
+ */
+const partPairFields = new Set([
+  "transactionId",
+  "memo",
+  "cleared",
+  "approved",
+  "flagColor",
+  "debtTransactionType",
+]);
 
 /**
  * An edit of a split part's pair, as YNAB allows it (lab YR-33, 2026-12-12): its memo, shared
