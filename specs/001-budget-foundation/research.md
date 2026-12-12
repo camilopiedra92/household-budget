@@ -133,6 +133,15 @@ support articles. The approach and its alternatives come from the brainstorm of 
   - The migration reads the **YNAB API** through the official `ynab` SDK (5.1.0), using
     `GET /plans/{plan_id}` (the whole plan in one request) and delta requests with
     `last_knowledge_of_server` on later runs.
+  - Found in the first real run (2026-12-12): `GET /plans/{plan_id}` sends subtransactions
+    without `transfer_transaction_id`, and the other side of a split's transfer part carries
+    no link back (11 of 12 real ones have only the split account's transfer payee, no
+    transfer fields). `GET /plans/{plan_id}/transactions` sends the part's link. Each plan
+    read therefore also reads that list at the same `last_knowledge_of_server`, copies each
+    part's link, and is refused when the two answers carry different server knowledge (YNAB
+    changed in between) or a live transfer part stays unlinked. Alternatives: pairing by
+    account, amount and date, which matched all 11 here but is a guess the next plan can
+    break; reading only the list endpoint, which carries no categories, accounts or payees.
   - Months come from `GET /plans/{plan_id}/months` (budgeted, activity, balance and
     `to_be_budgeted`). Money moves come from `GET /plans/{plan_id}/money_movements` (added in
     v1.78).

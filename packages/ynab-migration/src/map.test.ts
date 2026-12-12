@@ -519,6 +519,53 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
   const deltaOf = (transactions: object[]) =>
     read({ id: id(2), transactions } as unknown as PlanDetail, { serverKnowledge: 8 });
 
+  it("keeps a split's transfer part when YNAB's other side carries only the transfer payee, on every run", () => {
+    // The real shape (11 of 12 split transfer parts, observed 2026-12-12): the other side has
+    // the split account's transfer payee and neither transfer field; only the part links it.
+    const { p, movements } = richPlan();
+    const farSide = tx(81, 31, 40_000, { payee_id: id(130), cleared: "uncleared" });
+    const withSplit = {
+      ...p,
+      transactions: [
+        ...(p.transactions ?? []),
+        farSide,
+        tx(80, 30, -100_000, { category_id: null }),
+      ],
+      subtransactions: [
+        ...(p.subtransactions ?? []),
+        part(82, 80, -60_000, { category_id: id(23) }),
+        part(83, 80, -40_000, {
+          transfer_account_id: id(31),
+          payee_id: id(131),
+          transfer_transaction_id: id(81),
+        }),
+      ],
+    } as PlanDetail;
+    const full = read(withSplit, { moneyMovements: movements });
+    const state = applySteps(planToSteps(full, options), actor, "2026-12-12");
+    expect(state.transactions.find((t) => t.id === id(81))).toMatchObject({
+      transferAccountId: id(30),
+      cleared: "uncleared",
+    });
+    const run = (k: number) => [
+      "recordMigrationRun",
+      { ynabPlanId: id(2), serverKnowledge: k, ranAt: now },
+    ];
+    expect(planToSteps(full, options, state).map((s) => [s.action.name, s.input])).toEqual([
+      run(7),
+    ]);
+    const delta = read(
+      { id: id(2), transactions: [{ ...farSide, cleared: "cleared" }] } as unknown as PlanDetail,
+      {
+        serverKnowledge: 8,
+      },
+    );
+    expect(planToSteps(delta, options, state).map((s) => [s.action.name, s.input])).toEqual([
+      ["updateTransaction", { transactionId: id(81), cleared: "cleared" }],
+      run(8),
+    ]);
+  });
+
   it("deletes a transfer YNAB deleted with one step: its other side goes with it", () => {
     const steps = planToSteps(
       deltaOf([

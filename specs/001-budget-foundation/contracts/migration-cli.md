@@ -17,7 +17,9 @@ including `to_be_budgeted`), `server-knowledge.json` and `currency-format.json` 
 - `--time-zone` is the plan's IANA time zone, which YNAB's API does not expose (FR-014); it
   defaults to this machine's.
 - Reads the YNAB plan through the API. The first run is a full read; later runs send
-  `last_knowledge_of_server`.
+  `last_knowledge_of_server`. Each read takes the plan and its transactions list at the same
+  knowledge, the list for the split parts' transfer links (research R7); YNAB changing between
+  the two exits `2`, to be run again.
 - Maps the plan to Actions and applies them as one batch (all or nothing).
 - Prints a JSON summary to stdout:
   `{ planId, created, updated, deleted, serverKnowledge, durationMs }`, counting fact rows

@@ -557,7 +557,12 @@ function transactionSteps(
   const parts = live(allParts);
   const byId = new Map(current.map((t) => [t.id, t]));
   const partsOf = (t: TransactionSummaryBase) => parts.filter((p) => p.transaction_id === t.id);
-  const created = new Set(parts.flatMap((p) => p.transfer_transaction_id ?? []));
+  // A split part's other side changes only through its split, so it takes only its own state:
+  // the split may be in this read, or only in the stored plan when a delta brings the side alone.
+  const created = new Set([
+    ...parts.flatMap((p) => p.transfer_transaction_id ?? []),
+    ...known.parts.flatMap((p) => p.transferTransactionId ?? []),
+  ]);
   const records: MigrationStep[] = [];
   const edits: MigrationStep[] = [];
   for (const t of current) {
