@@ -488,8 +488,11 @@ function diff(
       continue;
     }
     const isPair = pairs.some((p) => p.id === id);
+    const ofPart = parts.some((p) => p.transferTransactionId === id);
     const row: Record<string, unknown> = { ...change.row };
     if (isPair) for (const field of pairOwnFields) row[field] = prior[field];
+    // A split part's pair keeps its flag; the part has none to share (lab YR-33, 2026-12-12).
+    if (ofPart) row["flagColor"] = prior["flagColor"];
     const changed = Object.entries(row).filter(([key, value]) => prior[key] !== value);
     if (changed.length > 0)
       writes.push({ op: "update", type: change.type, row: { id, ...Object.fromEntries(changed) } });
@@ -498,15 +501,55 @@ function diff(
 }
 
 /** Edits a transaction, its parts and its pairs together (FR-015, FR-016, FR-017). */
+/** What may change on a split part's pair; the rest changes through its split (YR-33). */
+const partPairFields = new Set(["transactionId", "memo", "cleared", "approved", "flagColor"]);
+
+/**
+ * An edit of a split part's pair, as YNAB allows it (lab YR-33, 2026-12-12): its memo, shared
+ * with the part, and its own cleared and flag. Approved is assumed to be its own, not observed.
+ */
+function partPairEdit(state: PlanState, patch: TransactionPatch): FactChange[] {
+  const pair = state.transactions.find((t) => t.id === patch.transactionId);
+  const part = state.subtransactions.find((p) => p.transferTransactionId === patch.transactionId);
+  if (pair === undefined || part === undefined) throw new Error("not a split part's pair");
+  const prior = pair as unknown as Row;
+  const changed = Object.entries(patch).filter(
+    ([key, value]) => key !== "transactionId" && value !== undefined && prior[key] !== value,
+  );
+  const changes: FactChange[] = [];
+  if (changed.length > 0) {
+    changes.push({
+      op: "update",
+      type: "Transaction",
+      row: { id: pair.id, ...Object.fromEntries(changed) },
+    });
+  }
+  if (patch.memo !== undefined && patch.memo !== part.memo) {
+    changes.push({ op: "update", type: "Subtransaction", row: { id: part.id, memo: patch.memo } });
+  }
+  return changes;
+}
+
 export const updateTransaction = defineAction<PlanState, TransactionPatch>({
   name: "updateTransaction",
   input: transactionPatch,
   preconditions: (state, patch) => {
+    if (isSplitPartPair(state, patch.transactionId)) {
+      const locked = Object.entries(patch).filter(
+        ([key, value]) => value !== undefined && !partPairFields.has(key),
+      );
+      return locked.length === 0
+        ? checkRef(state.transactions, patch.transactionId, state.plan.id, "Transaction")
+        : invalid(
+            `${locked.map(([key]) => key).join(", ")} of a split part's pair change through its split`,
+          );
+    }
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) return tx;
     return checkTransaction(state, merged(state, tx, patch));
   },
   apply: (state, patch) => {
+    if (isSplitPartPair(state, patch.transactionId)) return partPairEdit(state, patch);
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) throw new Error(tx.message);
     return diff(state, tx, transactionChanges(state, merged(state, tx, patch)));

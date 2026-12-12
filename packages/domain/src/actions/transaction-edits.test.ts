@@ -88,7 +88,14 @@ function state() {
   // (lab YR-32, 2026-12-12).
   facts = {
     ...facts,
-    transactions: facts.transactions.map((t) => (t.id === b ? { ...t, cleared: "reconciled" } : t)),
+    transactions: facts.transactions.map((t) =>
+      t.id === b
+        ? { ...t, cleared: "reconciled" }
+        : // A split part's pair keeps a flag of its own (lab YR-33, 2026-12-12).
+          t.id === partPair
+          ? { ...t, flagColor: "blue" }
+          : t,
+    ),
   };
   return stateOf(facts, "2026-12-12");
 }
@@ -188,9 +195,32 @@ describe("updateTransaction", () => {
     expect(
       runAction(updateTransaction, state(), { transactionId: uuid(99), memo: "x" }),
     ).toMatchObject({ ok: false, error: { code: "ref.missing" } });
+    for (const patch of [{ amount: 5_000 }, { date: "2026-12-01" }, { payeeId: uuid(99) }]) {
+      expect(
+        runAction(updateTransaction, state(), { transactionId: partPair, ...patch }),
+      ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    }
+  });
+
+  it("edits a split part's pair: memo shared with its part, cleared and flag its own (YR-33)", () => {
     expect(
-      runAction(updateTransaction, state(), { transactionId: partPair, memo: "x" }),
-    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+      runAction(updateTransaction, state(), {
+        transactionId: partPair,
+        memo: "Savings",
+        cleared: "cleared",
+        flagColor: "green",
+      }),
+    ).toEqual({
+      ok: true,
+      changes: [
+        {
+          op: "update",
+          type: "Transaction",
+          row: { id: partPair, memo: "Savings", cleared: "cleared", flagColor: "green" },
+        },
+        { op: "update", type: "Subtransaction", row: { id: uuid(32), memo: "Savings" } },
+      ],
+    });
   });
 });
 
