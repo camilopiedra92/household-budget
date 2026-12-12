@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs before every commit what CI runs, minus the timing tests: a commit that would turn CI
+# red stops here. Installed by `pnpm install` (the root `prepare` script sets core.hooksPath).
+set -eu
+
+# The checks read the working tree, not the index: they prove the commit only when the two
+# are the same. Stage everything the commit needs, or stash what it must leave out.
+if [ -n "$(git status --porcelain | grep -v '^[MADRC] ' || true)" ]; then
+  echo "pre-commit: unstaged or untracked changes; the checks would not test what is committed:" >&2
+  git status --short | grep -v '^[MADRC] ' >&2
+  exit 1
+fi
+
+gitleaks git --pre-commit --staged --redact --no-banner
+pnpm check:fast
