@@ -1,8 +1,8 @@
 # YNAB_V2 Constitution
 
 YNAB_V2 is a household zero-based budgeting app that follows YNAB's method. Where this
-document says "YNAB's behaviour", the reference is YNAB's support documentation at
-support.ynab.com.
+document says "YNAB's behaviour", it is established by the order of evidence in principle
+VI, not by support.ynab.com alone.
 
 ## Core Principles
 
@@ -56,11 +56,13 @@ committed; review rejects any write that does not go through an Action.
   date and all facts are passed in as inputs.
 - The same engine code MUST run on the device and on the server.
 - Each rule MUST cite, in a comment, the YNAB support article whose behaviour it implements.
+  Where no article covers it, the comment MUST cite the rule's row in `docs/ynab-reference.md`
+  and, once the rule is settled, the oracle comparison recorded there.
 
 What breaks: the device and the server disagree on a number, or a rule copied elsewhere
 stops matching the original.
 Check: a lint rule forbids I/O imports inside the engine package; review checks that each
-rule carries its citation.
+rule carries its citation (an article, or a register row).
 
 ### V. Local-First, No Data Loss
 
@@ -79,20 +81,34 @@ configuration shows point-in-time recovery enabled.
 
 ### VI. Test-First From YNAB's Behaviour
 
-- The acceptance examples for a rule MUST come from YNAB's documented behaviour, and MUST
-  be written as tests that fail before the code exists.
+- Any rule that mirrors YNAB MUST be decided by this order of evidence, highest first:
+  1. YNAB's own computed figures for our plans: exports and snapshots, and the YNAB-derived
+     values in the independent analysis's dataset.
+  2. support.ynab.com.
+  3. The level-A rules of the owner's independent analysis (`~/Development/ynab_info`), as the
+     primary hypothesis where the article is silent or vaguer.
+  4. That analysis's level-B and level-C rules.
+- No source is absolute truth. Every rule faces the oracle, and every agreement, adoption or
+  conflict with the independent analysis MUST be recorded in `docs/ynab-reference.md`.
+- The acceptance examples for a rule MUST come from YNAB's documented behaviour or, where none
+  exists, from the rule's register row and its primary hypothesis. They MUST be written as
+  tests that fail before the code exists.
 - Migrating a real YNAB plan MUST reproduce YNAB's own plan export (assigned, activity and
   available for every category and month) and every account balance, exactly, to the
   milliunit.
 
 What breaks: the app looks like YNAB but computes different numbers.
 Check: the test suite; the migration reconciliation command reports zero differences against
-the local reference exports.
+the local reference exports; review confirms every YNAB-mirroring rule has an article
+citation or a register row.
 
 ### VII. Private Data Never Committed
 
 - Real budget exports, API tokens and credentials MUST live only in gitignored local storage
   or a secret manager.
+- The independent analysis's `evidence/data` and `evidence/har` hold real personal data. They
+  MAY be read locally; nothing from them (names, amounts, ids) MAY be copied into this
+  repository.
 - Committed tests and fixtures MUST be synthetic.
 
 What breaks: a household's full financial history is published with the repository.
@@ -136,4 +152,4 @@ without an adjacent justification.
 - Runtime guidance (how to build and test, where things live) belongs in `CLAUDE.md`, not
   here.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
+**Version**: 1.1.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
