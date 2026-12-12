@@ -81,15 +81,27 @@ configuration shows point-in-time recovery enabled.
 
 ### VI. Test-First From YNAB's Behaviour
 
-- Any rule that mirrors YNAB MUST be decided by this order of evidence, highest first:
-  1. YNAB's own computed figures for our plans: exports and snapshots, and the YNAB-derived
-     values in the independent analysis's dataset.
+- Every behaviour that mirrors YNAB is in scope: budgeting rules, the data model, the API, and
+  the interface's behaviour (screens, flows, interactions, what is shown where, the wording of
+  states, keyboard and mobile behaviour).
+- Before a feature's spec is written, and again before its plan, the author MUST consult, and
+  the spec or research.md MUST cite: real YNAB observed in its web app (writes only in the Lab
+  plan), support.ynab.com and api.ynab.com, and the owner's independent analysis
+  (`~/Development/ynab_info`).
+- Any behaviour that mirrors YNAB MUST be decided by this order of evidence, highest first:
+  1. YNAB itself: its computed figures for our plans (exports and snapshots, and the
+     YNAB-derived values in the independent analysis's dataset), and its behaviour observed in
+     its web app in the Lab plan.
   2. support.ynab.com.
   3. The level-A rules of the owner's independent analysis (`~/Development/ynab_info`), as the
      primary hypothesis where the article is silent or vaguer.
   4. That analysis's level-B and level-C rules.
 - No source is absolute truth. Every rule faces the oracle, and every agreement, adoption or
-  conflict with the independent analysis MUST be recorded in `docs/ynab-reference.md`.
+  conflict with the independent analysis MUST be recorded in `docs/ynab-reference.md`. A
+  deliberate difference from YNAB (such as offline use on the web, research R1 of feature 001)
+  is recorded there as kept ours, with its reason.
+- The app mirrors YNAB's behaviour and method, never its brand: no YNAB name, logo, artwork,
+  copied text or visual identity MAY appear in the product.
 - The acceptance examples for a rule MUST come from YNAB's documented behaviour or, where none
   exists, from the rule's register row and its primary hypothesis. They MUST be written as
   tests that fail before the code exists.
@@ -97,10 +109,13 @@ configuration shows point-in-time recovery enabled.
   available for every category and month) and every account balance, exactly, to the
   milliunit.
 
-What breaks: the app looks like YNAB but computes different numbers.
+What breaks: the app looks like YNAB but computes different numbers, or behaves differently
+where the household expects YNAB's behaviour.
 Check: the test suite; the migration reconciliation command reports zero differences against
 the local reference exports; review confirms every YNAB-mirroring rule has an article
-citation or a register row.
+citation or a register row, and that each feature's spec or research cites the evidence
+consulted for every YNAB-mirroring behaviour, interface included; review of the interface
+finds no YNAB brand element.
 
 ### VII. Private Data Never Committed
 
@@ -152,4 +167,4 @@ without an adjacent justification.
 - Runtime guidance (how to build and test, where things live) belongs in `CLAUDE.md`, not
   here.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
+**Version**: 1.2.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
