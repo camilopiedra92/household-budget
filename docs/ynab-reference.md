@@ -132,6 +132,7 @@ date and YNAB's figures for this month and the next.
 | L-9  | Transfer 30 checking → Lab Tracking categorised to U; a split of −40 on checking with a 15 part transferred to Card A | U activity; Card A payment category; Uncategorized                                   | pending                                                                                                                                                                                                                                                             |
 | L-10 | A −25 unapproved transaction in category T                                                                            | T activity                                                                           | pending                                                                                                                                                                                                                                                             |
 | L-11 | How the API links each payment category to its card                                                                   | category list vs accounts                                                            | **2026-12-12**: payment categories sit in the "Credit Card Payments" group and carry the card's name; the connector marks them `credit_card_payment`. The public API has no explicit account link: match by group and name, and treat a rename as a migration check |
+| L-12 | C-9: in category X: −50 from checking and +20 refund on Card A; then −30 uncategorised on Card A                      | Card A payment available; X available; next month's Ready to Assign delta            | pending                                                                                                                                                                                                                                                             |
 
 ### Lab notes (2026-12-12)
 
@@ -141,4 +142,9 @@ date and YNAB's figures for this month and the next.
   scenario's transactions and reset assignments) before each one.
 - Each verdict reads YNAB twice, a few seconds apart, and keeps the reading only if both
   agree.
-- Still pending: L-3, L-6, L-7, L-9, L-10 and C-9, for the scripted lab.
+- Still pending: L-3, L-6, L-7, L-9, L-10 and L-12 (C-9), for the scripted lab.
+- The scripted lab automates L-9's categorised transfer to a tracking account. A split part
+  that is itself a transfer cannot be created through the public API's split lines, so that
+  half of L-9 stays a manual check.
+- Recipes live as data in `packages/ynab-lab/src/scenarios.ts`; `pnpm ynab-lab [L-n ...]`
+  replays them (needs `YNAB_ACCESS_TOKEN` and `YNAB_LAB_PLAN_ID` in `local-data/.env`).

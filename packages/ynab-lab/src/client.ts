@@ -78,6 +78,11 @@ export interface LabClient {
   categories(planId: string): Promise<{ id: string; name: string; groupName: string }[]>;
   month(planId: string, month: string): Promise<MonthReading>;
   listTransactionIds(planId: string): Promise<string[]>;
+  listTransactions(planId: string): Promise<{ id: string; memo: string | null }[]>;
+  /** The id of the category `name` in group `groupName`, creating either when missing. */
+  ensureCategory(planId: string, groupName: string, name: string): Promise<string>;
+  /** Ids of the categories with a non-zero assigned amount in `month`. */
+  assignedCategories(planId: string, month: string): Promise<string[]>;
   createTransaction(planId: string, transaction: NewTransaction): Promise<string>;
   deleteTransaction(planId: string, transactionId: string): Promise<void>;
   setAssigned(planId: string, month: string, categoryId: string, milliunits: number): Promise<void>;
@@ -164,6 +169,38 @@ export function createLabClient(config: LabConfig): LabClient {
       guard(planId);
       const response = await call(() => transactions.getTransactions(planId));
       return response.data.transactions.filter((t) => !t.deleted).map((t) => t.id);
+    },
+    async listTransactions(planId) {
+      guard(planId);
+      const response = await call(() => transactions.getTransactions(planId));
+      return response.data.transactions
+        .filter((t) => !t.deleted)
+        .map((t) => ({ id: t.id, memo: t.memo ?? null }));
+    },
+    async ensureCategory(planId, groupName, name) {
+      guard(planId);
+      const listed = await call(() => categories.getCategories(planId));
+      const groups = listed.data.category_groups.filter((g) => !g.deleted);
+      const existing = groups
+        .find((g) => g.name === groupName)
+        ?.categories.find((c) => !c.deleted && c.name === name);
+      if (existing !== undefined) return existing.id;
+      const groupId =
+        groups.find((g) => g.name === groupName)?.id ??
+        (
+          await call(() =>
+            categories.createCategoryGroup(planId, { category_group: { name: groupName } }),
+          )
+        ).data.category_group.id;
+      const created = await call(() =>
+        categories.createCategory(planId, { category: { name, category_group_id: groupId } }),
+      );
+      return created.data.category.id;
+    },
+    async assignedCategories(planId, month) {
+      guard(planId);
+      const response = await call(() => months.getPlanMonth(planId, month));
+      return response.data.month.categories.filter((c) => c.budgeted !== 0).map((c) => c.id);
     },
     async createTransaction(planId, t) {
       guard(planId);

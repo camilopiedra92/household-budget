@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import type { LabClient, MonthReading, NewTransaction } from "./client.ts";
+import { runScenario, type Scenario } from "./runner.ts";
+
+const lab = "268b2e08-0000-4000-8000-000000000001";
+
+/** An in-memory stand-in for YNAB: it records calls and returns scripted month readings. */
+function fakeClient(readings: MonthReading[]) {
+  const calls: string[] = [];
+  let transactions = [
+    { id: "start", memo: null as string | null },
+    { id: "old", memo: "lab:L-0" },
+  ];
+  const assigned = new Map<string, number>([["2026-12-01/cat-x", 5000]]);
+  let readIndex = 0;
+  const client: LabClient = {
+    accounts: () =>
+      Promise.resolve([
+        { id: "acc-checking", name: "Lab Checking", type: "checking", balance: 0 },
+        { id: "acc-a", name: "Lab Card A", type: "creditCard", balance: 0 },
+      ]),
+    categories: () =>
+      Promise.resolve([
+        { id: "cat-x", name: "L-1 X", groupName: "Lab scenarios" },
+        { id: "pay-a", name: "Lab Card A", groupName: "Credit Card Payments" },
+      ]),
+    ensureCategory: (_plan, _group, name) =>
+      Promise.resolve(name === "L-1 X" ? "cat-x" : `cat-${name}`),
+    month: (_plan, month) => {
+      const reading = readings[readIndex % readings.length];
+      readIndex += 1;
+      calls.push(`read ${month}`);
+      if (reading === undefined) throw new Error("no reading scripted");
+      return Promise.resolve(reading);
+    },
+    listTransactions: () => Promise.resolve(transactions),
+    listTransactionIds: () => Promise.resolve(transactions.map((t) => t.id)),
+    createTransaction: (_plan, t: NewTransaction) => {
+      calls.push(`create ${String(t.amount)}`);
+      transactions = [
+        ...transactions,
+        { id: `t${String(transactions.length)}`, memo: t.memo ?? null },
+      ];
+      return Promise.resolve(`t${String(transactions.length)}`);
+    },
+    deleteTransaction: (_plan, id) => {
+      calls.push(`delete ${id}`);
+      transactions = transactions.filter((t) => t.id !== id);
+      return Promise.resolve();
+    },
+    setAssigned: (_plan, month, category, amount) => {
+      calls.push(`assign ${month} ${category} ${String(amount)}`);
+      assigned.set(`${month}/${category}`, amount);
+      return Promise.resolve();
+    },
+    assignedCategories: (_plan, month) =>
+      Promise.resolve(
+        [...assigned.entries()]
+          .filter(([key, value]) => key.startsWith(month) && value !== 0)
+          .map(([key]) => key.split("/")[1] ?? ""),
+      ),
+  };
+  return { client, calls };
+}
+
+const month = (toBeBudgeted: number, x: { activity: number; balance: number }): MonthReading => ({
+  toBeBudgeted,
+  categories: { "cat-x": { budgeted: 0, ...x }, "pay-a": { budgeted: 0, activity: 0, balance: 0 } },
+});
+
+const scenario = (expected: Scenario["expected"]): Scenario => ({
+  id: "L-1",
+  question: "test",
+  categories: ["X"],
+  steps: [{ kind: "transaction", account: "checking", amount: -50_000, category: "X" }],
+  readings: [
+    { label: "X available", kind: "category", category: "X", month: "this", field: "balance" },
+  ],
+  expected,
+});
+
+const options = { planId: lab, today: "2026-12-12", pauseMs: 0 };
+
+describe("lab scenario runner (T017b)", () => {
+  it("cleans the plan first: earlier lab transactions deleted, assignments zeroed, starting balances kept", async () => {
+    const { client, calls } = fakeClient([month(0, { activity: -50_000, balance: -50_000 })]);
+    await runScenario(client, scenario("pending"), options);
+    expect(calls).toContain("delete old");
+    expect(calls).not.toContain("delete start");
+    expect(calls).toContain("assign 2026-12-01 cat-x 0");
+    expect(calls.indexOf("delete old")).toBeLessThan(calls.indexOf("create -50000"));
+  });
+
+  it("reports disagreeing readings as unstable, not as a verdict", async () => {
+    // The first reading still shows the state before YNAB finished recalculating.
+    const { client } = fakeClient([
+      month(0, { activity: 0, balance: 0 }),
+      month(0, { activity: -50_000, balance: -50_000 }),
+    ]);
+    const result = await runScenario(client, scenario("pending"), options);
+    expect(result.status).toBe("unstable");
+  });
+
+  it("fails a recorded verdict that YNAB no longer gives, with both values", async () => {
+    const { client } = fakeClient([month(0, { activity: -50_000, balance: -40_000 })]);
+    const result = await runScenario(client, scenario({ "X available": -50_000 }), options);
+    expect(result).toMatchObject({
+      status: "failed",
+      mismatches: [{ label: "X available", expected: -50_000, actual: -40_000 }],
+    });
+  });
+
+  it("prints a pending scenario's readings without failing", async () => {
+    const { client } = fakeClient([month(0, { activity: -50_000, balance: -50_000 })]);
+    const result = await runScenario(client, scenario("pending"), options);
+    expect(result).toMatchObject({ status: "pending", readings: { "X available": -50_000 } });
+  });
+});
