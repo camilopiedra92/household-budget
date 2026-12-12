@@ -153,10 +153,8 @@ export async function personExists(db: Database, personId: string): Promise<bool
   return rows.length > 0;
 }
 
-export async function planExists(db: Database, planId: string): Promise<boolean> {
-  const rows = await db
-    .select({ id: column(tables.Plan, "id") })
-    .from(tables.Plan)
-    .where(eq(column(tables.Plan, "id"), planId));
-  return rows.length > 0;
+/** The server knowledge a migrated plan was last brought to, or null when it was never migrated. */
+export async function migratedKnowledge(db: Database, planId: string): Promise<number | null> {
+  const [source] = parseRows("MigrationSource", await rowsOf(db, "MigrationSource", planId));
+  return source?.serverKnowledge ?? null;
 }

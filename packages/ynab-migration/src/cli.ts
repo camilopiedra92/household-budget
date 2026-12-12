@@ -6,8 +6,8 @@ import {
   batchItem,
   findPlanState,
   loadPlanFacts,
+  migratedKnowledge,
   personExists,
-  planExists,
   planStateLoader,
   type BatchItem,
   type Database,
@@ -211,8 +211,15 @@ export async function reconcileCommand(
         stdout: "",
         stderr: `YNAB changed since the export (server knowledge ${String(files.knowledge)}, now ${String(serverKnowledge)}): export the plan again and rerun ynab-snapshot`,
       };
-    if (!(await planExists(io.db, input.ynabPlanId)))
+    const migratedAt = await migratedKnowledge(io.db, input.ynabPlanId);
+    if (migratedAt === null)
       return failed(1, `plan ${input.ynabPlanId} is not migrated: run pnpm migrate first`);
+    // The facts must be YNAB's at the export, or a difference may only be a later edit.
+    if (migratedAt !== files.knowledge)
+      return failed(
+        1,
+        `migrated at server knowledge ${String(migratedAt)}, the export at ${String(files.knowledge)}: run pnpm migrate, then reconcile`,
+      );
     const differences = compareExport(await loadPlanFacts(io.db, input.ynabPlanId), files);
     const lines = differences.map((d) => [d.month, d.subject, d.figure, d.ynab, d.ours].join(", "));
     return {

@@ -33,7 +33,9 @@ including `to_be_budgeted`), `server-knowledge.json` and `currency-format.json` 
 
 ## `pnpm reconcile --ynab-plan <ynab-plan-id> --export <dir>`
 
-- The plan keeps YNAB's id, so one id names both. The plan must have been migrated.
+- The plan keeps YNAB's id, so one id names both. The plan must have been migrated at the
+  export's server knowledge (`<dir>/server-knowledge.json`); otherwise exit `1`, asking for
+  `pnpm migrate` first, since a difference could then be a later edit.
 - First makes a delta request from `<dir>/server-knowledge.json`. If YNAB's server knowledge
   moved since the export, it refuses to judge (exit 3) and asks for a fresh export.
 - The export date is the one YNAB writes into the Plan.csv file name ("<plan> as of

@@ -190,6 +190,20 @@ describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
     expect(ynab.state.asked.at(-1)).toBe(7);
   });
 
+  it("refuses to judge a database migrated at another server knowledge than the export", async () => {
+    const { ynab, run, db } = await setup();
+    await run();
+    ynab.state.knowledge = 8;
+    const result = await reconcileCommand(
+      { ynabPlanId: planId, exportDir: await exportFolder(8) },
+      { reader: ynab.reader, db },
+    );
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(
+      /migrated at server knowledge 7, the export at 8: run pnpm migrate/,
+    );
+  });
+
   it("prints one line per difference and their total, and exits 1 (US2-AS6)", async () => {
     const { ynab, run, db } = await setup();
     await run();
