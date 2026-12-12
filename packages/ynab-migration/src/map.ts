@@ -740,6 +740,7 @@ function transactionSteps(
         cleared: t.cleared,
         approved: t.approved,
         flagColor: flagOf(t.flag_color),
+        debtTransactionType: t.debt_transaction_type ?? null,
       };
       const k = known.transactions.get(t.id);
       if (k === undefined) {
@@ -748,6 +749,7 @@ function transactionSteps(
           cleared: t.cleared,
           approved: t.approved,
           flagColor: own.flagColor,
+          ...given("debtTransactionType", t.debt_transaction_type),
         };
         return [step(updateTransaction, { transactionId: t.id, ...fields, ...sideOnly(fields) })];
       }

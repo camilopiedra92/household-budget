@@ -627,6 +627,37 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     expect([flagAfter(52), flagAfter(53)]).toEqual(["red", "purple"]);
   });
 
+  // A real plan held 6 transfers from checking to a loan whose loan side carries YNAB's
+  // "payment" debt type and whose checking side carries none (2026-12-12).
+  it("keeps the debt type of a transfer's other side, on every run (FR-022)", () => {
+    const { p, movements } = richPlan();
+    const withLoanPayment = {
+      ...p,
+      transactions: [
+        ...(p.transactions ?? []),
+        tx(84, 30, -20_000, {
+          transfer_account_id: id(32),
+          payee_id: id(132),
+          transfer_transaction_id: id(85),
+          category_id: id(23),
+        }),
+        tx(85, 32, 20_000, {
+          transfer_account_id: id(30),
+          payee_id: id(130),
+          transfer_transaction_id: id(84),
+          debt_transaction_type: "payment",
+        }),
+      ],
+    } as PlanDetail;
+    const full = read(withLoanPayment, { moneyMovements: movements });
+    const state = applySteps(planToSteps(full, options), actor, "2026-12-12");
+    const debt = (n: number) => state.transactions.find((t) => t.id === id(n))?.debtTransactionType;
+    expect([debt(84), debt(85)]).toEqual([null, "payment"]);
+    expect(planToSteps(full, options, state).map((s) => s.action.name)).toEqual([
+      "recordMigrationRun",
+    ]);
+  });
+
   it("carries a card payment category's hidden flag, set and cleared on later runs (observed 2026-12-12)", () => {
     // YNAB had the payment categories of both closed cards hidden.
     const { p, movements } = richPlan();
