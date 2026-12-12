@@ -174,8 +174,9 @@ export class CardLedger {
         // the card's credit and is cash. That cash goes to the date's outflows largest first,
         // whatever their order of entry (YR-35, L-57 to L-59): each transaction ranked on its
         // own (L-67) by its whole amount, funded part included (L-66). Equal ones go in order
-        // of entry (L-68, L-69); ids stand in for it, as no fact records entry time: exact for
-        // time-ordered ids, a stable order for migrated ones (YR-35, kept ours).
+        // of entry (L-68, L-69). No fact records entry time, so transaction then part ids stand
+        // in for it: entry order for one device's monotonic UUIDv7 ids, a stable order the
+        // same everywhere otherwise (YR-35, kept ours; docs/decisions/0005).
         const added = positive(sub(positive(neg(balance)), debtBefore, `card ${card}`));
         const creditDay = min(unfundedOut, added);
         let cashLeft = sub(unfundedOut, creditDay, `card ${card}`);
@@ -330,7 +331,12 @@ function dayTotal(day: CardDay): Money {
   );
 }
 
-/** Code-unit order, the same on every device: localeCompare would follow the locale. */
+/**
+ * Hex order, the same on every device: lowercased, since an id may arrive in uppercase while
+ * the server's uuid column returns lowercase; and not localeCompare, which follows the locale.
+ */
 function byId(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
+  const x = a.toLowerCase();
+  const y = b.toLowerCase();
+  return x < y ? -1 : x > y ? 1 : 0;
 }

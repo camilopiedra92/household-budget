@@ -13,9 +13,10 @@ YNAB's API exposes no entry time, so migrated history carries no entry order at 
 
 ## Options
 
-1. Order equal outflows by transaction id, then by split part id. Transactions created here use
-   time-ordered ids (UUIDv7), so id order is entry order; migrated ids are random, so for them
-   the order is only a stable one.
+1. Order equal outflows by transaction id, then by split part id. If the client generates
+   monotonic UUIDv7 ids (RFC 9562 §6.2), id order is entry order on one device. Between devices
+   it is their clocks' order to the millisecond, the same weakness option 2 has, but costing no
+   field. Migrated ids are random, so for them the order is only a stable one.
 2. Store an entry time or sequence on each transaction. It states entry order outright, but a
    device's clock can be wrong offline, a sequence needs coordination between devices, and the
    migration has no truthful value to put in it.
@@ -25,13 +26,18 @@ YNAB's API exposes no entry time, so migrated history carries no entry order at 
 ## Outcome
 
 Option 1. `packages/domain/src/engine/creditCards.ts` sorts each date's outflows by amount,
-then by transaction id, then by part id (code-unit order, not locale order). Tests in
-`creditCards.test.ts` give the rows in the order opposite to their ids, and each key turns its
-test red when removed (2026-12-12).
+then by transaction id, then by part id, compared as lowercase hex (an id may arrive in
+uppercase; Postgres returns lowercase). Tests in `creditCards.test.ts` give rows in the order
+opposite to their ids, and removing the transaction-id key, the part-id key or the lowercasing
+each turned a test red (2026-12-12).
 
 ## Consequences
 
-- The client that creates transactions (feature 002 onwards) must generate UUIDv7 ids, created in
-  the order the person enters them. A random id would still give a stable order, but not YNAB's.
-- For migrated history, ties follow YNAB's ids rather than YNAB's entry order. Both real plans
-  still reconcile with 0 differences, checked after this change.
+- Nothing generates transaction ids yet. The client that will (feature 002 onwards) must use
+  monotonic UUIDv7 ids, in the order the person enters transactions. A random id would still
+  give a stable order, but not YNAB's.
+- Two devices entering equal outflows offline on one card and date are ordered by their
+  clocks. YNAB's own behaviour for that case was not observed.
+- For migrated history, ties follow YNAB's ids rather than YNAB's entry order. Tie order moves
+  only the per-category cash/credit split, which YNAB's export does not hold: the
+  reconciliation (0 differences on both real plans after this change) cannot confirm it.

@@ -443,6 +443,33 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     ]);
   });
 
+  // A whole transaction against a split's part: the transaction id decides before the part id
+  // (ours: a split is one entry, so its parts share its place in entry order).
+  it("orders a whole transaction and another's split part by transaction id first (YR-35, ours)", () => {
+    const r = read(
+      transfer(plan(), "checking", "A", 50_000, "2026-12-01")
+        .transaction("A", "2026-12-05", -40_000, "Q", { id: "b" })
+        .transaction("A", "2026-12-05", -40_000, null, { id: "c" })
+        .split("c", [{ amount: -40_000, category: "P", id: "a1" }]),
+    );
+    expect([r.cash("Q"), r.credit("Q"), r.cash("P"), r.credit("P")]).toEqual([
+      40_000, 0, 10_000, 30_000,
+    ]);
+  });
+
+  // Ids compare by their hex digits, whatever their letter case: a device may send uppercase,
+  // the server's uuid column returns lowercase, and both must order alike.
+  it("orders ids by hex value whatever their letter case (YR-35, ours)", () => {
+    const r = read(
+      transfer(plan(), "checking", "A", 50_000, "2026-12-01")
+        .transaction("A", "2026-12-05", -40_000, "Q", { id: "0000000B" })
+        .transaction("A", "2026-12-05", -40_000, "P", { id: "0000000a" }),
+    );
+    expect([r.cash("P"), r.credit("P"), r.cash("Q"), r.credit("Q")]).toEqual([
+      40_000, 0, 10_000, 30_000,
+    ]);
+  });
+
   // Ranked by each whole outflow, not by its unfunded part (L-66) nor by a category's total
   // (L-67); read in the web app's inspector, 2026-12-12.
   it("ranks each whole outflow, not its unfunded part nor its category's total (YR-35, L-66, L-67)", () => {
