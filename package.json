@@ -1,0 +1,29 @@
+{
+  "name": "ynab-v2",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "check": "prettier --check . && pnpm --filter @ynab-v2/store db:verify && eslint . && tsc --noEmit && vitest run",
+    "check:fast": "prettier --check . && pnpm --filter @ynab-v2/store db:verify && eslint . && tsc --noEmit && vitest run --tags-filter='!bench'",
+    "format": "prettier --write .",
+    "migrate": "pnpm --filter @ynab-v2/ynab-migration run migrate",
+    "reconcile": "pnpm --filter @ynab-v2/ynab-migration run reconcile",
+    "ynab-snapshot": "pnpm --filter @ynab-v2/ynab-migration run ynab-snapshot",
+    "ynab-lab": "pnpm --filter @ynab-v2/ynab-lab run ynab-lab"
+  },
+  "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.16.0",
+    "fast-check": "^4.11.0",
+    "jiti": "^2.7.0",
+    "prettier": "~3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "~8.75.0",
+    "vitest": "~5.1.2"
+  }
+}

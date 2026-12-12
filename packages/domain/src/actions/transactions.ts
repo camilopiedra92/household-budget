@@ -1,0 +1,612 @@
+import * as z from "zod";
+import { money, neg } from "../money/money.ts";
+import { fitsStep } from "../money/precision.ts";
+import { f } from "../ontology/fields.ts";
+import {
+  flagColors,
+  isOnBudget,
+  loanAccountTypes,
+  objectTypes,
+  type PlanState,
+  type RowOf,
+} from "../ontology/objects.ts";
+import { defineAction, type FactChange } from "./define.ts";
+import type { ActionError } from "./errors.ts";
+import { checkRef } from "./refs.ts";
+
+const debtTypes = objectTypes.Transaction.fields.debtTransactionType.schema;
+
+const partInput = z.object({
+  subtransactionId: f.id().schema,
+  amount: z.number(),
+  categoryId: f.id().schema.nullish(),
+  payeeId: f.id().schema.nullish(),
+  memo: z.string().min(1).nullish(),
+  transferAccountId: f.id().schema.nullish(),
+  transferTransactionId: f.id().schema.nullish(),
+});
+
+const transactionInput = z.object({
+  transactionId: f.id().schema,
+  accountId: f.id().schema,
+  date: f.date().schema,
+  /** Milliunits; checked against the safe range and the plan's step by the preconditions. */
+  amount: z.number(),
+  payeeId: f.id().schema.nullish(),
+  /** On a transfer, the category of its budget side, whichever side this entry is. */
+  categoryId: f.id().schema.nullish(),
+  /** A transfer names the other account and the client-generated id of its pair (FR-015). */
+  transferAccountId: f.id().schema.nullish(),
+  transferTransactionId: f.id().schema.nullish(),
+  memo: z.string().min(1).nullish(),
+  cleared: z.enum(["uncleared", "cleared", "reconciled"]),
+  approved: z.boolean(),
+  flagColor: z.enum(flagColors).nullish(),
+  debtTransactionType: debtTypes.optional(),
+  /** A split's parts (FR-016); the parent then carries no category and no transfer. */
+  subtransactions: z.array(partInput).optional(),
+});
+type TransactionInput = z.infer<typeof transactionInput>;
+type Account = RowOf<"Account">;
+
+/** What one leg says, whether it is a whole transaction or one part of a split. */
+interface Leg {
+  ownId: string;
+  categoryId?: string | null | undefined;
+  payeeId?: string | null | undefined;
+  transferAccountId?: string | null | undefined;
+  transferTransactionId?: string | null | undefined;
+}
+
+const invalid = (message: string): ActionError => ({ code: "input.invalid", message });
+const transferCategory = (message: string): ActionError => ({ code: "transfer.category", message });
+const pairedCategory: ActionError = {
+  code: "loan.pairedCategory",
+  message: "a loan's paired category is used only for payments to that loan",
+};
+
+/** The loan a category is paired to, if any (Loan Accounts article; data-model Category.linkedAccountId). */
+function pairedLoan(state: PlanState, categoryId: string): string | null {
+  const linked = state.categories.find((c) => c.id === categoryId)?.linkedAccountId ?? null;
+  const account = state.accounts.find((a) => a.id === linked);
+  return account !== undefined && loanAccountTypes.includes(account.type) ? account.id : null;
+}
+
+function checkCategory(state: PlanState, categoryId: string): ActionError | null {
+  const missing = checkRef(state.categories, categoryId, state.plan.id, "Category");
+  if (missing) return missing;
+  if (state.categories.find((c) => c.id === categoryId)?.deleted === true) {
+    return { code: "ref.missing", message: "the category is deleted" };
+  }
+  return null;
+}
+
+function checkAmount(state: PlanState, amount: number): ActionError | null {
+  if (!Number.isSafeInteger(amount)) {
+    return {
+      code: "amount.unsafe",
+      message: "the amount is not a safe integer number of milliunits",
+    };
+  }
+  if (!fitsStep(money(amount), state.plan.currencyDecimals)) {
+    return { code: "amount.precision", message: "the amount does not fit the plan's precision" };
+  }
+  return null;
+}
+
+/**
+ * FR-015: between two budget accounts, or two off-budget ones, a transfer carries no
+ * category; between a budget account and a tracking or loan account, its budget side
+ * carries one. A loan's paired category is used only for transfers into that loan.
+ * FR-016 applies the same checks to each part of a split.
+ */
+function checkTransferLeg(
+  state: PlanState,
+  account: Account,
+  leg: Leg,
+  otherId: string,
+): ActionError | null {
+  if (leg.transferTransactionId == null) return invalid("a transfer needs the id of its pair");
+  if (otherId === account.id) return invalid("a transfer needs two different accounts");
+  if (leg.payeeId != null)
+    return invalid("a transfer's payee is the other account's transfer payee");
+  const missing = checkRef(state.accounts, otherId, state.plan.id, "Account");
+  const other = state.accounts.find((a) => a.id === otherId);
+  if (missing || other === undefined) return missing;
+  const budgetSides = [account, other].filter((a) => isOnBudget(a.type)).length;
+  if (budgetSides !== 1 && leg.categoryId != null) {
+    return transferCategory(
+      "a transfer between two budget, or two off-budget, accounts carries no category",
+    );
+  }
+  if (budgetSides === 1 && leg.categoryId == null) {
+    return transferCategory(
+      "a transfer between a budget and a tracking or loan account needs a category",
+    );
+  }
+  if (leg.categoryId != null) {
+    const bad = checkCategory(state, leg.categoryId);
+    if (bad) return bad;
+    const loan = pairedLoan(state, leg.categoryId);
+    const offBudget = isOnBudget(account.type) ? other : account;
+    if (loan !== null && loan !== offBudget.id) return pairedCategory;
+  }
+  return null;
+}
+
+function checkLeg(state: PlanState, account: Account, leg: Leg): ActionError | null {
+  if (leg.transferAccountId != null)
+    return checkTransferLeg(state, account, leg, leg.transferAccountId);
+  if (leg.transferTransactionId != null) return invalid("a pair id without a transfer account");
+  if (leg.categoryId != null) {
+    const bad = checkCategory(state, leg.categoryId);
+    if (bad) return bad;
+    if (!isOnBudget(account.type))
+      return invalid("a tracking or loan account's own transactions carry no category");
+    if (pairedLoan(state, leg.categoryId) !== null) return pairedCategory;
+  }
+  if (leg.payeeId != null) {
+    const missing = checkRef(state.payees, leg.payeeId, state.plan.id, "Payee");
+    if (missing) return missing;
+    if (state.payees.find((p) => p.id === leg.payeeId)?.transferAccountId != null) {
+      return invalid("a transfer payee is set by recording a transfer");
+    }
+  }
+  return null;
+}
+
+function checkSplit(
+  state: PlanState,
+  input: TransactionInput,
+  account: Account,
+): ActionError | null {
+  const parts = input.subtransactions ?? [];
+  if (
+    input.categoryId != null ||
+    input.transferAccountId != null ||
+    input.transferTransactionId != null
+  ) {
+    return invalid("a split's parent carries no category and no transfer: its parts do");
+  }
+  if (parts.length < 2)
+    return { code: "split.parts", message: "a split has at least two parts (FR-016)" };
+  const ids = [
+    input.transactionId,
+    ...parts.flatMap((p) => [p.subtransactionId, p.transferTransactionId ?? []].flat()),
+  ];
+  if (new Set(ids).size !== ids.length)
+    return invalid("every part, and every pair, needs an id of its own");
+  for (const part of parts) {
+    const bad = checkAmount(state, part.amount);
+    if (bad) return bad;
+  }
+  // BigInt: the parts are safe integers, but their running sum need not be.
+  if (parts.reduce((total, p) => total + BigInt(p.amount), 0n) !== BigInt(input.amount)) {
+    return {
+      code: "split.sum",
+      message: "the parts do not add up to the transaction's amount (FR-016)",
+    };
+  }
+  for (const part of parts) {
+    const bad = checkLeg(state, account, { ownId: part.subtransactionId, ...part });
+    if (bad) return bad;
+  }
+  return null;
+}
+
+/** Checks shared by every way of writing a transaction (FR-002, FR-004, FR-014 to FR-017). */
+export function checkTransaction(state: PlanState, input: TransactionInput): ActionError | null {
+  const badAmount = checkAmount(state, input.amount);
+  if (badAmount) return badAmount;
+  if (input.date > state.today) {
+    return {
+      code: "date.future",
+      message: "a transaction after today is a scheduled transaction (FR-014)",
+    };
+  }
+  const account = state.accounts.find((a) => a.id === input.accountId);
+  const missingAccount = checkRef(state.accounts, input.accountId, state.plan.id, "Account");
+  if (missingAccount || account === undefined) return missingAccount;
+  if (input.debtTransactionType != null && !loanAccountTypes.includes(account.type)) {
+    return invalid("only loan accounts carry a debt type (FR-017)");
+  }
+  if (input.subtransactions !== undefined) return checkSplit(state, input, account);
+  if (input.transferTransactionId === input.transactionId)
+    return invalid("a transfer's pair needs an id of its own");
+  return checkLeg(state, account, { ownId: input.transactionId, ...input });
+}
+
+function transferPayee(state: PlanState, accountId: string): string {
+  const payee = state.payees.find((p) => p.transferAccountId === accountId);
+  // createAccount always creates it (FR-015), so a missing one is corrupt state, not input.
+  if (payee === undefined) throw new Error(`account ${accountId} has no transfer payee`);
+  return payee.id;
+}
+
+const onBudget = (state: PlanState, accountId: string) =>
+  state.accounts.some((a) => a.id === accountId && isOnBudget(a.type));
+
+/**
+ * The whole transaction in the other account that pairs a transfer or a transfer part. It
+ * starts uncleared and approved; a whole transfer's pair shares its flag, a part's pair starts
+ * with none (register YR-32, YR-33, lab 2026-12-12).
+ */
+function pairRow(
+  state: PlanState,
+  input: TransactionInput,
+  leg: {
+    amount: number;
+    categoryId: string | null;
+    memo: string | null;
+    flagColor: TransactionInput["flagColor"] | null;
+    otherId: string;
+    pairId: string;
+  },
+): FactChange {
+  return {
+    op: "insert",
+    type: "Transaction",
+    row: {
+      id: leg.pairId,
+      planId: state.plan.id,
+      accountId: leg.otherId,
+      date: input.date,
+      amount: neg(money(leg.amount)),
+      payeeId: transferPayee(state, input.accountId),
+      categoryId: onBudget(state, input.accountId) ? null : leg.categoryId,
+      transferAccountId: input.accountId,
+      transferTransactionId: input.transactionId,
+      memo: leg.memo,
+      cleared: "uncleared",
+      approved: true,
+      debtTransactionType: null,
+      flagColor: leg.flagColor,
+    },
+  };
+}
+
+/** Parent first, then pairs, then parts, so every reference points at a row already written. */
+export function transactionChanges(state: PlanState, input: TransactionInput): FactChange[] {
+  const thisOnBudget = onBudget(state, input.accountId);
+  const otherId = input.transferAccountId ?? null;
+  const pairId = input.transferTransactionId ?? null;
+  const category = input.categoryId ?? null;
+  const parent: FactChange = {
+    op: "insert",
+    type: "Transaction",
+    row: {
+      id: input.transactionId,
+      planId: state.plan.id,
+      accountId: input.accountId,
+      date: input.date,
+      amount: input.amount,
+      payeeId: otherId === null ? (input.payeeId ?? null) : transferPayee(state, otherId),
+      categoryId: otherId === null || thisOnBudget ? category : null,
+      transferAccountId: otherId,
+      transferTransactionId: pairId,
+      memo: input.memo ?? null,
+      cleared: input.cleared,
+      approved: input.approved,
+      debtTransactionType: input.debtTransactionType ?? null,
+      flagColor: input.flagColor ?? null,
+    },
+  };
+  if (otherId !== null && pairId !== null) {
+    const pair = {
+      amount: input.amount,
+      categoryId: category,
+      memo: input.memo ?? null,
+      flagColor: input.flagColor ?? null,
+      otherId,
+      pairId,
+    };
+    return [parent, pairRow(state, input, pair)];
+  }
+  const parts = input.subtransactions ?? [];
+  const pairs: FactChange[] = [];
+  const rows: FactChange[] = [];
+  for (const part of parts) {
+    const partOther = part.transferAccountId ?? null;
+    const partPair = part.transferTransactionId ?? null;
+    const partCategory = part.categoryId ?? null;
+    if (partOther !== null && partPair !== null) {
+      pairs.push(
+        pairRow(state, input, {
+          amount: part.amount,
+          categoryId: partCategory,
+          memo: part.memo ?? null,
+          // Parts carry no flag of their own; how YNAB flags a part's pair is not observed.
+          flagColor: null,
+          otherId: partOther,
+          pairId: partPair,
+        }),
+      );
+    }
+    rows.push({
+      op: "insert",
+      type: "Subtransaction",
+      row: {
+        id: part.subtransactionId,
+        transactionId: input.transactionId,
+        amount: part.amount,
+        categoryId: partOther === null || thisOnBudget ? partCategory : null,
+        transferAccountId: partOther,
+        transferTransactionId: partPair,
+        payeeId: partOther === null ? (part.payeeId ?? null) : transferPayee(state, partOther),
+        memo: part.memo ?? null,
+      },
+    });
+  }
+  return [parent, ...pairs, ...rows];
+}
+
+/** Records a transaction: one category, a transfer and its pair, or a split (FR-014 to FR-017). */
+export const recordTransaction = defineAction<PlanState, TransactionInput>({
+  name: "recordTransaction",
+  input: transactionInput,
+  preconditions: checkTransaction,
+  apply: transactionChanges,
+});
+
+type TransactionRow = RowOf<"Transaction">;
+type Row = Readonly<Record<string, unknown>>;
+
+/** The pair a split part created: it changes only through its split, so the total stays whole. */
+function isSplitPartPair(state: PlanState, id: string): boolean {
+  return state.subtransactions.some((s) => s.transferTransactionId === id);
+}
+
+function findTransaction(state: PlanState, id: string): TransactionRow | ActionError {
+  const missing = checkRef(state.transactions, id, state.plan.id, "Transaction");
+  const tx = state.transactions.find((t) => t.id === id);
+  if (missing || tx === undefined)
+    return missing ?? { code: "ref.missing", message: "no such transaction" };
+  if (isSplitPartPair(state, id)) {
+    return invalid("this transaction pairs part of a split: change it through that split");
+  }
+  return tx;
+}
+
+/** Every row a transaction owns: itself, its parts, and the pairs of it and of its parts. */
+function ownedRows(state: PlanState, tx: TransactionRow) {
+  const parts = state.subtransactions.filter((s) => s.transactionId === tx.id);
+  const pairIds = new Set(
+    [tx.transferTransactionId, ...parts.map((p) => p.transferTransactionId)].filter(
+      (id) => id !== null,
+    ),
+  );
+  return { parts, pairs: state.transactions.filter((t) => pairIds.has(t.id)) };
+}
+
+/** The input that would record this transaction as it stands, to merge an edit into. */
+function currentInput(state: PlanState, tx: TransactionRow): TransactionInput {
+  const { parts, pairs } = ownedRows(state, tx);
+  const pairOf = (id: string | null) => pairs.find((p) => p.id === id);
+  const budgetSideCategory = (own: string | null, pairId: string | null) =>
+    onBudget(state, tx.accountId) ? own : (pairOf(pairId)?.categoryId ?? null);
+  const isTransfer = tx.transferAccountId !== null;
+  return {
+    transactionId: tx.id,
+    accountId: tx.accountId,
+    date: tx.date,
+    amount: tx.amount,
+    payeeId: isTransfer ? null : tx.payeeId,
+    categoryId: isTransfer
+      ? budgetSideCategory(tx.categoryId, tx.transferTransactionId)
+      : tx.categoryId,
+    transferAccountId: tx.transferAccountId,
+    transferTransactionId: tx.transferTransactionId,
+    memo: tx.memo,
+    cleared: tx.cleared,
+    approved: tx.approved,
+    flagColor: tx.flagColor,
+    ...(tx.debtTransactionType === null ? {} : { debtTransactionType: tx.debtTransactionType }),
+    ...(parts.length === 0
+      ? {}
+      : {
+          subtransactions: parts.map((p) => ({
+            subtransactionId: p.id,
+            amount: p.amount,
+            categoryId:
+              p.transferAccountId === null
+                ? p.categoryId
+                : budgetSideCategory(p.categoryId, p.transferTransactionId),
+            payeeId: p.transferAccountId === null ? p.payeeId : null,
+            memo: p.memo,
+            transferAccountId: p.transferAccountId,
+            transferTransactionId: p.transferTransactionId,
+          })),
+        }),
+  };
+}
+
+const transactionPatch = transactionInput
+  .omit({ transactionId: true, subtransactions: true })
+  .partial()
+  .extend({
+    transactionId: f.id().schema,
+    /** Replaces the parts; an empty list makes the transaction whole again. */
+    subtransactions: z.array(partInput).optional(),
+    /**
+     * Memo and flag are stored per side. YNAB's web app writes an edit of them on both sides
+     * (lab YR-32, YR-33); its API writes a flag on one side (lab L-53, 2026-12-12), and a real
+     * plan holds pairs that differ. `sideOnly` writes them on this row alone, as YNAB holds
+     * them: the migration's write. Without it the edit behaves as the web app's.
+     */
+    sideOnly: z.literal(true).optional(),
+  });
+type TransactionPatch = z.infer<typeof transactionPatch>;
+
+function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): TransactionInput {
+  const { subtransactions, ...fields } = patch;
+  // Absent and undefined both mean "unchanged"; null clears. fromEntries loses the key types.
+  // sideOnly says how to write the edit, not what the transaction holds.
+  const defined = Object.fromEntries(
+    Object.entries(fields).filter(([key, value]) => value !== undefined && key !== "sideOnly"),
+  ) as Partial<Omit<TransactionInput, "subtransactions">>;
+  const next: TransactionInput = { ...currentInput(state, tx), ...defined };
+  // Ending a transfer ends its pair, unless the edit names a new one.
+  if (patch.transferAccountId === null && patch.transferTransactionId === undefined) {
+    next.transferTransactionId = null;
+  }
+  if (subtransactions === undefined) return next;
+  if (subtransactions.length > 0) return { ...next, subtransactions };
+  delete next.subtransactions;
+  return next;
+}
+
+/**
+ * What each side of a transfer keeps as its own on an edit. Memo and flag are shared: an edit
+ * on either side shows on both (lab YR-32, 2026-12-12); cleared is each side's own, observed
+ * the same day; approved and debt type are assumed to be, not observed.
+ */
+const pairOwnFields = ["cleared", "approved", "debtTransactionType"] as const;
+
+/**
+ * Turns the rows a transaction owns before and after an edit into the fewest changes:
+ * deletes, then updates of changed fields and inserts. Parts are deleted before their parent:
+ * that foreign key is checked per statement. Pairs may go in any order, since their foreign
+ * keys are checked at commit (store migration 0001).
+ */
+function diff(
+  state: PlanState,
+  before: TransactionRow,
+  after: readonly FactChange[],
+  sideOnly = false,
+): FactChange[] {
+  const { parts, pairs } = ownedRows(state, before);
+  const old = new Map<string, Row>(
+    [before, ...pairs, ...parts].map((r) => [r.id, r as unknown as Row]),
+  );
+  const keep = new Set(after.map((c) => (c.op === "insert" ? String(c.row["id"]) : "")));
+  const deletes: FactChange[] = [
+    ...parts
+      .filter((p) => !keep.has(p.id))
+      .map((p): FactChange => ({ op: "delete", type: "Subtransaction", key: { id: p.id } })),
+    ...[before, ...pairs]
+      .filter((t) => !keep.has(t.id))
+      .map((t): FactChange => ({ op: "delete", type: "Transaction", key: { id: t.id } })),
+  ];
+  const writes: FactChange[] = [];
+  for (const change of after) {
+    if (change.op !== "insert") continue;
+    const id = String(change.row["id"]);
+    const prior = old.get(id);
+    if (prior === undefined) {
+      writes.push(change);
+      continue;
+    }
+    const isPair = pairs.some((p) => p.id === id);
+    // Its role after the edit decides: a split part's pair keeps its own flag, also when it
+    // was a whole transfer's pair before; a whole transfer's pair shares the flag.
+    const ofPart = after.some(
+      (c) =>
+        c.op === "insert" && c.type === "Subtransaction" && c.row["transferTransactionId"] === id,
+    );
+    const row: Record<string, unknown> = { ...change.row };
+    if (isPair) for (const field of pairOwnFields) row[field] = prior[field];
+    // A split part's pair keeps its flag; the part has none to share (lab YR-33, 2026-12-12).
+    if (ofPart) row["flagColor"] = prior["flagColor"];
+    if (sideOnly && isPair) {
+      row["memo"] = prior["memo"];
+      row["flagColor"] = prior["flagColor"];
+    }
+    const changed = Object.entries(row).filter(([key, value]) => prior[key] !== value);
+    if (changed.length > 0)
+      writes.push({ op: "update", type: change.type, row: { id, ...Object.fromEntries(changed) } });
+  }
+  return [...deletes, ...writes];
+}
+
+/**
+ * What may change on a split part's pair; the rest changes through its split (YR-33). Its debt
+ * type is its own, as on a whole transfer's side (pairOwnFields): assumed, not observed in YNAB.
+ */
+const partPairFields = new Set([
+  "transactionId",
+  "memo",
+  "cleared",
+  "approved",
+  "flagColor",
+  "debtTransactionType",
+]);
+
+/**
+ * An edit of a split part's pair, as YNAB allows it (lab YR-33, 2026-12-12): its memo, shared
+ * with the part, and its own cleared and flag. Approved is assumed to be its own, not observed.
+ */
+function partPairEdit(state: PlanState, patch: TransactionPatch): FactChange[] {
+  const pair = state.transactions.find((t) => t.id === patch.transactionId);
+  const part = state.subtransactions.find((p) => p.transferTransactionId === patch.transactionId);
+  if (pair === undefined || part === undefined) throw new Error("not a split part's pair");
+  const prior = pair as unknown as Row;
+  const changed = Object.entries(patch).filter(
+    ([key, value]) =>
+      key !== "transactionId" && key !== "sideOnly" && value !== undefined && prior[key] !== value,
+  );
+  const changes: FactChange[] = [];
+  if (changed.length > 0) {
+    changes.push({
+      op: "update",
+      type: "Transaction",
+      row: { id: pair.id, ...Object.fromEntries(changed) },
+    });
+  }
+  if (patch.sideOnly !== true && patch.memo !== undefined && patch.memo !== part.memo) {
+    changes.push({ op: "update", type: "Subtransaction", row: { id: part.id, memo: patch.memo } });
+  }
+  return changes;
+}
+
+/** Edits a transaction, its parts and its pairs together (FR-015, FR-016, FR-017). */
+export const updateTransaction = defineAction<PlanState, TransactionPatch>({
+  name: "updateTransaction",
+  input: transactionPatch,
+  preconditions: (state, patch) => {
+    if (isSplitPartPair(state, patch.transactionId)) {
+      const pair = state.transactions.find((t) => t.id === patch.transactionId) as unknown as Row;
+      // A field resent at its current value changes nothing, so a client may send the whole row.
+      const locked = Object.entries(patch).filter(
+        ([key, value]) =>
+          value !== undefined &&
+          key !== "sideOnly" &&
+          !partPairFields.has(key) &&
+          pair[key] !== value,
+      );
+      return locked.length === 0
+        ? checkRef(state.transactions, patch.transactionId, state.plan.id, "Transaction")
+        : invalid(
+            `${locked.map(([key]) => key).join(", ")} of a split part's pair change through its split`,
+          );
+    }
+    const tx = findTransaction(state, patch.transactionId);
+    if ("code" in tx) return tx;
+    return checkTransaction(state, merged(state, tx, patch));
+  },
+  apply: (state, patch) => {
+    if (isSplitPartPair(state, patch.transactionId)) return partPairEdit(state, patch);
+    const tx = findTransaction(state, patch.transactionId);
+    if ("code" in tx) throw new Error(tx.message);
+    return diff(
+      state,
+      tx,
+      transactionChanges(state, merged(state, tx, patch)),
+      patch.sideOnly === true,
+    );
+  },
+});
+
+/** Deletes a transaction with its parts and every pair they made (FR-015, FR-016). */
+export const deleteTransaction = defineAction<PlanState, { transactionId: string }>({
+  name: "deleteTransaction",
+  input: z.object({ transactionId: f.id().schema }),
+  preconditions: (state, input) => {
+    const tx = findTransaction(state, input.transactionId);
+    return "code" in tx ? tx : null;
+  },
+  apply: (state, input) => {
+    const tx = findTransaction(state, input.transactionId);
+    if ("code" in tx) throw new Error(tx.message);
+    return diff(state, tx, []);
+  },
+});

@@ -1,0 +1,1 @@
+ALTER TABLE "operations" ALTER COLUMN "plan_id" DROP NOT NULL;

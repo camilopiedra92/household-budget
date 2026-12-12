@@ -1,0 +1,172 @@
+import { describe, expect, it } from "vitest";
+import { planFacts } from "../engine/facts-builder.ts";
+import { stateOf } from "../engine/state.ts";
+import { money } from "../money/money.ts";
+import type { PlanState } from "../ontology/objects.ts";
+import { yearMonth } from "../time/time.ts";
+import { createAccount, deleteAccount, updateAccount } from "./accounts.ts";
+import { runAction, type FactChange } from "./define.ts";
+
+const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+const create = (overrides: Record<string, unknown> = {}) => ({
+  accountId: uuid(1),
+  name: "Visa",
+  type: "creditCard",
+  transferPayeeId: uuid(2),
+  paymentCategoryId: uuid(3),
+  paymentGroupId: uuid(4),
+  ...overrides,
+});
+const inserted = (changes: readonly FactChange[], type: string) =>
+  changes.filter((c) => c.op === "insert" && c.type === type);
+
+describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
+  it("gives a credit card and a line of credit exactly one payment category each (FR-006)", () => {
+    for (const type of ["creditCard", "lineOfCredit"]) {
+      const result = runAction(createAccount, stateOf(planFacts().build()), create({ type }));
+      if (!result.ok) throw new Error(result.error.message);
+      const payment = inserted(result.changes, "Category");
+      expect(payment).toHaveLength(1);
+      expect(payment[0]).toMatchObject({
+        row: { kind: "creditCardPayment", linkedAccountId: uuid(1) },
+      });
+      expect(inserted(result.changes, "Payee")).toMatchObject([
+        { row: { transferAccountId: uuid(1) } },
+      ]);
+    }
+  });
+
+  it("gives a checking account a transfer payee and no payment category", () => {
+    const result = runAction(
+      createAccount,
+      stateOf(planFacts().build()),
+      create({ type: "checking", paymentCategoryId: undefined }),
+    );
+    expect(result.ok && inserted(result.changes, "Category")).toEqual([]);
+  });
+
+  it("refuses loan details on a non-loan account (FR-005)", () => {
+    const loanDetails = { interestRates: {}, minimumPayments: {}, escrowAmounts: {} };
+    const result = runAction(
+      createAccount,
+      stateOf(planFacts().build()),
+      create({ type: "checking", loanDetails }),
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+  });
+
+  it("refuses a name already used by an open account, and allows it once that account is closed (Account.name)", () => {
+    const open = stateOf(planFacts().account("existing", "checking").build());
+    expect(runAction(createAccount, open, create({ name: "existing" }))).toMatchObject({
+      ok: false,
+      error: { code: "name.taken" },
+    });
+    const facts = planFacts().account("existing", "checking").build();
+    const closed = stateOf({
+      ...facts,
+      accounts: facts.accounts.map((a) => ({ ...a, closed: true })),
+    });
+    expect(runAction(createAccount, closed, create({ name: "existing" })).ok).toBe(true);
+  });
+
+  it("deletes an account with its transfer payee, its payment category and that category's movements", () => {
+    const card = uuid(10);
+    const facts = planFacts().account(card, "creditCard").build();
+    const state = {
+      ...stateOf(facts),
+      payees: [
+        {
+          id: "payee-card",
+          planId: "plan",
+          name: "Transfer : card",
+          transferAccountId: card,
+          hidden: false,
+        },
+      ],
+      moneyMovements: [
+        {
+          id: "mm1",
+          planId: "plan",
+          month: yearMonth("2026-03"),
+          fromCategoryId: null,
+          toCategoryId: `pay-${card}`,
+          amount: money(1000),
+          movedAt: "2026-03-01T00:00:00.000Z",
+          note: null,
+          groupId: null,
+          performedBy: null,
+          source: "manual_assign" as const,
+        },
+      ],
+    } as PlanState;
+    const result = runAction(deleteAccount, state, { accountId: card });
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.changes.map((c) => `${c.op} ${c.type}`)).toEqual([
+      "delete MoneyMovement",
+      "delete Category",
+      "delete Payee",
+      "delete Account",
+    ]);
+  });
+
+  it("refuses to delete an account while a transaction refers to it (delete.referenced)", () => {
+    const checking = uuid(11);
+    const state = stateOf(
+      planFacts()
+        .account(checking, "checking")
+        .transaction(checking, "2026-03-01", 1000, "rta")
+        .build(),
+    );
+    expect(runAction(deleteAccount, state, { accountId: checking })).toMatchObject({
+      ok: false,
+      error: { code: "delete.referenced" },
+    });
+  });
+
+  it("refuses to reopen an account whose name an open account now uses (review F3)", () => {
+    const old = uuid(14);
+    const fresh = uuid(15);
+    const facts = planFacts().account(old, "savings").account(fresh, "savings").build();
+    const state = stateOf({
+      ...facts,
+      accounts: facts.accounts.map((a) =>
+        a.id === old ? { ...a, name: "Savings", closed: true } : { ...a, name: "Savings" },
+      ),
+    });
+    expect(runAction(updateAccount, state, { accountId: old, closed: false })).toMatchObject({
+      ok: false,
+      error: { code: "name.taken" },
+    });
+    expect(
+      runAction(updateAccount, state, { accountId: old, closed: false, name: "Old savings" }).ok,
+    ).toBe(true);
+  });
+
+  it("closes and renames an account, keeping the name rule", () => {
+    const a = uuid(12);
+    const b = uuid(13);
+    const state = stateOf(planFacts().account(a, "checking").account(b, "savings").build());
+    expect(runAction(updateAccount, state, { accountId: a, closed: true }).ok).toBe(true);
+    expect(runAction(updateAccount, state, { accountId: a, name: b })).toMatchObject({
+      ok: false,
+      error: { code: "name.taken" },
+    });
+    expect(runAction(updateAccount, state, { accountId: uuid(99), closed: true })).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing" },
+    });
+  });
+
+  it("renames a card's payment category with the card, as YNAB does (YR-34, lab 2026-12-12)", () => {
+    const card = uuid(14);
+    const state = stateOf(planFacts().account(card, "creditCard").build());
+    const result = runAction(updateAccount, state, { accountId: card, name: "Gold" });
+    expect(result.ok && result.changes).toContainEqual({
+      op: "update",
+      type: "Category",
+      row: { id: `pay-${card}`, name: "Gold" },
+    });
+    const note = runAction(updateAccount, state, { accountId: card, note: "x" });
+    expect(note.ok && note.changes.filter((c) => c.type === "Category")).toEqual([]);
+  });
+});

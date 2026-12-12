@@ -1,0 +1,217 @@
+import {
+  applyChanges,
+  objectTypes,
+  type FactChange,
+  type PlanContents,
+  schemaOf,
+  type ObjectTypeName,
+  isoDate,
+  type PlanFacts,
+  type PlanState,
+  type RowOf,
+} from "@ynab-v2/domain";
+import { eq, getTableColumns, inArray } from "drizzle-orm";
+import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
+import type { Database, Envelope, StateLoader, Transaction } from "./apply.ts";
+import { tables } from "./schema.ts";
+
+function column(table: PgTable, name: string): AnyPgColumn {
+  const found = getTableColumns(table)[name];
+  if (found === undefined) throw new Error(`no column ${name}`);
+  return found;
+}
+
+/** Postgres returns `2026-12-12 11:06:32+00`; the ontology stores ISO 8601. */
+function normaliseTimestamps(
+  type: ObjectTypeName,
+  row: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = { ...row };
+  for (const [field, spec] of Object.entries(objectTypes[type].fields)) {
+    const value = out[field];
+    if (spec.column === "timestamp" && typeof value === "string") {
+      out[field] = new Date(value).toISOString();
+    }
+  }
+  return out;
+}
+
+/** Every stored row passes back through its ontology schema, so a bad row fails loudly. */
+function parseRows<N extends ObjectTypeName>(
+  type: N,
+  rows: readonly Record<string, unknown>[],
+): RowOf<N>[] {
+  const schema = schemaOf(type);
+  return rows.map((row) => schema.parse(normaliseTimestamps(type, row)) as RowOf<N>);
+}
+
+async function rowsOf(db: Database | Transaction, type: ObjectTypeName, planId: string) {
+  const table = tables[type];
+  return (await db
+    .select()
+    .from(table)
+    .where(eq(column(table, "planId"), planId))) as Record<string, unknown>[];
+}
+
+/** Loads every fact of one plan, and nothing of any other plan (FR-004). */
+export async function loadPlanFacts(
+  db: Database | Transaction,
+  planId: string,
+): Promise<PlanFacts> {
+  const [plan] = parseRows(
+    "Plan",
+    (await db
+      .select()
+      .from(tables.Plan)
+      .where(eq(column(tables.Plan, "id"), planId))) as Record<string, unknown>[],
+  );
+  if (plan === undefined) throw new Error(`no plan ${planId}`);
+  const transactions = parseRows("Transaction", await rowsOf(db, "Transaction", planId));
+  const transactionIds = transactions.map((t) => t.id);
+  const subtransactions =
+    transactionIds.length === 0
+      ? []
+      : parseRows(
+          "Subtransaction",
+          (await db
+            .select()
+            .from(tables.Subtransaction)
+            .where(
+              inArray(column(tables.Subtransaction, "transactionId"), transactionIds),
+            )) as Record<string, unknown>[],
+        );
+  return {
+    plan,
+    accounts: parseRows("Account", await rowsOf(db, "Account", planId)),
+    categoryGroups: parseRows("CategoryGroup", await rowsOf(db, "CategoryGroup", planId)),
+    categories: parseRows("Category", await rowsOf(db, "Category", planId)),
+    payees: parseRows("Payee", await rowsOf(db, "Payee", planId)),
+    transactions,
+    subtransactions,
+    assignments: parseRows("Assignment", await rowsOf(db, "Assignment", planId)),
+  };
+}
+
+/** Today's date in a time zone, as YYYY-MM-DD (en-CA formats dates that way). */
+function todayIn(timeZone: string, now: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+/**
+ * The loader for every PlanState Action: the plan's facts and history, today in the plan's
+ * time zone (FR-014), and the actor the server authenticated. The clock is a parameter so
+ * tests fix it; the domain itself reads none (constitution IV).
+ */
+export function planStateLoader(clock: () => Date): StateLoader<PlanState> {
+  return async (tx: Transaction, envelope: Envelope): Promise<PlanState> => {
+    const { planId } = envelope;
+    // Wiring, not input: an Action on a plan is always sent with that plan's id.
+    if (planId === null) throw new Error("a plan Action was sent without a plan");
+    const plans = held.get(tx) ?? new Map<string, PlanContents>();
+    held.set(tx, plans);
+    const stored = plans.get(planId) ?? (await readPlanState(tx, planId));
+    plans.set(planId, stored);
+    return {
+      ...stored,
+      today: isoDate(todayIn(stored.plan.timeZone, clock())),
+      actor: envelope.actor,
+    };
+  };
+}
+
+/**
+ * The plans read in each open transaction, kept current by `keepCurrent` as each Action's
+ * changes are written: a batch reads a plan once instead of once per Action, which made a
+ * full migration quadratic (307 s for the archived plan, observed 2026-12-12; SC-006).
+ * Keyed by the transaction object, so it ends with it, committed or rolled back.
+ */
+const held = new WeakMap<Transaction, Map<string, PlanContents>>();
+
+/**
+ * Brings a plan held in `tx` up to date with the changes an Action on it just wrote, as the
+ * database now stores them. Every write in a transaction is an Action on its envelope's plan
+ * (FR-004), and `applyOne` calls this after each, so a held plan never falls behind.
+ */
+export function keepCurrent(
+  tx: Transaction,
+  planId: string | null,
+  changes: readonly FactChange[],
+): void {
+  const plans = held.get(tx);
+  const stored = planId === null ? undefined : plans?.get(planId);
+  if (plans === undefined || planId === null || stored === undefined) return;
+  plans.set(planId, applyChanges(stored, changes.map(asStored)));
+}
+
+/**
+ * A change's row as a read returns it: a timestamp comes back as ISO 8601 with milliseconds.
+ * Actions write whole rows, so no column is left to a default (the schema has none).
+ */
+function asStored(change: FactChange): FactChange {
+  if (change.op === "delete") return change;
+  const fields = objectTypes[change.type].fields as Record<string, { column: string }>;
+  const row: Record<string, unknown> = { ...change.row };
+  for (const [field, spec] of Object.entries(fields)) {
+    const value = row[field];
+    if (spec.column === "timestamp" && typeof value === "string")
+      row[field] = new Date(value).toISOString();
+  }
+  return { ...change, row };
+}
+
+/** Reads one plan's facts and history from the database. */
+export async function readPlanState(
+  tx: Database | Transaction,
+  planId: string,
+): Promise<PlanContents> {
+  const facts = await loadPlanFacts(tx, planId);
+  return {
+    ...facts,
+    moneyMovements: parseRows("MoneyMovement", await rowsOf(tx, "MoneyMovement", planId)),
+    moneyMovementGroups: parseRows(
+      "MoneyMovementGroup",
+      await rowsOf(tx, "MoneyMovementGroup", planId),
+    ),
+    monthNotes: parseRows("MonthNote", await rowsOf(tx, "MonthNote", planId)),
+    members: parseRows("PlanMember", await rowsOf(tx, "PlanMember", planId)),
+    migrationSource:
+      parseRows("MigrationSource", await rowsOf(tx, "MigrationSource", planId))[0] ?? null,
+  };
+}
+
+/** A plan's state as its Actions see it, or null when no such plan is stored. */
+export async function findPlanState(
+  db: Database,
+  planId: string,
+  actor: string,
+  clock: () => Date,
+): Promise<PlanState | null> {
+  return db.transaction(async (tx) => {
+    const [found] = await tx
+      .select({ id: column(tables.Plan, "id") })
+      .from(tables.Plan)
+      .where(eq(column(tables.Plan, "id"), planId));
+    if (found === undefined) return null;
+    return planStateLoader(clock)(tx, { operationId: planId, planId, actor, input: null });
+  });
+}
+
+/** Whether a person with this id exists. */
+export async function personExists(db: Database, personId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: column(tables.Person, "id") })
+    .from(tables.Person)
+    .where(eq(column(tables.Person, "id"), personId));
+  return rows.length > 0;
+}
+
+/** The server knowledge a migrated plan was last brought to, or null when it was never migrated. */
+export async function migratedKnowledge(db: Database, planId: string): Promise<number | null> {
+  const [source] = parseRows("MigrationSource", await rowsOf(db, "MigrationSource", planId));
+  return source?.serverKnowledge ?? null;
+}

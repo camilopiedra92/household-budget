@@ -1,0 +1,17 @@
+{
+  "name": "@ynab-v2/ynab-lab",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ynab-v2/domain": "workspace:*",
+    "@ynab-v2/ynab-api": "workspace:*",
+    "ynab": "~5.1.0",
+    "zod": "~4.6.7"
+  },
+  "scripts": {
+    "ynab-lab": "node --env-file=../../local-data/.env src/cli.ts"
+  }
+}

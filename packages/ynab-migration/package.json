@@ -1,0 +1,21 @@
+{
+  "name": "@ynab-v2/ynab-migration",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ynab-v2/domain": "workspace:*",
+    "@ynab-v2/ynab-api": "workspace:*",
+    "ynab": "~5.1.0",
+    "zod": "~4.6.7",
+    "@ynab-v2/store": "workspace:*"
+  },
+  "scripts": {
+    "parity:ynab-info": "node scripts/parity-ynab-info.ts",
+    "migrate": "node --env-file=../../local-data/.env src/main.ts migrate",
+    "ynab-snapshot": "node --env-file=../../local-data/.env src/main.ts ynab-snapshot",
+    "reconcile": "node --env-file=../../local-data/.env src/main.ts reconcile"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@ynab-v2/store",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "~0.6.3",
+    "@ynab-v2/domain": "workspace:*",
+    "drizzle-orm": "~0.45.4",
+    "zod": "~4.6.7"
+  },
+  "devDependencies": {
+    "drizzle-kit": "~0.31.11",
+    "vitest": "~5.1.2"
+  },
+  "scripts": {
+    "db:generate": "drizzle-kit generate",
+    "db:verify": "drizzle-kit generate && git diff --exit-code -- drizzle && test -z \"$(git ls-files --others --exclude-standard -- drizzle)\""
+  }
+}
