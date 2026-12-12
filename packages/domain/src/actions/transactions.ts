@@ -734,9 +734,22 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
       const pair = state.transactions.find((t) => t.id === patch.transactionId);
       if (accountId === undefined || accountId === pair?.accountId) return partPairEdit(state, own);
       const { split, input } = movedPartPair(state, patch.transactionId, accountId);
+      // A type given with the move is written in the new account even when it equals the old
+      // one: partPairEdit compares with the row before the move, which the move's rule rewrote.
+      const given: FactChange[] =
+        patch.debtTransactionType === undefined
+          ? []
+          : [
+              {
+                op: "update",
+                type: "Transaction",
+                row: { id: patch.transactionId, debtTransactionType: patch.debtTransactionType },
+              },
+            ];
       return oneUpdatePerRow([
         ...diff(state, split, transactionChanges(state, input)),
         ...partPairEdit(state, own),
+        ...given,
       ]);
     }
     const tx = findTransaction(state, patch.transactionId);

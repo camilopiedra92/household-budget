@@ -483,6 +483,23 @@ describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () =>
     });
   });
 
+  // Re-check of the F2 fix: a type given with the move is written even when it equals the
+  // pair's value before the move, none included.
+  it("writes a debt type given with a move that equals the pair's old one, none included", () => {
+    const pairRow = (st: ReturnType<typeof state>) =>
+      st.transactions.find((t) => t.id === partPair);
+    const moveNone = runAction(updateTransaction, state(), {
+      transactionId: partPair,
+      accountId: loan,
+      debtTransactionType: null,
+    });
+    if (!moveNone.ok) throw new Error(moveNone.error.message);
+    expect(pairRow(applyChanges(state(), moveNone.changes))).toMatchObject({
+      accountId: loan,
+      debtTransactionType: null,
+    });
+  });
+
   it("refuses to move a split part's pair into the split's own account (YR-33)", () => {
     expect(
       runAction(updateTransaction, state(), { transactionId: partPair, accountId: checking }),
