@@ -201,8 +201,10 @@ export class CardLedger {
    * - Into the card from a budget account: a payment, which lowers the payment category by
    *   all of it, even past zero (YR-5, L-2); what it adds beyond the card's debt also reaches
    *   Ready to Assign this month, all of it on a card that owes nothing (L-38, L-45).
-   * - Out of a card that owes money, into a budget account or into a card not in debt: income
-   *   to Ready to Assign, the payment categories untouched (L-7).
+   * - Out of a card: its credit first, then new debt (L-42). Into a budget account, credit
+   *   changes nothing (L-32) and new debt arrives as income to Ready to Assign (L-7). Into a
+   *   card, credit pays it like cash (L-43); new debt arrives as income into a card that owes
+   *   nothing (L-7) and moves untouched into one that owes at least as much (L-33).
    * Anything else is unobserved (C-7).
    */
   private transfer(
@@ -221,12 +223,21 @@ export class CardLedger {
       cashPaid(card, t.amount);
       return positive(sub(t.amount, positive(neg(balance)), `card ${card}`));
     }
-    if (balance > 0) throw new UnsettledRule("C-7", `money out of card ${card} while in credit`);
     if (!this.onBudget.has(t.other))
       throw new UnsettledRule("C-7", `uncategorised transfer from card ${card} off budget`);
-    if (this.cards.has(t.other) && this.openingBalance(t.other, date) < 0)
-      throw new UnsettledRule("C-7", `transfer from card ${card} into card ${t.other} in debt`);
-    return neg(t.amount);
+    const out = neg(t.amount);
+    const fromCredit = min(out, positive(balance));
+    const newDebt = sub(out, fromCredit, `card ${card}`);
+    if (!this.cards.has(t.other)) return newDebt;
+    const owed = positive(neg(this.openingBalance(t.other, date)));
+    if (newDebt === ZERO) {
+      move(t.other, neg(out));
+      cashPaid(t.other, out);
+      return positive(sub(out, owed, `card ${t.other}`));
+    }
+    if (fromCredit === ZERO && owed === ZERO) return newDebt;
+    if (fromCredit === ZERO && owed >= newDebt) return ZERO;
+    throw new UnsettledRule("C-7", `transfer from card ${card} into card ${t.other}`);
   }
 
   /**

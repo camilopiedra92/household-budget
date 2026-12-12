@@ -330,6 +330,45 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect(r.readyToAssignDelta).toBe(150_000);
   });
 
+  it("money out of a card's credit changes nothing; beyond it, it arrives in Ready to Assign (C-7, L-32, L-42)", () => {
+    const inCredit = () => plan().transaction("A", "2026-12-01", 50_000, "P");
+    const within = read(transfer(inCredit(), "A", "checking", 20_000, "2026-12-05"));
+    expect([within.available("P"), within.paymentActivity("A"), within.readyToAssignDelta]).toEqual(
+      [50_000, 0, 0],
+    );
+    expect(within.nextReadyToAssignDelta).toBe(0);
+    const beyond = read(transfer(inCredit(), "A", "checking", 80_000, "2026-12-05"));
+    expect([beyond.available("P"), beyond.paymentActivity("A")]).toEqual([50_000, 0]);
+    expect([beyond.readyToAssignDelta, beyond.nextReadyToAssignDelta]).toEqual([30_000, 30_000]);
+  });
+
+  it("debt moved from a card at 0 into a card that owes it touches nothing (C-7, L-33)", () => {
+    const r = read(
+      transfer(plan().transaction("B", "2026-12-01", -50_000, "X"), "A", "B", 20_000, "2026-12-05"),
+    );
+    expect([r.available("X"), r.paymentActivity("A"), r.paymentActivity("B")]).toEqual([
+      -50_000, 0, 0,
+    ]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, 0]);
+  });
+
+  it("a card's credit sent into a card in debt pays it like cash (C-7, L-43)", () => {
+    const r = read(
+      transfer(
+        plan()
+          .transaction("A", "2026-12-01", 50_000, "P")
+          .transaction("B", "2026-12-01", -50_000, "X"),
+        "A",
+        "B",
+        20_000,
+        "2026-12-05",
+      ),
+    );
+    expect([r.available("P"), r.available("X")]).toEqual([50_000, -50_000]);
+    expect([r.paymentActivity("A"), r.paymentActivity("B")]).toEqual([0, -20_000]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -20_000]);
+  });
+
   it("a card's starting debt filed under Ready to Assign is not income and funds nothing (L-8, L-31)", () => {
     const r = read(plan().transaction("A", "2026-12-12", -200_000, "rta"));
     expect([r.paymentActivity("A"), r.available("uncategorized"), r.readyToAssignDelta]).toEqual([
@@ -340,12 +379,20 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
   it("refuses to guess what the lab has not observed (constitution VI)", () => {
     const cases: [string, (b: FactsBuilder) => FactsBuilder][] = [
       [
-        "money out of a card in credit",
-        (b) => transfer(b.transaction("A", "2026-12-01", 50_000, "P"), "A", "checking", 20_000),
+        "a card's credit and new debt together into another card",
+        (b) =>
+          transfer(
+            b
+              .transaction("A", "2026-12-01", 10_000, "P")
+              .transaction("B", "2026-12-01", -50_000, "X"),
+            "A",
+            "B",
+            30_000,
+          ),
       ],
       [
-        "a transfer into a card in debt from another card",
-        (b) => transfer(b.transaction("B", "2026-12-01", -50_000, "X"), "A", "B", 20_000),
+        "debt moved into a card that owes less than it",
+        (b) => transfer(b.transaction("B", "2026-12-01", -10_000, "X"), "A", "B", 30_000),
       ],
       [
         "income to Ready to Assign on a card on a date with spending",
