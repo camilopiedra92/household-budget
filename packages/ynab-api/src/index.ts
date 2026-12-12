@@ -1,4 +1,4 @@
-import { Configuration, type Middleware } from "ynab";
+import { Configuration, FetchError, type Middleware } from "ynab";
 
 /**
  * What the Lab (the only writer) and the migration (read-only) share to talk to the YNAB API:
@@ -29,10 +29,16 @@ export class YnabApiError extends Error {
 
 const rateLimit: Middleware = {
   post: (context) => {
-    if (context.response.status === 429) {
-      const header = context.response.headers.get("retry-after");
+    const { status, headers } = context.response;
+    if (status === 429) {
+      const header = headers.get("retry-after");
       const seconds = header === null ? Number.NaN : Number(header);
       throw new RateLimited(Number.isFinite(seconds) ? seconds : null);
+    }
+    // A gateway's error page carries no YNAB error body; the SDK would fail parsing it as
+    // JSON, indistinguishable from a bug.
+    if (status >= 500 && !(headers.get("content-type") ?? "").includes("json")) {
+      throw new YnabApiError(String(status), `YNAB answered HTTP ${String(status)}`);
     }
     return Promise.resolve(context.response);
   },
@@ -43,8 +49,23 @@ export async function call<T>(request: () => Promise<T>): Promise<T> {
   try {
     return await request();
   } catch (error) {
+    // A network failure reaches no YNAB at all. Its cause names the failure (a reset, a DNS
+    // error); the request, and so the token, is never in it.
+    if (error instanceof FetchError) {
+      const cause: unknown = error.cause;
+      const detail =
+        cause instanceof Error
+          ? cause.cause instanceof Error
+            ? cause.cause.message
+            : cause.message
+          : "";
+      throw new YnabApiError(
+        "network",
+        `could not reach YNAB${detail === "" ? "" : `: ${detail}`}`,
+      );
+    }
     // The SDK throws YNAB's error body on a non-2xx response; keep only its id, name and
-    // detail. Anything else (a network failure, a bug) propagates unchanged.
+    // detail. Anything else (a bug) propagates unchanged.
     const body =
       typeof error === "object" && error !== null && "error" in error
         ? (error as { error: { id?: string; name?: string; detail?: string } }).error

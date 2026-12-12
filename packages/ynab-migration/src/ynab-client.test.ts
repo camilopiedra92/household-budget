@@ -151,6 +151,31 @@ describe("YNAB reader (T040, FR-027)", () => {
     expect((error as RateLimited).retryAfterSeconds).toBe(120);
   });
 
+  // contracts/migration-cli.md: exit 2 when the YNAB API failed. A failure that brings no
+  // YNAB error body escaped as an uncaught error (exit 1, a stack trace) before; seen twice on
+  // 2026-12-12 on a first request after a pause.
+  it("reports a network failure as a YNAB API failure", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.reject(new TypeError("fetch failed")),
+    );
+    const error = await createYnabReader({ token, fetch })
+      .plan(plan)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(YnabApiError);
+    expect((error as Error).message).toMatch(/could not reach YNAB/);
+  });
+
+  it("reports a server error without YNAB's error body as a YNAB API failure", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(new Response("<html>Bad Gateway</html>", { status: 502 })),
+    );
+    const error = await createYnabReader({ token, fetch })
+      .plan(plan)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(YnabApiError);
+    expect((error as Error).message).toMatch(/HTTP 502/);
+  });
+
   it("issues only GET requests (FR-027)", async () => {
     const { fetch, requests } = recordingYnab();
     const reader = createYnabReader({ token, fetch });
