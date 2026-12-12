@@ -1,6 +1,7 @@
 import { add, ZERO, type Money } from "../money/money.ts";
 import type { PlanFacts } from "../ontology/objects.ts";
 import { addMonths, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
+import { categoryFlows } from "./activity.ts";
 
 /**
  * The budgeting engine's month figures (research R8). Pure: every input is a fact or `today`.
@@ -52,10 +53,9 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
   for (const a of facts.assignments) assigned.set(key(a.month, a.categoryId), a.amount);
 
   const activity = new Map<string, Money>();
-  for (const t of facts.transactions) {
-    if (t.categoryId === null) continue;
-    const k = key(monthOf(t.date), t.categoryId);
-    activity.set(k, add(activity.get(k) ?? ZERO, t.amount, `category ${t.categoryId}`));
+  for (const flow of categoryFlows(facts)) {
+    const k = key(monthOf(flow.date), flow.categoryId);
+    activity.set(k, add(activity.get(k) ?? ZERO, flow.amount, `category ${flow.categoryId}`));
   }
 
   // The Ready to Assign inflow category holds no available amount: its amounts feed Ready to
