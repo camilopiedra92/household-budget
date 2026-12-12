@@ -169,4 +169,27 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
     const note = runAction(updateAccount, state, { accountId: card, note: "x" });
     expect(note.ok && note.changes.filter((c) => c.type === "Category")).toEqual([]);
   });
+
+  // YNAB renames the account's transfer payee with it: "Transfer : <new name>" (lab session 8,
+  // 2026-12-12, web app rename read through the API's payees).
+  it("renames the account's transfer payee with it (YR-36)", () => {
+    const account = uuid(15);
+    const facts = planFacts().account(account, "otherAsset").build();
+    const payee = {
+      id: uuid(16),
+      planId: facts.plan.id,
+      name: "Transfer : Old",
+      transferAccountId: account,
+      hidden: false,
+    };
+    const state = stateOf({ ...facts, payees: [payee] });
+    const result = runAction(updateAccount, state, { accountId: account, name: "Brokerage" });
+    expect(result.ok && result.changes).toContainEqual({
+      op: "update",
+      type: "Payee",
+      row: { id: uuid(16), name: "Transfer : Brokerage" },
+    });
+    const note = runAction(updateAccount, state, { accountId: account, note: "x" });
+    expect(note.ok && note.changes.filter((c) => c.type === "Payee")).toEqual([]);
+  });
 });
