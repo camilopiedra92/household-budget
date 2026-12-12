@@ -194,3 +194,40 @@ export const setMonthNote = defineAction<PlanState, { month: YearMonth; note: st
     ];
   },
 });
+
+const memberInput = z.strictObject({ personId: f.id().schema });
+type MemberInput = z.infer<typeof memberInput>;
+
+/** Only the owner changes who shares the plan (FR-003, data-model PlanMember). */
+const ownerOnly = (state: PlanState) =>
+  state.actor === state.plan.ownerId
+    ? null
+    : { code: "membership.notOwner" as const, message: "only the plan's owner changes membership" };
+
+const isMember = (state: PlanState, personId: string): boolean =>
+  personId === state.plan.ownerId || state.members.some((m) => m.personId === personId);
+
+export const addMember = defineAction<PlanState, MemberInput>({
+  name: "addMember",
+  input: memberInput,
+  // The owner is in the plan without a member row, so adding them is refused like a repeat.
+  preconditions: (state, input) =>
+    ownerOnly(state) ??
+    (isMember(state, input.personId) ? { code: "id.taken", message: "already in the plan" } : null),
+  apply: (state, input) => [
+    { op: "insert", type: "PlanMember", row: { planId: state.plan.id, personId: input.personId } },
+  ],
+});
+
+export const removeMember = defineAction<PlanState, MemberInput>({
+  name: "removeMember",
+  input: memberInput,
+  preconditions: (state, input) =>
+    ownerOnly(state) ??
+    (state.members.some((m) => m.personId === input.personId)
+      ? null
+      : { code: "ref.missing", message: "not a member of the plan" }),
+  apply: (state, input) => [
+    { op: "delete", type: "PlanMember", key: { planId: state.plan.id, personId: input.personId } },
+  ],
+});

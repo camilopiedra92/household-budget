@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { runAction } from "./define.ts";
-import { createPlan } from "./plan.ts";
+import { planFacts } from "../engine/facts-builder.ts";
+import { stateOf } from "../engine/state.ts";
+import { addMember, createPlan, removeMember } from "./plan.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const input = (n: number, overrides: Record<string, unknown> = {}) => ({
@@ -62,6 +64,65 @@ describe("createPlan (FR-001, FR-002, data-model Plan)", () => {
     expect(runAction(createPlan, null, input(1, { currency: "XYZ" }))).toMatchObject({
       ok: false,
       error: { code: "input.invalid" },
+    });
+  });
+});
+
+describe("membership (FR-003, US3, data-model PlanMember)", () => {
+  const owner = uuid(1);
+  const friend = uuid(900);
+  const built = planFacts("2026-12").build();
+  const facts = { ...built, plan: { ...built.plan, ownerId: owner } };
+  const as = (actor: string, members: readonly string[] = []) => ({
+    ...stateOf(facts, "2026-12-12", actor),
+    members: members.map((personId) => ({ planId: facts.plan.id, personId })),
+  });
+
+  it("lets the owner add a member to this plan only (US3-AS2)", () => {
+    expect(runAction(addMember, as(owner), { personId: friend })).toEqual({
+      ok: true,
+      changes: [
+        { op: "insert", type: "PlanMember", row: { planId: facts.plan.id, personId: friend } },
+      ],
+    });
+  });
+
+  it("lets the owner remove a member", () => {
+    expect(runAction(removeMember, as(owner, [friend]), { personId: friend })).toEqual({
+      ok: true,
+      changes: [
+        { op: "delete", type: "PlanMember", key: { planId: facts.plan.id, personId: friend } },
+      ],
+    });
+  });
+
+  it("refuses a member who is not the owner (US3-AS3)", () => {
+    for (const [action, members] of [
+      [addMember, [friend]],
+      [removeMember, [friend]],
+    ] as const) {
+      expect(runAction(action, as(friend, members), { personId: uuid(901) })).toMatchObject({
+        ok: false,
+        error: { code: "membership.notOwner" },
+      });
+    }
+  });
+
+  it("refuses removing someone who is not a member", () => {
+    expect(runAction(removeMember, as(owner), { personId: friend })).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing" },
+    });
+  });
+
+  it("refuses adding a member twice, or the owner, who is in the plan already", () => {
+    expect(runAction(addMember, as(owner, [friend]), { personId: friend })).toMatchObject({
+      ok: false,
+      error: { code: "id.taken" },
+    });
+    expect(runAction(addMember, as(owner), { personId: owner })).toMatchObject({
+      ok: false,
+      error: { code: "id.taken" },
     });
   });
 });

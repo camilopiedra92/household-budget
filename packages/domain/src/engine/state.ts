@@ -8,6 +8,7 @@ export function stateOf(facts: PlanFacts, today = "2026-03-12", actor = "person-
     moneyMovements: [],
     moneyMovementGroups: [],
     monthNotes: [],
+    members: [],
     today: isoDate(today),
     actor,
   };

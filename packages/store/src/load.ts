@@ -118,6 +118,7 @@ export function planStateLoader(clock: () => Date): StateLoader<PlanState> {
         await rowsOf(tx, "MoneyMovementGroup", envelope.planId),
       ),
       monthNotes: parseRows("MonthNote", await rowsOf(tx, "MonthNote", envelope.planId)),
+      members: parseRows("PlanMember", await rowsOf(tx, "PlanMember", envelope.planId)),
       today: isoDate(todayIn(facts.plan.timeZone, clock())),
       actor: envelope.actor,
     };

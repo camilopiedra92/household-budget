@@ -326,6 +326,8 @@ export interface PlanState extends PlanFacts {
   readonly moneyMovements: readonly RowOf<"MoneyMovement">[];
   readonly moneyMovementGroups: readonly RowOf<"MoneyMovementGroup">[];
   readonly monthNotes: readonly RowOf<"MonthNote">[];
+  /** The plan's members besides its owner, who is implicit (data-model PlanMember). */
+  readonly members: readonly RowOf<"PlanMember">[];
   /** Today in the plan's time zone (FR-014), supplied by the caller; the domain reads no clock. */
   readonly today: IsoDate;
   /**
