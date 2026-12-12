@@ -608,4 +608,332 @@ export const scenarios: readonly Scenario[] = [
       "next Ready to Assign delta": -40_000,
     },
   },
+  {
+    id: "L-32",
+    question: "C-7: money moved out of a card in credit into checking",
+    categories: ["P"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -20_000, transferTo: "checking", day: 5 },
+    ],
+    readings: [
+      { label: "P available", kind: "category", category: "P", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 4.
+    expected: {
+      "P available": 50_000,
+      "Card A payment activity": 0,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": 0,
+    },
+  },
+  {
+    id: "L-33",
+    question: "C-7: a balance transfer from a card at 0 into a card in debt",
+    categories: ["X"],
+    steps: [
+      { kind: "transaction", account: "cardB", amount: -50_000, category: "X", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -20_000, transferTo: "cardB", day: 5 },
+    ],
+    readings: [
+      { label: "X available", kind: "category", category: "X", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 4.
+    expected: {
+      "X available": -50_000,
+      "Card A payment activity": 0,
+      "Card B payment activity": 0,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": 0,
+    },
+  },
+  {
+    id: "L-34",
+    question: "C-7: an uncategorised transfer from a card at 0 to a tracking account",
+    categories: [],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: -20_000, transferTo: "tracking", day: 5 },
+    ],
+    readings: [
+      { label: "Uncategorized available", kind: "uncategorized", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 4.
+    expected: {
+      "Uncategorized available": 0,
+      "Card A payment activity": 0,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": 0,
+    },
+  },
+  {
+    id: "L-35",
+    question: "C-7: a transfer from a tracking account into a card in debt",
+    categories: ["X"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "X", day: 1 },
+      { kind: "transaction", account: "tracking", amount: -20_000, transferTo: "cardA", day: 5 },
+    ],
+    readings: [
+      { label: "X available", kind: "category", category: "X", month: "this", field: "balance" },
+      { label: "Uncategorized available", kind: "uncategorized", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 4.
+    expected: {
+      "X available": -50_000,
+      "Uncategorized available": 20_000,
+      "Card A payment activity": -20_000,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": -20_000,
+    },
+  },
+  {
+    id: "L-36",
+    question: "YR-8: income to Ready to Assign on a card, on the date of unfunded spending",
+    categories: ["S"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: -30_000, category: "S", day: 5 },
+      { kind: "transaction", account: "cardA", amount: 20_000, category: RTA, day: 5 },
+    ],
+    readings: [
+      { label: "S available", kind: "category", category: "S", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 4.
+    expected: {
+      "S available": -30_000,
+      "Card A payment activity": 0,
+      "Ready to Assign delta": 0,
+      "next Ready to Assign delta": 0,
+    },
+  },
+  {
+    id: "L-37",
+    question: "YR-35: an outflow filed under Ready to Assign on a card in credit",
+    categories: ["P"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -30_000, category: RTA, day: 5 },
+    ],
+    readings: [
+      { label: "P available", kind: "category", category: "P", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-12, lab session 4.
+    expected: {
+      "P available": 50_000,
+      "Card A payment activity": 0,
+      "Ready to Assign delta": -30_000,
+      "next Ready to Assign delta": -30_000,
+    },
+  },
+  {
+    id: "L-38",
+    question:
+      "C-2 again: L-2 with this month's Ready to Assign: does an overpayment's credit reach it?",
+    categories: ["Y"],
+    steps: [
+      { kind: "assign", category: "Y", amount: 100_000 },
+      { kind: "transaction", account: "cardB", amount: -100_000, category: "Y", day: 1 },
+      { kind: "transaction", account: "checking", amount: -150_000, transferTo: "cardB", day: 5 },
+    ],
+    readings: [
+      {
+        label: "Card B payment available",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Predicted before the run (2026-12-12, lab session 4): payment available -50, Ready to Assign this month -50 (the 100 assigned, plus the card's 50 credit), next month -100
+    expected: "pending",
+  },
+  {
+    id: "L-39",
+    question: "C-2: paying unfunded card debt from checking",
+    categories: ["X"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "X", day: 1 },
+      { kind: "transaction", account: "checking", amount: -50_000, transferTo: "cardA", day: 5 },
+    ],
+    readings: [
+      { label: "X available", kind: "category", category: "X", month: "this", field: "balance" },
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Predicted before the run (2026-12-12, lab session 4): X -50, payment available -50, this month 0, next month -50 (a red payment category is cash overspending)
+    expected: "pending",
+  },
+  {
+    id: "L-40",
+    question: "YR-10: an uncategorised transfer from a tracking account into checking",
+    categories: [],
+    steps: [
+      { kind: "transaction", account: "tracking", amount: -20_000, transferTo: "checking", day: 5 },
+    ],
+    readings: [
+      { label: "Uncategorized available", kind: "uncategorized", month: "this", field: "balance" },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Predicted before the run (2026-12-12, lab session 4): Uncategorized +20, Ready to Assign unchanged (as L-35 on a card)
+    expected: "pending",
+  },
+  {
+    id: "L-41",
+    question: "YR-10: an uncategorised transfer from checking to a tracking account",
+    categories: [],
+    steps: [
+      { kind: "transaction", account: "checking", amount: -20_000, transferTo: "tracking", day: 5 },
+    ],
+    readings: [
+      { label: "Uncategorized available", kind: "uncategorized", month: "this", field: "balance" },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Predicted before the run (2026-12-12, lab session 4): no prediction: L-34 (from a card's new debt) moved nothing; cash leaving the plan may be Uncategorized -20
+    expected: "pending",
+  },
+  {
+    id: "L-42",
+    question: "C-7: money out of a card in credit, crossing into debt",
+    categories: ["P"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -80_000, transferTo: "checking", day: 5 },
+    ],
+    readings: [
+      { label: "P available", kind: "category", category: "P", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Predicted before the run (2026-12-12, lab session 4): P 50, payment activity 0, Ready to Assign +30 this month and next (the new debt arrives as cash)
+    expected: "pending",
+  },
+  {
+    id: "L-43",
+    question: "C-7: a transfer from a card in credit into a card in debt",
+    categories: ["P", "X"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: 50_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardB", amount: -50_000, category: "X", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -20_000, transferTo: "cardB", day: 5 },
+    ],
+    readings: [
+      { label: "P available", kind: "category", category: "P", month: "this", field: "balance" },
+      { label: "X available", kind: "category", category: "X", month: "this", field: "balance" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Predicted before the run (2026-12-12, lab session 4): Card B payment activity -20, Card A 0, this month 0, next month -20
+    expected: "pending",
+  },
+  {
+    id: "L-44",
+    question: "YR-8: income to Ready to Assign on a card at 0, alone on its date",
+    categories: [],
+    steps: [{ kind: "transaction", account: "cardA", amount: 20_000, category: RTA, day: 5 }],
+    readings: [
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Predicted before the run (2026-12-12, lab session 4): Ready to Assign +20 this month and next, payment activity 0
+    expected: "pending",
+  },
 ];
