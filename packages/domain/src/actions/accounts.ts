@@ -8,6 +8,7 @@ import {
   type AccountType,
   type PlanState,
 } from "../ontology/objects.ts";
+import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 
@@ -141,6 +142,8 @@ const updateInput = z.object({
   closed: z.boolean().optional(),
   note: z.string().min(1).nullable().optional(),
   loanDetails: loanDetails.optional(),
+  /** Set by reconciling, a later feature; today only a migration carries it (FR-017a). */
+  lastReconciledAt: f.timestamp().schema.optional(),
 });
 
 export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>>({
@@ -152,6 +155,9 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
       return { code: "ref.missing", message: `no account ${input.accountId}` };
     if (input.loanDetails != null && !isLoan(account.type)) {
       return { code: "input.invalid", message: "only loan accounts have loan details (FR-005)" };
+    }
+    if (input.lastReconciledAt !== undefined && !isMigration(state.actor)) {
+      return migrationOnly("carries a last reconciliation time from YNAB");
     }
     // An account that is, or becomes, open must not share an open account's name: renaming and
     // reopening both count (review F3, 2026-12-12).
@@ -169,6 +175,7 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
     if (input.closed !== undefined) row.closed = input.closed;
     if (input.note !== undefined) row.note = input.note;
     if (input.loanDetails !== undefined) row.loanDetails = input.loanDetails;
+    if (input.lastReconciledAt !== undefined) row.lastReconciledAt = input.lastReconciledAt;
     const changes: FactChange[] = [{ op: "update", type: "Account", row }];
     // A card's payment category carries the card's name: renaming the card renames it, the
     // only way it changes (lab 2026-12-12, docs/ynab-reference.md YR-34).

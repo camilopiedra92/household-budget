@@ -4,20 +4,15 @@ import { fitsStep } from "../money/precision.ts";
 import { f } from "../ontology/fields.ts";
 import { moneyMovementSources, type PlanState, type RowOf } from "../ontology/objects.ts";
 import type { YearMonth } from "../time/time.ts";
+import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
 
 const invalid = (message: string): ActionError => ({ code: "input.invalid", message });
 
-/** The migration replays YNAB's own history, so its assignments write none (data-model MoneyMovement). */
-const isMigration = (actor: string) => actor.startsWith("migration:ynab:");
-
 /** History is imported only by a migration, so it holds nothing that did not happen (owner, 2026-12-12). */
-const migrationOnly: ActionError = {
-  code: "actor.migrationOnly",
-  message: "only a migration records past movements as history",
-};
+const historyOnly = migrationOnly("records past movements as history");
 
 function checkAmount(state: PlanState, amount: number): ActionError | null {
   if (!Number.isSafeInteger(amount)) {
@@ -249,7 +244,7 @@ export const recordMoneyMovement = defineAction<PlanState, HistoryInput>({
   name: "recordMoneyMovement",
   input: historyInput,
   preconditions: (state, input) => {
-    if (!isMigration(state.actor)) return migrationOnly;
+    if (!isMigration(state.actor)) return historyOnly;
     if (input.groupId != null) {
       const missing = checkRef(
         state.moneyMovementGroups,
@@ -284,7 +279,7 @@ type GroupInput = z.infer<typeof groupInput>;
 export const recordMoneyMovementGroup = defineAction<PlanState, GroupInput>({
   name: "recordMoneyMovementGroup",
   input: groupInput,
-  preconditions: (state) => (isMigration(state.actor) ? null : migrationOnly),
+  preconditions: (state) => (isMigration(state.actor) ? null : historyOnly),
   apply: (state, input) => [
     {
       op: "insert",

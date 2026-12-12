@@ -119,6 +119,9 @@ export function planStateLoader(clock: () => Date): StateLoader<PlanState> {
       ),
       monthNotes: parseRows("MonthNote", await rowsOf(tx, "MonthNote", envelope.planId)),
       members: parseRows("PlanMember", await rowsOf(tx, "PlanMember", envelope.planId)),
+      migrationSource:
+        parseRows("MigrationSource", await rowsOf(tx, "MigrationSource", envelope.planId))[0] ??
+        null,
       today: isoDate(todayIn(facts.plan.timeZone, clock())),
       actor: envelope.actor,
     };
