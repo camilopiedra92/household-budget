@@ -22,7 +22,7 @@ privacy, before `/speckit-tasks`.
 - [x] CHK008 Are the account balance figures (cleared, uncleared, total) defined for tracking and loan accounts as well as budget accounts? [Completeness, Spec §FR-012]
 - [x] CHK009 Are loan-account behaviours beyond storage specified, such as interest and escrow, or explicitly excluded? [Gap, Spec §FR-005]
 - [x] CHK010 Is the set of YNAB entities the migration must bring across enumerated, including money movements, flags with names, approval, and closed accounts? [Completeness, Spec §FR-022]
-- [ ] CHK011 Are requirements defined for YNAB entities deleted after a first migration (transactions, categories, accounts)? [Completeness, Spec §US2 scenario 4, Spec §FR-023]
+- [x] CHK011 Are requirements defined for YNAB entities deleted after a first migration (transactions, categories, accounts)? [Completeness, Spec §US2 scenario 4, Spec §FR-023]
 - [x] CHK012 Is the audit record's content specified (what, who, when, input) for migration-issued operations as well as manual ones? [Completeness, Spec §FR-021]
 
 ## Requirement Clarity

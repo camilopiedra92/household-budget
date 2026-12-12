@@ -53,7 +53,7 @@ English text for logs; screens localise them by `code`.
 | `assign` | categoryId, month, amount | Assignment set to the amount |
 | `moveMoney` | month, from?, to?, amount | two Assignment changes plus a MoneyMovement |
 | `recordMoneyMovement` | id, month, from?, to?, amount, movedAt | the MoneyMovement history row only (migration) |
-| `deleteCategory` / `deleteCategoryGroup` / `deletePayee` / `deleteAccount` | id | removes the entity; `deleteAccount` also removes its own transfer payee and, for a credit card or line of credit, its payment category. Refused with `delete.referenced` only while another fact (a transaction, a split part, an assignment) refers to any of them |
+| `deleteCategory` / `deleteCategoryGroup` / `deletePayee` / `deleteAccount` | id | removes the entity; `deleteAccount` also removes its own transfer payee and, for a credit card or line of credit, its payment category, removing that category's MoneyMovement rows as `deleteCategory` does. Refused with `delete.referenced` only while another fact (a transaction, a split part, an assignment) refers to any of them |
 | `recordMigrationRun` | ynabPlanId, serverKnowledge | MigrationSource; last Action of a migration batch |
 
 The migration issues these same Actions. Its batch is applied in one transaction (FR-024).
