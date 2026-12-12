@@ -18,6 +18,7 @@ function plan(): FactsBuilder {
     .account("A", "creditCard")
     .account("B", "creditCard")
     .account("L", "lineOfCredit")
+    .account("tracking", "otherAsset")
     .categoryNamed("P")
     .categoryNamed("Q")
     .categoryNamed("R")
@@ -403,6 +404,28 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     ]);
   });
 
+  it("new card debt sent off budget without a category reaches nothing (YR-10, L-34)", () => {
+    const r = read(transfer(plan(), "A", "tracking", 20_000, "2026-12-05"));
+    expect([r.available("uncategorized"), r.paymentActivity("A")]).toEqual([0, 0]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, 0]);
+  });
+
+  it("money from off budget into a card in debt is Uncategorized income that pays it like cash (YR-10, L-35)", () => {
+    const r = read(
+      transfer(
+        plan().transaction("A", "2026-12-01", -50_000, "X"),
+        "tracking",
+        "A",
+        20_000,
+        "2026-12-05",
+      ),
+    );
+    expect([r.available("X"), r.available("uncategorized"), r.paymentActivity("A")]).toEqual([
+      -50_000, 20_000, -20_000,
+    ]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -20_000]);
+  });
+
   it("refuses to guess what the lab has not observed (constitution VI)", () => {
     const cases: [string, (b: FactsBuilder) => FactsBuilder][] = [
       [
@@ -420,6 +443,14 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
       [
         "debt moved into a card that owes less than it",
         (b) => transfer(b.transaction("B", "2026-12-01", -10_000, "X"), "A", "B", 30_000),
+      ],
+      [
+        "a card's credit sent off budget",
+        (b) => transfer(b.transaction("A", "2026-12-01", 50_000, "P"), "A", "tracking", 20_000),
+      ],
+      [
+        "money from off budget into a card beyond its debt",
+        (b) => transfer(b.transaction("A", "2026-12-01", -10_000, "X"), "tracking", "A", 20_000),
       ],
       [
         "an outflow under Ready to Assign beyond the card's credit",

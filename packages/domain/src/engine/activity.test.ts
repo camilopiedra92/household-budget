@@ -57,6 +57,31 @@ describe("activity from splits and transfers (FR-015, FR-016, research R8)", () 
     expect(activity(facts, "uncategorized")).toBe(0);
   });
 
+  it("counts an uncategorised transfer from a tracking account under Uncategorized, not Ready to Assign (YR-10, L-40)", () => {
+    const facts = planFacts()
+      .account("checking", "checking")
+      .account("house", "otherAsset")
+      .transaction("house", "2026-03-05", -20_000, null, { transferAccountId: "checking" })
+      .transaction("checking", "2026-03-05", 20_000, null, { transferAccountId: "house" })
+      .build();
+    const figures = monthFigures(facts, today).months;
+    expect(activity(facts, "uncategorized")).toBe(20_000);
+    expect(figures.map((m) => m.readyToAssign)).toEqual(figures.map(() => 0));
+  });
+
+  it("counts an uncategorised transfer to a tracking account under Uncategorized, deducted next month (YR-10, L-41)", () => {
+    const facts = planFacts()
+      .account("checking", "checking")
+      .account("house", "otherAsset")
+      .transaction("checking", "2026-03-05", -20_000, null, { transferAccountId: "house" })
+      .transaction("house", "2026-03-05", 20_000, null, { transferAccountId: "checking" })
+      .build();
+    const figures = monthFigures(facts, isoDate("2026-04-12")).months;
+    expect(activity(facts, "uncategorized")).toBe(-20_000);
+    const readyToAssign = (month: string) => figures.find((m) => m.month === month)?.readyToAssign;
+    expect([readyToAssign("2026-03"), readyToAssign("2026-04")]).toEqual([0, -20_000]);
+  });
+
   it("treats a split part that is a transfer like a whole transfer (EC:split part transfer)", () => {
     const facts = planFacts()
       .account("checking", "checking")

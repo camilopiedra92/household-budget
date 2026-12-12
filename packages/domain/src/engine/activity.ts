@@ -1,5 +1,5 @@
 import type { Money } from "../money/money.ts";
-import { isOnBudget, type PlanFacts } from "../ontology/objects.ts";
+import { creditAccountTypes, isOnBudget, type PlanFacts } from "../ontology/objects.ts";
 import type { IsoDate } from "../time/time.ts";
 
 /** One amount reaching a category, with the account it moved on. */
@@ -8,6 +8,8 @@ export interface CategoryFlow {
   readonly accountId: string;
   readonly categoryId: string;
   readonly amount: Money;
+  /** An uncategorised transfer from off budget: the card ledger counts it as a transfer. */
+  readonly offBudgetTransfer: boolean;
 }
 
 /**
@@ -16,12 +18,17 @@ export interface CategoryFlow {
  * - a split is counted by its parts, never by its parent;
  * - a transaction or part with a category counts under it, a categorised transfer to a
  *   tracking or loan account included (Lab L-9);
- * - a transfer without a category (between budget accounts) reaches no category.
+ * - a transfer without a category between budget accounts reaches no category;
+ * - one with an off-budget account counts under Uncategorized on the budget side (L-35, L-40,
+ *   L-41), except money leaving a card: that new debt reaches no category (L-34).
  * - an amount with no category and no transfer counts under the plan's Uncategorized
  *   category (H6, YR-11).
  */
 export function categoryFlows(facts: PlanFacts): CategoryFlow[] {
   const onBudget = new Set(facts.accounts.filter((a) => isOnBudget(a.type)).map((a) => a.id));
+  const cards = new Set(
+    facts.accounts.filter((a) => creditAccountTypes.includes(a.type)).map((a) => a.id),
+  );
   const uncategorized = facts.categories.find((c) => c.kind === "uncategorized")?.id;
   if (uncategorized === undefined) throw new Error("the plan has no Uncategorized category");
   const partsOf = new Map<string, PlanFacts["subtransactions"][number][]>();
@@ -36,10 +43,19 @@ export function categoryFlows(facts: PlanFacts): CategoryFlow[] {
     const parts = partsOf.get(t.id);
     const pieces = parts ?? [t];
     for (const piece of pieces) {
+      const other = piece.transferAccountId;
+      const offBudgetTransfer = piece.categoryId === null && other !== null && !onBudget.has(other);
+      if (offBudgetTransfer && cards.has(t.accountId) && piece.amount < 0) continue;
       const categoryId =
-        piece.categoryId ?? (piece.transferAccountId === null ? uncategorized : null);
+        piece.categoryId ?? (other === null || offBudgetTransfer ? uncategorized : null);
       if (categoryId === null) continue;
-      flows.push({ date: t.date, accountId: t.accountId, categoryId, amount: piece.amount });
+      flows.push({
+        date: t.date,
+        accountId: t.accountId,
+        categoryId,
+        amount: piece.amount,
+        offBudgetTransfer,
+      });
     }
   }
   return flows;

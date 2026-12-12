@@ -75,7 +75,7 @@ export class CardLedger {
       return day;
     };
     for (const flow of flows) {
-      if (!this.cards.has(flow.accountId)) continue;
+      if (!this.cards.has(flow.accountId) || flow.offBudgetTransfer) continue;
       const day = dayOf(flow.accountId, flow.date);
       if (flow.categoryId === readyToAssignId) {
         day.readyToAssign.push(flow.amount);
@@ -207,7 +207,9 @@ export class CardLedger {
    *   changes nothing (L-32) and new debt arrives as income to Ready to Assign (L-7). Into a
    *   card, credit pays it like cash (L-43); new debt arrives as income into a card that owes
    *   nothing (L-7) and moves untouched into one that owes at least as much (L-33).
-   * Anything else is unobserved (C-7).
+   * - From off budget into a card in debt: a payment from cash, up to the debt (L-35). Out of a
+   *   card's debt to off budget: nothing (L-34).
+   * Anything else is unobserved (C-7, YR-10).
    */
   private transfer(
     card: string,
@@ -219,16 +221,25 @@ export class CardLedger {
   ): Money {
     if (t.amount > 0) {
       if (this.cards.has(t.other)) return ZERO; // counted on the sending card
-      if (!this.onBudget.has(t.other))
-        throw new UnsettledRule("C-7", `transfer into card ${card} from off budget`);
+      const owed = positive(neg(balance));
+      if (!this.onBudget.has(t.other)) {
+        if (t.amount > owed)
+          throw new UnsettledRule("YR-10", `money from off budget beyond the debt of card ${card}`);
+        move(card, neg(t.amount));
+        cashPaid(card, t.amount);
+        return ZERO;
+      }
       move(card, neg(t.amount));
       cashPaid(card, t.amount);
-      return positive(sub(t.amount, positive(neg(balance)), `card ${card}`));
+      return positive(sub(t.amount, owed, `card ${card}`));
     }
-    if (!this.onBudget.has(t.other))
-      throw new UnsettledRule("C-7", `uncategorised transfer from card ${card} off budget`);
     const out = neg(t.amount);
     const fromCredit = min(out, positive(balance));
+    if (!this.onBudget.has(t.other)) {
+      if (fromCredit > 0)
+        throw new UnsettledRule("YR-10", `credit of card ${card} sent off budget`);
+      return ZERO;
+    }
     const newDebt = sub(out, fromCredit, `card ${card}`);
     if (!this.cards.has(t.other)) return newDebt;
     const owed = positive(neg(this.openingBalance(t.other, date)));
