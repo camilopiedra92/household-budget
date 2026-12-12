@@ -1,0 +1,1 @@
+DROP INDEX "categories_plan_id_group_id_name_unique";

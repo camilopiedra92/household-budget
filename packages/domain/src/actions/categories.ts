@@ -78,8 +78,9 @@ export const deleteCategoryGroup = defineAction<PlanState, z.infer<typeof groupD
 });
 
 /**
- * YNAB refuses a second category with the same name in the same group; another group, or a
- * deleted category's name, is fine (Lab L-18, observed 2026-12-12).
+ * YNAB refuses creating or renaming a category to a name another non-deleted category in the
+ * same group has; another group, or a deleted category's name, is fine. Moving is not checked
+ * (Lab L-18, observed 2026-12-12), so this is a write rule, not a data invariant.
  */
 function categoryNameTaken(state: PlanState, groupId: string, name: string, except?: string) {
   return state.categories.some(
@@ -127,18 +128,18 @@ export const createCategory = defineAction<PlanState, z.infer<typeof categoryInp
   ],
 });
 
+/**
+ * A rename is checked against the target group; a move alone is not, because YNAB lets a
+ * drag and drop leave two categories with one name in a group (Lab L-18).
+ */
 function sameNameInGroup(
   state: PlanState,
   input: { categoryId: string; groupId?: string | undefined; name?: string | undefined },
 ) {
   const category = state.categories.find((c) => c.id === input.categoryId);
-  if (category === undefined) return null;
-  return categoryNameTaken(
-    state,
-    input.groupId ?? category.groupId,
-    input.name ?? category.name,
-    category.id,
-  );
+  if (category === undefined || input.name === undefined || input.name === category.name)
+    return null;
+  return categoryNameTaken(state, input.groupId ?? category.groupId, input.name, category.id);
 }
 
 const categoryUpdate = z.object({

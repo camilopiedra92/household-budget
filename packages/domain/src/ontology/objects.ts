@@ -176,8 +176,6 @@ export const objectTypes = {
         { fields: ["planId", "kind"], when: { kind: ["readyToAssignInflow", "uncategorized"] } },
         // FR-006: exactly one payment category per credit card or line of credit.
         { fields: ["linkedAccountId"], when: { kind: ["creditCardPayment"] } },
-        // A category name is unique within its group among non-deleted categories (Lab L-18).
-        { fields: ["planId", "groupId", "name"], when: { deleted: [false] } },
       ],
     },
   ),

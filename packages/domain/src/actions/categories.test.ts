@@ -342,4 +342,38 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
       error: { code: "name.taken" },
     });
   });
+
+  it("allows moving a category into a group that already has one with its name, as YNAB's drag and drop does (Lab L-18)", () => {
+    const state = base();
+    const other = uuid(46);
+    const moved = uuid(47);
+    const withBoth = {
+      ...state,
+      categoryGroups: [
+        ...state.categoryGroups,
+        {
+          id: other,
+          planId: "plan",
+          name: "Other",
+          hidden: false,
+          sortOrder: 9,
+          kind: "standard" as const,
+        },
+      ],
+      categories: [
+        ...state.categories.map((c) =>
+          c.id === food ? { ...c, groupId: group, name: "Same" } : c,
+        ),
+        ...state.categories
+          .filter((c) => c.id === food)
+          .map((c) => ({ ...c, id: moved, groupId: other, name: "Same" })),
+      ],
+    };
+    expect(runAction(updateCategory, withBoth, { categoryId: moved, groupId: group }).ok).toBe(
+      true,
+    );
+    expect(
+      runAction(updateCategory, withBoth, { categoryId: moved, groupId: group, name: "Same" }).ok,
+    ).toBe(true);
+  });
 });
