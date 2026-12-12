@@ -247,6 +247,46 @@ describe("a debt type given on a split part's pair (FR-017, YR-33)", () => {
   });
 });
 
+describe("a transfer side made ordinary keeps its debt type (YR-38)", () => {
+  // YNAB's API, the loan side of a transfer into the loan made ordinary: it kept `payment`
+  // (lab, session 7, 2026-12-12).
+  it("keeps payment on the loan side once its transfer ends", () => {
+    const state = run(
+      ["record", transfer()],
+      ["update", { transactionId: pair, transferAccountId: null, payeeId: null, categoryId: null }],
+    );
+    expect(debtTypes(state)).toEqual({ [pair]: [loan, "payment"] });
+  });
+
+  // The same API edit gave no category: the loan side drops the one its budget side carried.
+  it("ends the transfer on the loan side without a category being given", () => {
+    const state = run(
+      ["record", transfer()],
+      ["update", { transactionId: pair, transferAccountId: null, payeeId: null }],
+    );
+    expect(state.transactions).toMatchObject([
+      { id: pair, accountId: loan, categoryId: null, debtTransactionType: "payment" },
+    ]);
+  });
+
+  it("takes the type the edit gives, none included", () => {
+    const state = run(
+      ["record", transfer()],
+      [
+        "update",
+        {
+          transactionId: pair,
+          transferAccountId: null,
+          payeeId: null,
+          categoryId: null,
+          debtTransactionType: null,
+        },
+      ],
+    );
+    expect(debtTypes(state)).toEqual({ [pair]: [loan, null] });
+  });
+});
+
 describe("an entry that becomes a transfer takes the rule's debt type (YR-38)", () => {
   const plainLoan = (amount: number, debtTransactionType: string) => ({
     transactionId: tx,

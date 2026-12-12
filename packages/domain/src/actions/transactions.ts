@@ -485,6 +485,25 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
   if (next.transferAccountId != null && patch.debtTransactionType === undefined) {
     delete next.debtTransactionType;
   }
+  // A side whose transfer ends keeps its own category, not the one its input borrows from the
+  // budget side: YNAB's API ends a loan side's transfer with none given (YR-38, session 7).
+  if (
+    tx.transferAccountId !== null &&
+    next.transferAccountId == null &&
+    patch.categoryId === undefined
+  ) {
+    next.categoryId = tx.categoryId;
+  }
+  // A side whose transfer ends keeps its stored type: YNAB's API kept `payment` on a loan side
+  // made ordinary (YR-38, lab session 7, 2026-12-12).
+  if (
+    tx.transferAccountId !== null &&
+    next.transferAccountId == null &&
+    patch.debtTransactionType === undefined &&
+    tx.debtTransactionType !== null
+  ) {
+    next.debtTransactionType = tx.debtTransactionType;
+  }
   if (subtransactions === undefined) return next;
   if (subtransactions.length > 0) return { ...next, subtransactions };
   delete next.subtransactions;
