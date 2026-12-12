@@ -54,7 +54,7 @@ exception: US1 needs only T007–T012 (see Dependencies).
 
 - [x] T007 Implement `Money` (branded safe-integer milliunits; `add`, `sub`, `neg`, `sum`, `MoneyOverflow` naming its context) in `packages/domain/src/money/money.ts`
       Cases (`money.test.ts`): FR-008; R2 an addition beyond ±(2^53−1) throws `MoneyOverflow`; `EC:edge amounts` 10^13 milliunits sums exactly; constitution I, a non-integer input is rejected at entry
-- [ ] T008 Implement `allocate(total, weights)` with largest-remainder allocation in `packages/domain/src/money/allocate.ts`
+- [x] T008 Implement `allocate(total, weights)` with largest-remainder allocation in `packages/domain/src/money/allocate.ts`
       Cases (`allocate.test.ts`): R2 property, the parts always sum to the total; with total and weights up to 10^13 milliunits, every part equals the largest-remainder share computed with bigint intermediates (products reach about 10^26, far beyond 2^53); ties resolve deterministically by index; a negative total allocates with the same guarantee
 - [ ] T009 Implement plan precision (`stepOf(currencyDecimals)`, `fitsStep`) and exact text-to-milliunit parsing (symbol, separators and position given as a format; no floating point) in `packages/domain/src/money/precision.ts` and `packages/domain/src/money/parse.ts`, per data-model.md `Plan.currencyDecimals`
       Cases (`precision.test.ts`, `parse.test.ts`): US4-AS1, 10.50 does not fit 0 decimals and 10.505 does not fit 2; FR-002, a multiple of the step fits; contracts/migration-cli CSV rule, `$238243.10` parses to 238243100 and `-$5.00` to −5000; a malformed value is an error, never a number
