@@ -307,6 +307,15 @@ describe("a debt type given on an entry (YR-38)", () => {
         debtTransactionType: "credit",
       }),
     ).toMatchObject({ ok: false, error: { code: "ref.missing" } });
+    // Re-check of d265d08: a person gets the same answer, the reference before the type.
+    const byPerson = run(["record", transfer()]);
+    expect(
+      runAction(updateTransaction, byPerson, {
+        transactionId: pair,
+        accountId: uuid(99),
+        debtTransactionType: "credit",
+      }),
+    ).toMatchObject({ ok: false, error: { code: "ref.missing" } });
   });
 
   it("is accepted when an edit resends the stored value, as a whole row does", () => {

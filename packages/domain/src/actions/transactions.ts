@@ -706,16 +706,18 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
   name: "updateTransaction",
   input: transactionPatch,
   preconditions: (state, input) => {
-    // A missing entry reports itself below. A new type outside a loan is invalid input from
-    // anyone, as on a record; only then is a type given the migration's alone.
+    // References first, from anyone: a missing entry reports itself below, a missing account
+    // here. Then a new type outside a loan is invalid input, as on a record; only then is a
+    // type given the migration's alone.
     const stored = state.transactions.find((t) => t.id === input.transactionId);
     if (stored !== undefined) {
       const given = input.debtTransactionType;
-      const target = state.accounts.find((a) => a.id === (input.accountId ?? stored.accountId));
+      const targetId = input.accountId ?? stored.accountId;
+      const target = state.accounts.find((a) => a.id === targetId);
+      if (target === undefined) return checkRef(state.accounts, targetId, state.plan.id, "Account");
       if (
         given != null &&
         given !== stored.debtTransactionType &&
-        target !== undefined &&
         !loanAccountTypes.includes(target.type)
       ) {
         return invalid("only loan accounts carry a debt type (FR-017)");
