@@ -26,6 +26,12 @@ export class RateLimited extends Error {
 /** A YNAB API error, carrying only what YNAB said: never the request, so never the token. */
 export class YnabApiError extends Error {
   override readonly name = "YnabApiError";
+  /** YNAB's error id, e.g. "404.2". */
+  readonly id: string;
+  constructor(id: string, message: string) {
+    super(message);
+    this.id = id;
+  }
 }
 
 export interface LabConfig {
@@ -111,6 +117,7 @@ async function call<T>(request: () => Promise<T>): Promise<T> {
         : undefined;
     if (body === undefined) throw error;
     throw new YnabApiError(
+      body.id ?? "?",
       `YNAB ${body.id ?? "?"} ${body.name ?? ""}: ${body.detail ?? ""}`.trim(),
     );
   }
@@ -212,7 +219,7 @@ export function createLabClient(config: LabConfig): LabClient {
           listed.data.accounts.find((a) => a.id === t.transferAccountId)?.transfer_payee_id ??
           undefined;
         if (transferPayeeId === undefined) {
-          throw new YnabApiError(`no transfer payee for account ${t.transferAccountId}`);
+          throw new YnabApiError("local", `no transfer payee for account ${t.transferAccountId}`);
         }
       }
       const response = await call(() =>
@@ -239,12 +246,18 @@ export function createLabClient(config: LabConfig): LabClient {
         }),
       );
       const id = response.data.transaction?.id;
-      if (id === undefined) throw new YnabApiError("YNAB created no transaction");
+      if (id === undefined) throw new YnabApiError("local", "YNAB created no transaction");
       return id;
     },
     async deleteTransaction(planId, transactionId) {
       guard(planId);
-      await call(() => transactions.deleteTransaction(planId, transactionId));
+      try {
+        await call(() => transactions.deleteTransaction(planId, transactionId));
+      } catch (error) {
+        // Already gone counts as deleted: deleting one side of a transfer removes its pair.
+        if (error instanceof YnabApiError && error.id.startsWith("404")) return;
+        throw error;
+      }
     },
     async setAssigned(planId, month, categoryId, milliunits) {
       guard(planId);

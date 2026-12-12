@@ -109,4 +109,16 @@ describe("lab client (research R13, T017a)", () => {
       transaction: { payee_id: "payee-to-card", category_id: null },
     });
   });
+
+  it("treats deleting a transaction that is already gone as done (a transfer's pair goes with it)", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(
+        json(404, {
+          error: { id: "404.2", name: "resource_not_found", detail: "Resource not found" },
+        }),
+      ),
+    );
+    const client = createLabClient({ token, labPlanId: lab, fetch });
+    await expect(client.deleteTransaction(lab, "gone")).resolves.toBeUndefined();
+  });
 });
