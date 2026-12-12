@@ -80,14 +80,15 @@ these cases, and the lab settles them.
 
 | Id | Question | Primary hypothesis | Settled by |
 |---|---|---|---|
-| C-1 | Same-month card refund in a cash-overspent category: is cash overspending 30 or 50? | 30 (no money created; the R8 invariant holds only for 30) | Lab L-1 |
-| C-2 | Does a negative payment-category available lower next month's Ready to Assign? | no (the analysis's code; its dataset holds no case) | Lab L-2 |
+| C-1 | Same-month card refund in a cash-overspent category: is cash overspending 30 or 50? | **settled 2026-12-12: 30** (Lab L-1; ours right, the analysis's client formula wrong here) | Lab L-1 |
+| C-2 | Does a negative payment-category available lower next month's Ready to Assign? | **settled 2026-12-12 for an overpayment: no** (Lab L-2; the analysis right). A negative caused by a refund plus unfunded spending on the same card did coincide with a 20 drop (C-9) | Lab L-2 |
 | C-3 | Do split parts and negative amounts categorised to Ready to Assign count as income? | yes, signed | Lab L-3 |
-| C-4 | Does a net refund on a card lower that card's payment category by the refund? | yes (support: "refunds move it back"); ynab_info's code says no (`engine.py:186`) | Lab L-4 |
-| C-5 | Is uncategorised spending on a card cash or credit overspending? | credit (ynab_info code + YNAB schema `uncategorized_credit_outflows`), so Ready to Assign is unchanged | Lab L-5 |
+| C-4 | Does a net refund on a card lower that card's payment category by the refund? | **partly settled 2026-12-12**: in a category with money (Groceries, 50 assigned: −30 then +40 on one card), the payment category ends 10 lower than funding minus payments, so the refund **does** move money back (ours right, the analysis's `engine.py:186` wrong). In a cash-overspent category (Lab L-1) the refund covers the overspending and the payment category is unchanged | Lab L-4, L-1 |
+| C-9 | A refund in a cash-overspent category plus unfunded (uncategorised) spending on the **same card**: why does the payment category go to −20, and next month's Ready to Assign drop 20? | open; observed: refund +20 in Dining (−50 cash) and −30 uncategorised on Card A gave Card A payment −20 and Ready to Assign −20; with the −30 moved to another card, Card A returned to 0 | scripted lab (T045b) with isolated scenarios |
+| C-5 | Is uncategorised spending on a card cash or credit overspending? | **settled 2026-12-12: credit**: Ready to Assign and the payment category unchanged (Lab L-5 on a card with nothing else; the analysis right) | Lab L-5 |
 | C-6 | Two cards in one category-month, one spending and one refunding, with a binding cap: how is funding shared? | per-card spending shared by `allocate`, refunds separately (ours) vs signed share of the net (ynab_info) | Lab L-6 |
 | C-7 | Cash advance (card → budget account) and balance transfer (card → card): effect on payment categories? | none on the sending card's payment category | Lab L-7 |
-| C-8 | Which category does YNAB give a card's starting debt, and does it fund the payment category? | none; payment category starts empty | Lab L-8 |
+| C-8 | Which category does YNAB give a card's starting debt, and does it fund the payment category? | **settled 2026-12-12: no category ("Category not needed"), payee "Starting Balance", cleared; payment category starts at 0** (Lab L-8; ours right) | Lab L-8 |
 
 ## Architecture
 
@@ -121,14 +122,24 @@ date and YNAB's figures for this month and the next.
 
 | Id | Recipe (this month unless stated) | Read | Verdict |
 |---|---|---|---|
-| L-1 | Category X, 0 assigned: −50 from checking, +20 refund on Card A | X available, X overspending kind, next month's Ready to Assign delta | pending |
-| L-2 | Category Y 100 assigned, −100 on Card A (payment category 100); pay 150 from checking to Card A | Card A payment category available; next month's Ready to Assign delta | pending |
+| L-1 | Category X, 0 assigned: −50 from checking, +20 refund on Card A | X available, X overspending kind, next month's Ready to Assign delta | **2026-12-12**: Dining −30, next month Ready to Assign −30; Card A payment 0 |
+| L-2 | Category Y 100 assigned, −100 on Card A (payment category 100); pay 150 from checking to Card A | Card A payment category available; next month's Ready to Assign delta | **2026-12-12** (on Card B): payment category −60 (100 funded − 150 paid − 10 from L-4's net refund); next month Ready to Assign unchanged by it |
 | L-3 | Inflow 100 split 60 Ready to Assign / 40 category Z; then −10 categorised to Ready to Assign from checking | Ready to Assign delta | pending |
-| L-4 | Category W 50 assigned, −30 on Card B; next, +40 refund on Card B in W | Card B payment category activity | pending |
-| L-5 | Uncategorised −30 on Card A | Uncategorized available; next month's Ready to Assign delta; Card A payment category | pending |
+| L-4 | Category W 50 assigned, −30 on Card B; next, +40 refund on Card B in W | Card B payment category activity | **2026-12-12** (on Card B, Groceries): Groceries activity +10, available 60; refund moves 10 back from the payment category (seen in the L-2 reading) |
+| L-5 | Uncategorised −30 on Card A | Uncategorized available; next month's Ready to Assign delta; Card A payment category | **2026-12-12** (alone on Card C): Uncategorized −30; payment category 0; next month Ready to Assign unchanged. On Card A with L-1's refund it produced C-9 |
 | L-6 | Category V 50 assigned: −80 on Card A, +20 refund on Card B | each card's payment category activity | pending |
 | L-7 | Transfer 100 from Card A to checking (cash advance); transfer 50 from Card A to Card B | both payment categories; Ready to Assign | pending |
-| L-8 | Create `Lab Card C` with a 200 starting debt | its starting transaction's category; Card C payment category | pending |
+| L-8 | Create `Lab Card C` with a 200 starting debt | its starting transaction's category; Card C payment category | **2026-12-12**: starting debt 200 on Card C: payee Starting Balance, no category, cleared; payment category 0 (underfunded by 200) |
 | L-9 | Transfer 30 checking → Lab Tracking categorised to U; a split of −40 on checking with a 15 part transferred to Card A | U activity; Card A payment category; Uncategorized | pending |
 | L-10 | A −25 unapproved transaction in category T | T activity | pending |
-| L-11 | How the API links each payment category to its card | category list vs accounts | pending |
+| L-11 | How the API links each payment category to its card | category list vs accounts | **2026-12-12**: payment categories sit in the "Credit Card Payments" group and carry the card's name; the connector marks them `credit_card_payment`. The public API has no explicit account link: match by group and name, and treat a rename as a migration check |
+
+### Lab notes (2026-12-12)
+
+- Scenarios run in one plan interact: two observations (C-9, and the 10 from L-4 surfacing
+  in L-2's reading) came from transactions of earlier scenarios on the same card. Every
+  scenario in the scripted lab (T045b) must run alone: clean the plan (delete the previous
+  scenario's transactions and reset assignments) before each one.
+- Each verdict reads YNAB twice, a few seconds apart, and keeps the reading only if both
+  agree.
+- Still pending: L-3, L-6, L-7, L-9, L-10 and C-9, for the scripted lab.
