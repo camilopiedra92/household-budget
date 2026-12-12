@@ -170,9 +170,10 @@ support articles. The approach and its alternatives come from the brainstorm of 
   - delta requests return only the entities changed since `last_knowledge_of_server`;
   - money movements have their own endpoints since v1.78.
 
-  **Pending check**: that deleted entities arrive in deltas flagged `deleted: true` and that
-  `to_be_budgeted` equals the Ready to Assign the app shows. Both are observed on the first
-  real run and recorded here with their date.
+  **Checked 2026-12-12** in the Lab plan: a delta read after a transfer pair was created and
+  deleted returned both transactions with `deleted: true`; the month's `to_be_budgeted`
+  (1,050) equalled the Ready to Assign the web app showed ($1,050.00). The real plans'
+  months.json Ready to Assign also reconcile with the engine, 0 differences (T046).
 
 - **Token handling**: the migration only issues GET requests. The token is a personal access
   token, which has full access, since YNAB offers no read-only scope (not verified; treated
