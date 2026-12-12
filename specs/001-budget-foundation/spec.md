@@ -89,7 +89,9 @@ outcome YNAB's documentation gives for the same situation.
 15. **Given** 0 available in Dining, **When** in one month 50 is spent from checking and a
     credit card refund of 20 is categorised to Dining, **Then** Dining shows -30, all of it
     cash overspending (none is credit overspending), and next month's Ready to Assign is 30
-    lower (research R8, H2).
+    lower. Source: [Handling Overspending](https://support.ynab.com/en_us/overspending-in-ynab-a-guide-ryWoxEyi)
+    (cash counts first). Whether a refund lowers cash overspending is open until the oracle
+    comparison that settles it is recorded under research R8, H2.
 
 ---
 
@@ -347,7 +349,7 @@ reason and that the plan's facts are unchanged.
 - **Account**: where money lives; a budget, tracking or loan account, open or closed.
 - **Category Group**: an ordered grouping of categories; can be hidden.
 - **Category**: a job for money; belongs to one group; can be hidden; a credit card's
-  payment category is linked to its card.
+  payment category is linked to its credit card or line of credit.
 - **Payee**: who a transaction is with; a transfer payee stands for another account.
 - **Transaction**: a dated amount in one account, with payee, category or transfer, memo,
   cleared state and flag; may have split parts.

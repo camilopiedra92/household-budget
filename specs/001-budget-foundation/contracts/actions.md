@@ -26,6 +26,7 @@ English text for logs; screens localise them by `code`.
 | `amount.precision` | the amount is not a multiple of the plan's step |
 | `amount.unsafe` | the amount is outside ±(2^53−1) milliunits |
 | `split.parts` | a split has fewer than two parts |
+| `category.system` | `assign` or `moveMoney` targets the Uncategorized or Ready to Assign inflow category |
 | `delete.referenced` | a deletion would leave another fact pointing at the deleted entity |
 | `split.sum` | the parts do not add up to the transaction amount |
 | `date.future` | the date is after the plan's today |
@@ -57,7 +58,11 @@ English text for logs; screens localise them by `code`.
 
 The migration issues these same Actions. Its batch is applied in one transaction (FR-024).
 Within a batch, updates come before deletions, so references are moved before the deleted
-entity goes. Applying an Action or a batch locks the plan's row, and any other write to that
+entity goes. Deletions then run in this order: transactions, categories, category groups,
+payees, accounts. `deleteCategory` also removes the MoneyMovement rows that name it, and
+their prior state goes into the Operation's `changes`. Whether YNAB keeps a deleted
+category's assignments is pending the first real run. Until research R7 records it, a
+remaining assignment refuses the run with `delete.referenced`. Applying an Action or a batch locks the plan's row, and any other write to that
 plan waits (FR-021a).
 
 Every applied Action writes one Operation row, with its input and the fact changes it made,

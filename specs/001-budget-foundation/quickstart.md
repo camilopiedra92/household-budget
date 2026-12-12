@@ -8,11 +8,8 @@ The checks that prove feature 001 works. The commands are defined in
 - `mise install` (Node 26), then `pnpm install`.
 - `local-data/.env` with `YNAB_ACCESS_TOKEN=<personal access token>` (YNAB → Account
   Settings → Developer Settings).
-- The reference exports unzipped into:
-  - `local-data/exports/2026-02-09/`, from
-    `~/Development/YNAB/YNAB Export - <plan> as of 2026-02-09 23-38/`;
-  - `local-data/exports/2026-12-12/`, from
-    `~/Downloads/YNAB Export - <plan> as of 2026-12-12 06-01.zip`.
+- Earlier exports (2026-02-09 in `~/Development/YNAB/`, 2026-12-12 in `~/Downloads/`) are
+  kept for reference only. Judging needs a fresh export and its snapshot (step 2).
 
 ## 1. All automated checks (what CI runs)
 

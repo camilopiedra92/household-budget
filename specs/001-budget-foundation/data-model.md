@@ -193,6 +193,9 @@ Transaction (transfer pair) · Transaction → Subtransaction · Payee → Accou
   - between budget and tracking or loan → a category on the budget side.
 - A loan's paired category is used only by transfers into that loan.
 - Only the owner changes membership.
+- `assign` and `moveMoney` are refused for categories of kind `uncategorized` or
+  `readyToAssignInflow` (`category.system`); research R8 H1, H5 and H6 rely on them having
+  no assignments.
 
 ## State transitions
 

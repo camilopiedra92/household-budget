@@ -166,7 +166,8 @@ support articles. The approach and its alternatives come from the brainstorm of 
   recorded no change since the export (SC-001 to SC-003). It also saves the plan's
   `currency_format` as `currency-format.json` for parsing the CSV amounts.
 - **Reference plans** (`list_plans`, 2026-12-12):
-  - the shared plan (0195c5b2…), which matches the 2026-12-12 export.
+  - the shared plan (0195c5b2…). The 2026-12-12 export came from it, but the plan keeps
+    changing, so judging it needs a fresh export and snapshot.
   - the archived shared plan (0195c5b3…). The 2026-02-09 export came from
     this plan, but the plan was modified afterwards (last modified 2026-11-11), so judging it
     needs a fresh export and snapshot.
