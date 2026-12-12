@@ -1893,4 +1893,44 @@ export const scenarios: readonly Scenario[] = [
       "next Ready to Assign delta": -30_000,
     },
   },
+  {
+    id: "L-79",
+    question: "YR-10, L-9's split half: a split on checking with a part transferred to a card",
+    categories: ["U"],
+    steps: [
+      {
+        kind: "transaction",
+        account: "checking",
+        amount: -40_000,
+        splits: [
+          { amount: -25_000, category: "U" },
+          { amount: -15_000, transferTo: "cardA" },
+        ],
+      },
+    ],
+    readings: [
+      { label: "U activity", kind: "category", category: "U", month: "this", field: "activity" },
+      {
+        label: "Card A payment available",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "balance",
+      },
+      { label: "Uncategorized activity", kind: "uncategorized", month: "this", field: "activity" },
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Predicted before the run (2026-12-12): U -25, Card A payment -15, Uncategorized 0, Ready
+    // to Assign 0 this month and -40 next (as L-39's payment of unfunded debt).
+    // Observed 2026-12-12, lab session 7: Ready to Assign +15 this month and -25 next, the rest
+    // as predicted. A payment into a card with no debt counts as L-77's negative assignment.
+    expected: {
+      "U activity": -25_000,
+      "Card A payment available": -15_000,
+      "Uncategorized activity": 0,
+      "Ready to Assign delta": 15_000,
+      "next Ready to Assign delta": -25_000,
+    },
+  },
 ];

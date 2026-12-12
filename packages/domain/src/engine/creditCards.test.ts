@@ -423,6 +423,23 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, -30_000]);
   });
 
+  // A payment into a card with no debt puts it in credit: YNAB added the payment to Ready to
+  // Assign this month and deducted it next, as a negative assignment (L-79, observed
+  // 2026-12-12, lab session 7; the payment as a split part on checking, L-9's split half).
+  it("a payment into a card with no debt: Ready to Assign this month gains it (C-2, L-79)", () => {
+    const r = read(
+      plan()
+        .transaction("checking", "2026-12-12", -40_000, null, { id: "split" })
+        .split("split", [
+          { amount: -25_000, category: "T" },
+          { amount: -15_000, category: null, transferAccountId: "A" },
+        ])
+        .transaction("A", "2026-12-12", 15_000, null, { transferAccountId: "checking" }),
+    );
+    expect([r.available("T"), r.paymentAvailable("A")]).toEqual([-25_000, -15_000]);
+    expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([15_000, -25_000]);
+  });
+
   // A transfer part of a split on a card counts as the whole transfer it would be (L-50, L-51,
   // observed 2026-12-12). The engine ignored such parts before.
   it("counts a cash advance made as a split part like the whole transfer (YR-10, L-50)", () => {
