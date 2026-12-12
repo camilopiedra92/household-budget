@@ -30,6 +30,8 @@ export interface CardMonth {
 interface Outflow {
   readonly categoryId: string;
   readonly amount: Money;
+  readonly transactionId: string;
+  readonly pieceId: string;
 }
 
 interface CardDay {
@@ -82,7 +84,12 @@ export class CardLedger {
         // The Action refuses it, as YNAB never stores it (YR-35, L-72).
         throw new Error(`card ${flow.accountId} amount filed to a payment category`);
       } else if (flow.amount < 0) {
-        day.outflows.push({ categoryId: flow.categoryId, amount: neg(flow.amount) });
+        day.outflows.push({
+          categoryId: flow.categoryId,
+          amount: neg(flow.amount),
+          transactionId: flow.transactionId,
+          pieceId: flow.pieceId,
+        });
       } else if (flow.amount > 0) day.inflows.push(flow.amount);
     }
     // A categorised transfer (to a tracking or loan account) is already a flow. A split part
@@ -166,13 +173,18 @@ export class CardLedger {
         // Unfunded spending is credit overspending up to the debt the date adds; the rest spent
         // the card's credit and is cash. That cash goes to the date's outflows largest first,
         // whatever their order of entry (YR-35, L-57 to L-59): each transaction ranked on its
-        // own (L-67) by its whole amount, funded part included (L-66). Equal ones: order given
-        // (ours, pending lab L-69).
+        // own (L-67) by its whole amount, funded part included (L-66). Equal ones go in order
+        // of entry (L-68, L-69); ids stand in for it, as no fact records entry time: exact for
+        // time-ordered ids, a stable order for migrated ones (YR-35, kept ours).
         const added = positive(sub(positive(neg(balance)), debtBefore, `card ${card}`));
         const creditDay = min(unfundedOut, added);
         let cashLeft = sub(unfundedOut, creditDay, `card ${card}`);
         const largestFirst = [...day.outflows.entries()].sort(([, a], [, b]) =>
-          a.amount > b.amount ? -1 : a.amount < b.amount ? 1 : 0,
+          a.amount !== b.amount
+            ? a.amount > b.amount
+              ? -1
+              : 1
+            : byId(a.transactionId, b.transactionId) || byId(a.pieceId, b.pieceId),
         );
         for (const [index, o] of largestFirst) {
           const part = parts[index] ?? ZERO;
@@ -316,4 +328,9 @@ function dayTotal(day: CardDay): Money {
     ],
     "card",
   );
+}
+
+/** Code-unit order, the same on every device: localeCompare would follow the locale. */
+function byId(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }

@@ -8,6 +8,9 @@ export interface CategoryFlow {
   readonly accountId: string;
   readonly categoryId: string;
   readonly amount: Money;
+  /** The transaction, and the split part or the transaction itself: they order equal outflows. */
+  readonly transactionId: string;
+  readonly pieceId: string;
   /** Uncategorised money from off budget onto a card: the card ledger counts it as a payment. */
   readonly offBudgetTransfer: boolean;
 }
@@ -55,6 +58,8 @@ export function categoryFlows(facts: PlanFacts): CategoryFlow[] {
         accountId: t.accountId,
         categoryId,
         amount: piece.amount,
+        transactionId: t.id,
+        pieceId: piece.id,
         offBudgetTransfer: fromOffBudget && cards.has(t.accountId) && piece.amount > 0,
       });
     }

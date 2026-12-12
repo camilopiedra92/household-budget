@@ -1582,7 +1582,12 @@ export const scenarios: readonly Scenario[] = [
       { label: "Q available", kind: "category", category: "Q", month: "this", field: "balance" },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, lab session 6. Inspector: Q cash 40; P cash 10 and credit 30.
+    expected: {
+      "P available": -40_000,
+      "Q available": -40_000,
+      "next Ready to Assign delta": -50_000,
+    },
   },
   {
     id: "L-70",
@@ -1627,7 +1632,17 @@ export const scenarios: readonly Scenario[] = [
       { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, lab session 6, through the API.
+    expected: {
+      "P available": 10_000,
+      "X available": -25_000,
+      "Card A payment activity": 0,
+      "Card A payment available": 0,
+      "Card B payment activity": -10_000,
+      "Card B payment available": -10_000,
+      "Ready to Assign delta": 5_000,
+      "next Ready to Assign delta": -5_000,
+    },
   },
   {
     id: "L-71",
@@ -1672,6 +1687,16 @@ export const scenarios: readonly Scenario[] = [
       { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
       { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
     ],
-    expected: "pending",
+    // Observed 2026-12-12, lab session 6, through the API.
+    expected: {
+      "P available": 50_000,
+      "X available": -10_000,
+      "Card A payment activity": 0,
+      "Card A payment available": 0,
+      "Card B payment activity": -30_000,
+      "Card B payment available": -30_000,
+      "Ready to Assign delta": 20_000,
+      "next Ready to Assign delta": -10_000,
+    },
   },
 ];
