@@ -458,7 +458,8 @@ function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): 
 /**
  * What each side of a transfer keeps as its own on an edit. Memo and flag are shared: an edit
  * on either side shows on both (lab YR-32, 2026-12-12); cleared is each side's own, observed
- * the same day; approved and debt type are assumed to be, not observed.
+ * the same day. Debt type is each side's own: YNAB gives a transfer into a loan "payment" on
+ * the loan side only (lab L-54, 2026-12-12). Approved is assumed to be, not observed.
  */
 const pairOwnFields = ["cleared", "approved", "debtTransactionType"] as const;
 
@@ -520,7 +521,8 @@ function diff(
 
 /**
  * What may change on a split part's pair; the rest changes through its split (YR-33). Its debt
- * type is its own, as on a whole transfer's side (pairOwnFields): assumed, not observed in YNAB.
+ * type is its own, as on a whole transfer's side (pairOwnFields): a split part into a loan
+ * entered in the web app gives its pair "payment" (lab L-54, 2026-12-12).
  */
 const partPairFields = new Set([
   "transactionId",
