@@ -12,7 +12,9 @@ import {
   recordMoneyMovement,
   recordMoneyMovementGroup,
   recordTransaction,
+  removeTarget,
   setMonthNote,
+  setTarget,
   updatePlanSettings,
   updateTransaction,
   upsertPayee,
@@ -382,5 +384,28 @@ describe("every Action through the store (T035)", () => {
     expect(first.ok && again.ok).toBe(true);
     expect(again).toEqual(first);
     expect((await client.query("select id from transactions")).rows).toHaveLength(1);
+  });
+
+  it("stores a target once under a repeated operation id, and removes it (T008)", async () => {
+    const { run, client } = await setup();
+    const id = uuid(800);
+    const input = {
+      categoryId: food,
+      kind: "neededForSpending",
+      amount: 600_000,
+      cadence: 1,
+      cadenceFrequency: 1,
+      day: null,
+      wholeAmount: false,
+      month: "2026-12",
+    };
+    const first = await run(setTarget, input, plan, person, id);
+    const again = await run(setTarget, input, plan, person, id);
+    expect(first.ok).toBe(true);
+    expect(again).toEqual(first);
+    const rows = await client.query("select category_id, created_month from targets");
+    expect(rows.rows).toEqual([{ category_id: food, created_month: "2026-12" }]);
+    expect(await run(removeTarget, { categoryId: food })).toMatchObject({ ok: true });
+    expect((await client.query("select * from targets")).rows).toHaveLength(0);
   });
 });

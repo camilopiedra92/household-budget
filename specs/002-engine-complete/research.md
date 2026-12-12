@@ -86,7 +86,12 @@ Rows `YR-39` onward in `docs/ynab-reference.md` record each rule as it is built.
 - **What the editor cannot create** (FR-012; client code, validation and normalisation):
   - an amount ≤ 0, except a card's pay-off target, whose amount is the card's debt;
   - a weekly target with a date; a balance target with a cadence; a debt target with a date;
-  - a spending target on a card payment or loan category;
+  - a spending target on a card payment or loan category, any target but its two on a card
+    payment category, and a debt payment target on a category that pays no loan (the editor
+    offers each category only its own kinds);
+  - a cadence of 3..12 or 14, the API's older cadences the editor no longer writes; the
+    migration keeps one when YNAB holds it;
+  - "set aside another" on any target but a spending one (the client stores no flag there);
   - any target on Ready to Assign or Uncategorized;
   - a yearly target without a date (the editor always saves one). The migration keeps such a
     target when YNAB holds it.

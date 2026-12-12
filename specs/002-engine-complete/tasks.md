@@ -81,7 +81,7 @@ built. Writes go only to the Lab plan.
 **Independent Test**: build facts in memory and compare `targetFigures` and `costToBeMe` with
 each scenario.
 
-- [ ] T008 [US1] Add `setTarget` and `removeTarget` with the editor's refusals in `packages/domain/src/actions/targets.ts`
+- [x] T008 [US1] Add `setTarget` and `removeTarget` with the editor's refusals in `packages/domain/src/actions/targets.ts`
       Fields: data-model.md Target.kind, Target.amount, Target.cadence, Target.cadenceFrequency, Target.day, Target.dueDate, Target.wholeAmount, Target.createdMonth (the creation-month keep-or-reset rule of research R2, L-85)
       Cases (`targets.test.ts`): US1-AS10; FR-012 each refusal in research R2 with `target.invalid` or `target.category`; a yearly target without a date refused for a person, kept for the migration actor; R2 an edit that keeps the cadence and amount keeps the creation month, any other resets it; removeTarget deletes its snoozes; a replay by operation id applies nothing
 - [ ] T009 [US1] Compute a target's period, due date and months left in `packages/domain/src/engine/targets.ts`

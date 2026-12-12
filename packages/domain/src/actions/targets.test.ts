@@ -1,0 +1,341 @@
+import { describe, expect, it } from "vitest";
+import { planFacts } from "../engine/facts-builder.ts";
+import { stateOf } from "../engine/state.ts";
+import type { PlanFacts, PlanState, RowOf } from "../ontology/objects.ts";
+import type { YearMonth } from "../time/time.ts";
+import { migrationActor } from "./actor.ts";
+import { runAction } from "./define.ts";
+import { removeTarget, setTarget } from "./targets.ts";
+
+const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+const food = uuid(1);
+const card = uuid(2);
+const cardPayment = uuid(5);
+const readyToAssign = uuid(6);
+const uncategorized = uuid(7);
+// The builder names these by readable ids; inputs take UUIDs.
+const renamed: Record<string, string> = {
+  [`pay-${card}`]: cardPayment,
+  rta: readyToAssign,
+  uncategorized,
+};
+const loan = uuid(3);
+const loanCategory = uuid(4);
+
+function facts(extra: (f: PlanFacts) => PlanFacts = (f) => f): PlanFacts {
+  const built = planFacts().categoryNamed(food).account(card, "creditCard").build();
+  const withLoan: PlanFacts = {
+    ...built,
+    accounts: [
+      ...built.accounts,
+      {
+        id: loan,
+        planId: "plan",
+        name: "Loan",
+        type: "autoLoan",
+        closed: false,
+        note: null,
+        lastReconciledAt: null,
+        loanDetails: null,
+      },
+    ],
+    categories: [
+      ...built.categories.map((c) => ({ ...c, id: renamed[c.id] ?? c.id })),
+      {
+        id: loanCategory,
+        planId: "plan",
+        groupId: "group",
+        name: "Loan",
+        hidden: false,
+        sortOrder: 0,
+        kind: "standard",
+        linkedAccountId: loan,
+        note: null,
+        deleted: false,
+      },
+    ],
+  };
+  return extra(withLoan);
+}
+
+const at = (f: PlanFacts = facts(), actor?: string): PlanState => stateOf(f, "2026-12-12", actor);
+
+const monthlyRefill = {
+  categoryId: food,
+  kind: "neededForSpending",
+  amount: 600_000,
+  cadence: 1,
+  cadenceFrequency: 1,
+  day: 31,
+  dueDate: null,
+  wholeAmount: false,
+  month: "2026-12",
+} as const;
+
+const target = (row: Partial<RowOf<"Target">> = {}): RowOf<"Target"> => ({
+  categoryId: food,
+  planId: "plan",
+  kind: "neededForSpending",
+  amount: 600_000 as RowOf<"Target">["amount"],
+  cadence: 1,
+  cadenceFrequency: 1,
+  day: 31,
+  dueDate: null,
+  wholeAmount: false,
+  createdMonth: "2026-10" as YearMonth,
+  ...row,
+});
+
+const withTarget = (row: Partial<RowOf<"Target">> = {}) =>
+  facts((f) => ({ ...f, targets: [target(row)] }));
+
+describe("setTarget stores the category's one definition (research R2)", () => {
+  it("inserts a new target created in the viewed month", () => {
+    expect(runAction(setTarget, at(), monthlyRefill)).toEqual({
+      ok: true,
+      changes: [
+        {
+          op: "insert",
+          type: "Target",
+          row: { ...target({ createdMonth: "2026-12" as YearMonth }) },
+        },
+      ],
+    });
+  });
+
+  it("replaces the category's target, writing nothing when nothing changes", () => {
+    expect(
+      runAction(setTarget, at(withTarget()), { ...monthlyRefill, amount: 700_000 }),
+    ).toMatchObject({
+      ok: true,
+      changes: [{ op: "update", type: "Target", row: { amount: 700_000 } }],
+    });
+    expect(
+      runAction(setTarget, at(withTarget({ createdMonth: "2026-12" as YearMonth })), monthlyRefill),
+    ).toEqual({ ok: true, changes: [] });
+  });
+});
+
+describe("the creation month on edit (research R2, client :148648-148667, Lab L-85)", () => {
+  const created = (state: PlanState, input: object) => {
+    const result = runAction(setTarget, state, { ...monthlyRefill, ...input });
+    if (!result.ok) throw new Error(result.error.message);
+    const change = result.changes[0];
+    if (change?.op !== "update") throw new Error("expected the target updated");
+    return (change.row as RowOf<"Target">).createdMonth;
+  };
+
+  it("keeps it when an undated spending target keeps its cadence and amount (a day-only edit)", () => {
+    expect(created(at(withTarget()), { day: 15 })).toBe("2026-10");
+  });
+
+  it("resets it to the viewed month when the amount changes (L-85)", () => {
+    expect(created(at(withTarget()), { amount: 700_000 })).toBe("2026-12");
+  });
+
+  it("resets it when the cadence changes", () => {
+    expect(created(at(withTarget()), { cadence: 2, day: 1 })).toBe("2026-12");
+  });
+
+  it("keeps it when a monthly savings target becomes the same undated spending target", () => {
+    const state = at(withTarget({ kind: "monthlySavings", day: null, wholeAmount: false }));
+    expect(created(state, { day: null })).toBe("2026-10");
+  });
+
+  it("keeps it when a dated spending target stays dated, whatever else changes", () => {
+    const dated = { cadence: 13, cadenceFrequency: 1, day: null, dueDate: "2027-06-01" };
+    const state = at(withTarget(dated as Partial<RowOf<"Target">>));
+    expect(created(state, { ...dated, amount: 900_000, dueDate: "2027-09-01" })).toBe("2026-10");
+  });
+
+  it("keeps it when a weekly target stays weekly, whatever else changes", () => {
+    const weekly = { cadence: 2, cadenceFrequency: 1, day: 1 };
+    expect(created(at(withTarget(weekly)), { ...weekly, amount: 50_000, day: 3 })).toBe("2026-10");
+  });
+
+  it("resets it when a dated target loses its date", () => {
+    const dated = { cadence: 13, cadenceFrequency: 1, day: null, dueDate: "2027-06-01" };
+    const state = at(withTarget(dated as Partial<RowOf<"Target">>));
+    expect(created(state, { cadence: 1, day: null })).toBe("2026-12");
+  });
+
+  it("resets it when the viewed month is before the creation month, even on a kept edit", () => {
+    expect(created(at(withTarget()), { day: 15, month: "2026-09" })).toBe("2026-09");
+  });
+
+  it("resets it when the kind changes to a balance target", () => {
+    expect(
+      created(at(withTarget()), {
+        kind: "targetBalance",
+        cadence: null,
+        cadenceFrequency: null,
+        day: null,
+        wholeAmount: null,
+      }),
+    ).toBe("2026-12");
+  });
+
+  it("takes a migration's month as YNAB's creation month, with no keep-or-reset rule", () => {
+    const state = at(withTarget(), migrationActor("owner"));
+    expect(created(state, { amount: 700_000, month: "2026-05" })).toBe("2026-05");
+  });
+});
+
+describe("what YNAB's editor cannot create is refused with a reason (FR-012, US1-AS10)", () => {
+  const refused = (input: object, state: PlanState = at()) =>
+    runAction(setTarget, state, { ...monthlyRefill, ...input });
+
+  it.each([
+    ["a zero amount", { amount: 0 }],
+    ["a negative amount", { amount: -1_000 }],
+    ["a weekly target with a date", { cadence: 2, day: 1, dueDate: "2027-01-01" }],
+    ["a weekly target without a weekday", { cadence: 2, day: null }],
+    ["a weekday out of range", { cadence: 2, day: 7 }],
+    ["a day of month out of range", { day: 0 }],
+    ["a day of month above 31", { day: 32 }],
+    ["a cadence out of range", { cadence: 15 }],
+    ["a spending target without a cadence", { cadence: null }],
+    ["a spending target without set aside or refill", { wholeAmount: null }],
+    ["a monthly frequency above 11", { cadenceFrequency: 12, day: null, dueDate: "2027-01-01" }],
+    [
+      "a yearly frequency above 2",
+      { cadence: 13, cadenceFrequency: 3, day: null, dueDate: "2027-01-01" },
+    ],
+    ["a yearly target with a day", { cadence: 13, day: 5, dueDate: "2027-01-01" }],
+    ["a cadence the editor no longer offers", { cadence: 5, day: null, dueDate: "2027-01-01" }],
+    ["a custom monthly target without a date", { cadenceFrequency: 3, day: null }],
+    ["a non-repeating target without a date", { cadence: 0, day: null }],
+    [
+      "a balance target with a cadence",
+      { kind: "targetBalance", cadence: 1, day: null, wholeAmount: null },
+    ],
+    [
+      "a balance target with a date",
+      { kind: "targetBalance", cadence: null, day: null, dueDate: "2027-01-01", wholeAmount: null },
+    ],
+    [
+      "a balance-by-date target without a date",
+      { kind: "targetBalanceByDate", cadence: null, day: null, wholeAmount: null },
+    ],
+    [
+      "a balance target with set aside",
+      { kind: "targetBalance", cadence: null, day: null, wholeAmount: true },
+    ],
+    ["a monthly savings target with a date", { kind: "monthlySavings", dueDate: "2027-01-01" }],
+  ])("%s → target.invalid", (_, input) => {
+    expect(refused(input)).toMatchObject({ ok: false, error: { code: "target.invalid" } });
+  });
+
+  it("refuses a debt target with a date (target.invalid)", () => {
+    expect(
+      refused({
+        categoryId: loanCategory,
+        kind: "debtPayment",
+        wholeAmount: null,
+        dueDate: "2027-01-01",
+      }),
+    ).toMatchObject({ ok: false, error: { code: "target.invalid" } });
+  });
+
+  it("refuses a yearly target without a date from a person, and keeps it from a migration", () => {
+    const yearly = { cadence: 13, day: null, dueDate: null };
+    expect(refused(yearly)).toMatchObject({ ok: false, error: { code: "target.invalid" } });
+    expect(refused(yearly, at(facts(), migrationActor("owner")))).toMatchObject({ ok: true });
+  });
+
+  it("keeps a cadence the editor no longer offers from a migration", () => {
+    const legacy = { cadence: 5, day: null, dueDate: "2027-01-01" };
+    expect(refused(legacy, at(facts(), migrationActor("owner")))).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ["a spending target on a card payment category", { categoryId: cardPayment }],
+    ["a spending target on a loan's category", { categoryId: loanCategory }],
+    ["any target on Ready to Assign", { categoryId: readyToAssign }],
+    ["any target on Uncategorized", { categoryId: uncategorized }],
+    [
+      "a debt target on a category that pays no loan",
+      { kind: "debtPayment", cadence: 1, wholeAmount: null },
+    ],
+    [
+      "a balance target on a card payment category",
+      {
+        categoryId: cardPayment,
+        kind: "targetBalance",
+        cadence: null,
+        day: null,
+        wholeAmount: null,
+      },
+    ],
+  ])("%s → target.category", (_, input) => {
+    expect(refused(input)).toMatchObject({ ok: false, error: { code: "target.category" } });
+  });
+
+  it("accepts a card's two targets, the pay-off one with the card's debt as its amount", () => {
+    const monthly = {
+      categoryId: cardPayment,
+      kind: "monthlySavings",
+      day: null,
+      wholeAmount: null,
+    };
+    expect(refused(monthly)).toMatchObject({ ok: true });
+    const payOff = {
+      categoryId: cardPayment,
+      kind: "targetBalanceByDate",
+      amount: 0,
+      cadence: null,
+      cadenceFrequency: null,
+      day: null,
+      dueDate: "2027-06-01",
+      wholeAmount: null,
+    };
+    expect(refused(payOff)).toMatchObject({ ok: true });
+  });
+
+  it("accepts a debt target on a loan's category", () => {
+    const debt = { categoryId: loanCategory, kind: "debtPayment", day: 15, wholeAmount: null };
+    expect(refused(debt)).toMatchObject({ ok: true });
+  });
+
+  it("refuses an amount that does not fit the plan's precision, or a missing category", () => {
+    expect(refused({ amount: 600_001 })).toMatchObject({ error: { code: "amount.precision" } });
+    expect(refused({ categoryId: uuid(99) })).toMatchObject({ error: { code: "ref.missing" } });
+  });
+
+  it("stores nothing on a refusal", () => {
+    expect(refused({ amount: 0 })).not.toHaveProperty("changes");
+  });
+});
+
+describe("removeTarget", () => {
+  it("deletes the target and every snooze of its category", () => {
+    const state = at(
+      facts((f) => ({
+        ...f,
+        targets: [target()],
+        targetSnoozes: [
+          {
+            planId: "plan",
+            categoryId: food,
+            month: "2026-12" as YearMonth,
+            snoozedAt: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+      })),
+    );
+    expect(runAction(removeTarget, state, { categoryId: food })).toEqual({
+      ok: true,
+      changes: [
+        { op: "delete", type: "Target", key: { categoryId: food } },
+        { op: "delete", type: "TargetSnooze", key: { categoryId: food, month: "2026-12" } },
+      ],
+    });
+  });
+
+  it("refuses a category without a target", () => {
+    expect(runAction(removeTarget, at(), { categoryId: food })).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing" },
+    });
+  });
+});

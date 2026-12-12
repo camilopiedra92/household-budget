@@ -17,6 +17,8 @@ export const errorCodes = [
   "name.taken",
   "delete.reassignmentRequired",
   "actor.migrationOnly",
+  "target.invalid",
+  "target.category",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 
