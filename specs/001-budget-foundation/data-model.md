@@ -68,15 +68,15 @@ Conventions:
 
 ### Category
 
-| Field     | Type                                                                               | Rules                                                              |
-| --------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| id        | uuid                                                                               |                                                                    |
-| planId    | ref Plan                                                                           |                                                                    |
-| groupId   | ref CategoryGroup                                                                  | same plan                                                          |
-| name      | text                                                                               |                                                                    |
-| hidden    | bool                                                                               |                                                                    |
-| sortOrder | int                                                                                |                                                                    |
-| kind      | enum `standard` \| `readyToAssignInflow` \| `uncategorized` \| `creditCardPayment` | exactly one `readyToAssignInflow` and one `uncategorized` per plan |
+| Field     | Type                                                                               | Rules                                                                                                               |
+| --------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| id        | uuid                                                                               |                                                                                                                     |
+| planId    | ref Plan                                                                           |                                                                                                                     |
+| groupId   | ref CategoryGroup                                                                  | same plan                                                                                                           |
+| name      | text                                                                               | unique within its group among non-deleted categories (Lab L-18); another group or a deleted category's name is fine |
+| hidden    | bool                                                                               |                                                                                                                     |
+| sortOrder | int                                                                                |                                                                                                                     |
+| kind      | enum `standard` \| `readyToAssignInflow` \| `uncategorized` \| `creditCardPayment` | exactly one `readyToAssignInflow` and one `uncategorized` per plan                                                  |
 
 | linkedAccountId | ref Account? | required iff kind = `creditCardPayment` (one per credit card or line of credit, FR-006), or set when paired to a loan (FR-005) |
 | note | text? | |

@@ -77,6 +77,21 @@ export const deleteCategoryGroup = defineAction<PlanState, z.infer<typeof groupD
   ],
 });
 
+/**
+ * YNAB refuses a second category with the same name in the same group; another group, or a
+ * deleted category's name, is fine (Lab L-18, observed 2026-12-12).
+ */
+function categoryNameTaken(state: PlanState, groupId: string, name: string, except?: string) {
+  return state.categories.some(
+    (c) => !c.deleted && c.groupId === groupId && c.name === name && c.id !== except,
+  )
+    ? {
+        code: "name.taken" as const,
+        message: "a category with this name already exists in this group",
+      }
+    : null;
+}
+
 const categoryInput = z.object({
   categoryId: f.id().schema,
   groupId: f.id().schema,
@@ -90,7 +105,8 @@ export const createCategory = defineAction<PlanState, z.infer<typeof categoryInp
   name: "createCategory",
   input: categoryInput,
   preconditions: (state, input) =>
-    checkRef(state.categoryGroups, input.groupId, state.plan.id, "category group"),
+    checkRef(state.categoryGroups, input.groupId, state.plan.id, "category group") ??
+    categoryNameTaken(state, input.groupId, input.name),
   apply: (state, input): FactChange[] => [
     {
       op: "insert",
@@ -111,6 +127,20 @@ export const createCategory = defineAction<PlanState, z.infer<typeof categoryInp
   ],
 });
 
+function sameNameInGroup(
+  state: PlanState,
+  input: { categoryId: string; groupId?: string | undefined; name?: string | undefined },
+) {
+  const category = state.categories.find((c) => c.id === input.categoryId);
+  if (category === undefined) return null;
+  return categoryNameTaken(
+    state,
+    input.groupId ?? category.groupId,
+    input.name ?? category.name,
+    category.id,
+  );
+}
+
 const categoryUpdate = z.object({
   categoryId: f.id().schema,
   groupId: f.id().schema.optional(),
@@ -127,7 +157,8 @@ export const updateCategory = defineAction<PlanState, z.infer<typeof categoryUpd
     checkRef(state.categories, input.categoryId, state.plan.id, "category") ??
     (input.groupId === undefined
       ? null
-      : checkRef(state.categoryGroups, input.groupId, state.plan.id, "category group")),
+      : checkRef(state.categoryGroups, input.groupId, state.plan.id, "category group")) ??
+    sameNameInGroup(state, input),
   apply: (state, input): FactChange[] => {
     const category = state.categories.find((c) => c.id === input.categoryId);
     if (category === undefined) throw new Error("checked by the preconditions");

@@ -272,4 +272,74 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
       ],
     });
   });
+
+  it("refuses a second category with the same name in the same group, as YNAB does (Lab L-18)", () => {
+    const state = base();
+    const named = {
+      ...state,
+      categories: state.categories.map((c) =>
+        c.id === food ? { ...c, groupId: group, name: "Mercado" } : c,
+      ),
+    };
+    expect(
+      runAction(createCategory, named, {
+        categoryId: uuid(41),
+        groupId: group,
+        name: "Mercado",
+        sortOrder: 0,
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "name.taken" },
+    });
+    const other = uuid(42);
+    const otherGroup = {
+      ...named,
+      categoryGroups: [
+        ...named.categoryGroups,
+        {
+          id: other,
+          planId: "plan",
+          name: "Other",
+          hidden: false,
+          sortOrder: 9,
+          kind: "standard" as const,
+        },
+      ],
+    };
+    expect(
+      runAction(createCategory, otherGroup, {
+        categoryId: uuid(43),
+        groupId: other,
+        name: "Mercado",
+        sortOrder: 0,
+      }).ok,
+    ).toBe(true);
+    const tombstoned = {
+      ...named,
+      categories: named.categories.map((c) => (c.id === food ? { ...c, deleted: true } : c)),
+    };
+    expect(
+      runAction(createCategory, tombstoned, {
+        categoryId: uuid(44),
+        groupId: group,
+        name: "Mercado",
+        sortOrder: 0,
+      }).ok,
+    ).toBe(true);
+    const second = uuid(45);
+    const two = {
+      ...named,
+      categories: [
+        ...named.categories,
+        ...named.categories
+          .filter((c) => c.id === food)
+          .map((c) => ({ ...c, id: second, name: "Otro" })),
+      ],
+    };
+    expect(runAction(updateCategory, two, { categoryId: second, name: "Mercado" })).toMatchObject({
+      ok: false,
+      error: { code: "name.taken" },
+    });
+  });
 });

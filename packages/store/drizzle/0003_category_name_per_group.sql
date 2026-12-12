@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "categories_plan_id_group_id_name_unique" ON "categories" USING btree ("plan_id","group_id","name") WHERE "deleted" in (false);
