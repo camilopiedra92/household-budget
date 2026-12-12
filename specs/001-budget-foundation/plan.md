@@ -117,6 +117,9 @@ packages/store/          # Postgres persistence
 ├── src/load.ts          # load a plan's facts for the engine
 └── drizzle/             # committed SQL migrations from drizzle-kit
 
+packages/ynab-api/       # what the Lab and the migration share: token-safe errors, 429
+└── src/index.ts         #   handling and SDK configuration; sends nothing on its own
+
 packages/ynab-lab/       # CLI: ynab-lab — replays the lab scenarios in the household's
 ├── src/client.ts        #   "Lab" plan (the only package that writes to YNAB)
 ├── src/scenarios.ts

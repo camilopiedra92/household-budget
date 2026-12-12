@@ -64,11 +64,20 @@ importers:
         specifier: ~0.31.11
         version: 0.31.11
 
+  packages/ynab-api:
+    dependencies:
+      ynab:
+        specifier: ~5.1.0
+        version: 5.1.0
+
   packages/ynab-lab:
     dependencies:
       '@ynab-v2/domain':
         specifier: workspace:*
         version: link:../domain
+      '@ynab-v2/ynab-api':
+        specifier: workspace:*
+        version: link:../ynab-api
       ynab:
         specifier: ~5.1.0
         version: 5.1.0

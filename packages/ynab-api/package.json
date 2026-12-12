@@ -1,0 +1,11 @@
+{
+  "name": "@ynab-v2/ynab-api",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "ynab": "~5.1.0"
+  }
+}

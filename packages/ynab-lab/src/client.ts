@@ -1,38 +1,18 @@
+import { call, ynabConfiguration, YnabApiError } from "@ynab-v2/ynab-api";
 import {
   AccountsApi,
   CategoriesApi,
-  Configuration,
   MonthsApi,
   PlansApi,
   TransactionsApi,
   type Middleware,
 } from "ynab";
 
+export { RateLimited, YnabApiError } from "@ynab-v2/ynab-api";
+
 /** The lab is the only code that writes to YNAB, and only to the Lab plan (research R13). */
 export class LabGuardError extends Error {
   override readonly name = "LabGuardError";
-}
-
-export class RateLimited extends Error {
-  override readonly name = "RateLimited";
-  readonly retryAfterSeconds: number | null;
-  constructor(retryAfterSeconds: number | null) {
-    super(
-      `YNAB rate limit reached (200 requests per hour)${retryAfterSeconds === null ? "" : `; retry after ${String(retryAfterSeconds)} s`}`,
-    );
-    this.retryAfterSeconds = retryAfterSeconds;
-  }
-}
-
-/** A YNAB API error, carrying only what YNAB said: never the request, so never the token. */
-export class YnabApiError extends Error {
-  override readonly name = "YnabApiError";
-  /** YNAB's error id, e.g. "404.2". */
-  readonly id: string;
-  constructor(id: string, message: string) {
-    super(message);
-    this.id = id;
-  }
 }
 
 export interface LabConfig {
@@ -99,35 +79,6 @@ export interface LabClient {
   firstMonth(planId: string): Promise<string>;
 }
 
-const rateLimit: Middleware = {
-  post: (context) => {
-    if (context.response.status === 429) {
-      const header = context.response.headers.get("retry-after");
-      const seconds = header === null ? Number.NaN : Number(header);
-      throw new RateLimited(Number.isFinite(seconds) ? seconds : null);
-    }
-    return Promise.resolve(context.response);
-  },
-};
-
-async function call<T>(request: () => Promise<T>): Promise<T> {
-  try {
-    return await request();
-  } catch (error) {
-    // The SDK throws YNAB's error body on a non-2xx response; keep only its id, name and
-    // detail. Anything else (a network failure, a bug) propagates unchanged.
-    const body =
-      typeof error === "object" && error !== null && "error" in error
-        ? (error as { error: { id?: string; name?: string; detail?: string } }).error
-        : undefined;
-    if (body === undefined) throw error;
-    throw new YnabApiError(
-      body.id ?? "?",
-      `YNAB ${body.id ?? "?"} ${body.name ?? ""}: ${body.detail ?? ""}`.trim(),
-    );
-  }
-}
-
 export function createLabClient(config: LabConfig): LabClient {
   let requests = 0;
   const counter: Middleware = {
@@ -136,12 +87,7 @@ export function createLabClient(config: LabConfig): LabClient {
       return Promise.resolve(context);
     },
   };
-  const configuration = new Configuration({
-    accessToken: config.token,
-    ...(config.basePath === undefined ? {} : { basePath: config.basePath }),
-    ...(config.fetch === undefined ? {} : { fetchApi: config.fetch }),
-    middleware: [counter, rateLimit],
-  });
+  const configuration = ynabConfiguration({ ...config, middleware: [counter] });
   const transactions = new TransactionsApi(configuration);
   const categories = new CategoriesApi(configuration);
   const months = new MonthsApi(configuration);
