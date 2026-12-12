@@ -198,9 +198,9 @@ support articles. The approach and its alternatives come from the brainstorm of 
   (colour, name) pairs. Two different names for one colour refuse the run (exit 1), because
   that would contradict the plan-setting model (YR-28).
 - **Reference plans** (`list_plans`, 2026-12-12):
-  - the shared plan (0195c5b2…). The 2026-12-12 export came from it, but the plan keeps
+  - the shared plan. The 2026-12-12 export came from it, but the plan keeps
     changing, so judging it needs a fresh export and snapshot.
-  - the archived shared plan (0195c5b3…). The 2026-02-09 export came from
+  - the archived shared plan. The 2026-02-09 export came from
     this plan, but the plan was modified afterwards (last modified 2026-11-11), so judging it
     needs a fresh export and snapshot.
 
