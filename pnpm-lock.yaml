@@ -63,6 +63,9 @@ importers:
       drizzle-kit:
         specifier: ~0.31.11
         version: 0.31.11
+      vitest:
+        specifier: ~5.1.2
+        version: 5.1.2(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
   packages/ynab-api:
     dependencies:
