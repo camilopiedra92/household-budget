@@ -25,9 +25,15 @@ under `specs/`.
   every rule we mirror, its sources and its status (agree, adopted, open conflict, kept ours).
   Read it before writing a YNAB rule, and add to it after. Constitution VI sets the order of
   evidence.
-- `~/Development/ynab_info` is the owner's independent reverse engineering of YNAB: consult it
-  for every budgeting rule, never as absolute truth. Its `evidence/data` and `evidence/har`
-  hold real personal data; read them locally and never copy anything from them into this repo.
+- `~/Development/ynab_info` is the owner's independent reverse engineering of YNAB, one of the
+  sources constitution VI requires before every spec and plan: consult it for everything that
+  mirrors YNAB, never as absolute truth. Its `docs/` map to the work: `03-motor-de-reglas.md`
+  and `08-registro-de-reglas.md` (budgeting rules), `02-modelo-de-datos.md` (data model),
+  `04-protocolo-sync.md` (sync and offline), `05-flujos-y-ux.md` (screens, flows and states),
+  `01-arquitectura.md` and `09-motor-del-servidor.md` (client and server), and
+  `07-lecciones-para-tu-producto.md` (what to copy and what not). Its `evidence/data` and
+  `evidence/har` hold real personal data; read them locally and never copy anything from them
+  into this repo.
 
 ## Decisions
 
