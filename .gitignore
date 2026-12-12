@@ -1,0 +1,11 @@
+# Real household data, tokens and local databases (constitution VII)
+local-data/
+
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+.env*
+.DS_Store
+.claude/settings.local.json
