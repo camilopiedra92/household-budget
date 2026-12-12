@@ -345,7 +345,8 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
           amount: part.amount,
           categoryId: partCategory,
           memo: part.memo ?? null,
-          // Parts carry no flag of their own; how YNAB flags a part's pair is not observed.
+          // A part's pair starts unflagged, whatever the split's flag, and a later flag on the
+          // split leaves it so (YR-33, lab session 8, 2026-12-12, web app).
           flagColor: null,
           otherId: partOther,
           pairId: partPair,
@@ -714,7 +715,8 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
       if (
         given != null &&
         given !== stored.debtTransactionType &&
-        (target === undefined || !loanAccountTypes.includes(target.type))
+        target !== undefined &&
+        !loanAccountTypes.includes(target.type)
       ) {
         return invalid("only loan accounts carry a debt type (FR-017)");
       }

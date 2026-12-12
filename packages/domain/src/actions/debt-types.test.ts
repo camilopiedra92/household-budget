@@ -294,6 +294,21 @@ describe("a debt type given on an entry (YR-38)", () => {
     ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
   });
 
+  // Review of 22d0907 (F1): an unknown account is a missing reference, not a debt-type error.
+  it("reports an unknown account as missing when a type comes with the move", () => {
+    const state = migrate([
+      "record",
+      transfer({ accountId: loan, amount: 5_000, transferAccountId: checking }),
+    ]);
+    expect(
+      runAction(updateTransaction, state, {
+        transactionId: tx,
+        accountId: uuid(99),
+        debtTransactionType: "credit",
+      }),
+    ).toMatchObject({ ok: false, error: { code: "ref.missing" } });
+  });
+
   it("is accepted when an edit resends the stored value, as a whole row does", () => {
     const state = run(
       ["record", transfer()],
