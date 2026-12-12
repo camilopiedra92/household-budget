@@ -22,7 +22,7 @@ import {
 } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
 import { applyAction, type Envelope } from "./apply.ts";
-import { openDatabase } from "./db.ts";
+import { freshDatabase } from "./testing.ts";
 import { planStateLoader } from "./load.ts";
 import { tableName } from "./schema.ts";
 
@@ -45,7 +45,7 @@ let opCounter = 1000;
 const nextOp = () => uuid(++opCounter);
 
 async function setup() {
-  const database = await openDatabase();
+  const database = await freshDatabase();
   await database.client.query("insert into persons (id, display_name) values ($1, 'Ana')", [
     person,
   ]);

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { openDatabase } from "./db.ts";
+import { freshDatabase } from "./testing.ts";
 import { loadPlanFacts } from "./load.ts";
 import { ids, seedPlan } from "./test-fixtures.ts";
 
 async function seedFacts(
-  client: Awaited<ReturnType<typeof openDatabase>>["client"],
+  client: Awaited<ReturnType<typeof freshDatabase>>["client"],
   planId: string,
   n: number,
 ) {
@@ -36,7 +36,7 @@ async function seedFacts(
 
 describe("loading a plan's facts (FR-004)", () => {
   it("returns only the plan's own facts, typed and validated", async () => {
-    const { client, db } = await openDatabase();
+    const { client, db } = await freshDatabase();
     await seedPlan(client, ids.plan);
     await seedPlan(client, ids.otherPlan);
     await seedFacts(client, ids.plan, 1);
@@ -54,7 +54,7 @@ describe("loading a plan's facts (FR-004)", () => {
   });
 
   it("loads an empty plan with its system categories", async () => {
-    const { client, db } = await openDatabase();
+    const { client, db } = await freshDatabase();
     await seedPlan(client, ids.plan);
     await seedFacts(client, ids.plan, 1);
     await client.exec("delete from assignments; delete from transactions; delete from accounts");

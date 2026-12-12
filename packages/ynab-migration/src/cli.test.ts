@@ -1,4 +1,4 @@
-import { openDatabase } from "@ynab-v2/store";
+import { freshDatabase } from "@ynab-v2/store/testing";
 import { RateLimited } from "@ynab-v2/ynab-api";
 import { describe, expect, it } from "vitest";
 import type { MoneyMovement, PlanDetail } from "ynab";
@@ -49,7 +49,7 @@ function fakeYnab() {
 }
 
 async function setup() {
-  const database = await openDatabase();
+  const database = await freshDatabase();
   const ynab = fakeYnab();
   const io: MigrateIo = {
     reader: ynab.reader,

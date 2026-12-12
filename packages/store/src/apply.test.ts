@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 import { applyAction, applyBatch, batchItem, type Envelope, type Transaction } from "./apply.ts";
-import { openDatabase } from "./db.ts";
+import { freshDatabase } from "./testing.ts";
 import { ids, seedPlan } from "./test-fixtures.ts";
 
 // A minimal Action over MonthNote, enough to exercise the machinery; refuses the note "no".
@@ -40,7 +40,7 @@ const envelope = (operationId: string, note: string, month = "2026-12"): Envelop
 const op = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 
 async function setup() {
-  const database = await openDatabase();
+  const database = await freshDatabase();
   await seedPlan(database.client);
   const count = async (table: string) =>
     Number(

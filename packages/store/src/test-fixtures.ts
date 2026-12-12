@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { PGliteInterface } from "@electric-sql/pglite";
 
 /** Synthetic ids and a minimal plan for store tests (constitution VII: never real data). */
 export const ids = {
@@ -16,7 +16,7 @@ export const copFormat = {
   displaySymbol: true,
 };
 
-export async function seedPlan(client: PGlite, planId = ids.plan): Promise<void> {
+export async function seedPlan(client: PGliteInterface, planId = ids.plan): Promise<void> {
   await client.query(
     "insert into persons (id, display_name) values ($1, 'Ana') on conflict do nothing",
     [ids.person],

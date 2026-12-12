@@ -20,7 +20,9 @@ async function ruleIds(packageSrc: string, code: string): Promise<string[]> {
   }
 }
 
-describe("engine purity (constitution IV)", () => {
+// The first lint builds the type-aware program for the whole repository: ~1 s alone, past 5 s
+// while the rest of the suite and other apps load the machine (observed 2026-12-12).
+describe("engine purity (constitution IV)", { timeout: 30_000 }, () => {
   it("refuses a node: import in the domain package", async () => {
     const ids = await ruleIds(
       "packages/domain/src",

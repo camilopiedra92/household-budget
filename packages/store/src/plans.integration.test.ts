@@ -13,7 +13,7 @@ import {
 } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
 import { applyAction } from "./apply.ts";
-import { openDatabase } from "./db.ts";
+import { freshDatabase } from "./testing.ts";
 import { loadPlanFacts, planStateLoader } from "./load.ts";
 
 /** Synthetic ids only (constitution VII). */
@@ -26,7 +26,7 @@ let op = 5000;
 
 /** One person, Ana, owns two plans in two currencies (US3); Ben exists but owns none. */
 async function setup() {
-  const database = await openDatabase();
+  const database = await freshDatabase();
   for (const [id, name] of [
     [ana, "Ana"],
     [ben, "Ben"],
