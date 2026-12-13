@@ -61,7 +61,7 @@ interface Previous {
 // YNAB's goal_cadence values (API contract; data-model Target.cadence).
 const NONE = 0;
 const MONTHLY = 1;
-const WEEKLY = 2;
+export const WEEKLY = 2;
 const YEARLY = 13;
 const EVERY_TWO_YEARS = 14;
 
@@ -127,6 +127,9 @@ function goalOf(target: Target, month: YearMonth, cardDebt: CardDebt): Money {
     `target ${target.categoryId}`,
   );
 }
+
+/** What a target that is not a card's pays-off aims at in a month: its amount, per weekday when weekly (R3). */
+export const amountIn = (target: Target, month: YearMonth): Money => goalOf(target, month, null);
 
 /**
  * One month of a target (R3; `goals.py` `compute_goal`). `previous` is the month before's

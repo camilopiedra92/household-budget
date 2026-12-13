@@ -299,3 +299,34 @@ export const snoozeTarget = defineAction<PlanState, SnoozeTargetInput>({
     return [{ op: "insert", type: "TargetSnooze", row }];
   },
 });
+
+const setExpectedIncomeInput = z.object({
+  month: f.month().schema,
+  amount: f.nonNegativeMoney().schema,
+});
+type SetExpectedIncomeInput = z.infer<typeof setExpectedIncomeInput>;
+
+/**
+ * Records the household's expected income for a month, 0 removing it (FR-011; research R4).
+ * It is a note beside Cost to Be Me and never enters Ready to Assign.
+ */
+export const setExpectedIncome = defineAction<PlanState, SetExpectedIncomeInput>({
+  name: "setExpectedIncome",
+  input: setExpectedIncomeInput,
+  preconditions: (state, input) =>
+    fitsStep(money(input.amount), state.plan.currencyDecimals)
+      ? null
+      : { code: "amount.precision", message: "the amount does not fit the plan's precision" },
+  apply: (state, input): FactChange[] => {
+    const key = { planId: state.plan.id, month: input.month };
+    const existing = state.expectedIncomes.find(
+      (e) => e.planId === state.plan.id && e.month === input.month,
+    );
+    if (input.amount === 0) {
+      return existing === undefined ? [] : [{ op: "delete", type: "ExpectedIncome", key }];
+    }
+    if (existing?.amount === input.amount) return [];
+    const row = { ...key, amount: money(input.amount) };
+    return [{ op: existing === undefined ? "insert" : "update", type: "ExpectedIncome", row }];
+  },
+});

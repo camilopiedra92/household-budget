@@ -97,7 +97,7 @@ each scenario.
 - [x] T014 [US1] Add `snoozeTarget` and the snooze's effect in `packages/domain/src/actions/targets.ts` and `packages/domain/src/engine/targets.ts`
       Field: data-model.md TargetSnooze.month
       Cases (`targets.test.ts`): US1-AS6; FR-010 refused outside the current month, on a card target, and when the target is not valid that month (`target.snooze`); the target part of underfunded is 0 while overspending still counts (L-87); next month asks again
-- [ ] T015 [US1] Compute the month's total of targets and record expected income in `packages/domain/src/engine/costToBeMe.ts` and `packages/domain/src/actions/targets.ts`
+- [x] T015 [US1] Compute the month's total of targets and record expected income in `packages/domain/src/engine/costToBeMe.ts` and `packages/domain/src/actions/targets.ts`
       Field: data-model.md ExpectedIncome.amount
       Cases (`costToBeMe.test.ts`): FR-011, a monthly refill counts its full amount, a weekly one amount × weekdays, any other its need; snoozed targets still count; hidden categories and targets created later do not; next month's total is given only when higher; expected income never changes Ready to Assign
 - [ ] T016 Close US1 with review
