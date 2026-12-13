@@ -473,3 +473,83 @@ describe("setExpectedIncome records a month's expected income (FR-011, research 
     });
   });
 });
+
+describe("the frequency YNAB stores, and amounts a month cannot sum (US1 review B1-B3)", () => {
+  const weekly = { ...monthlyRefill, cadence: 2, day: 1, wholeAmount: true } as const;
+  const savings = {
+    categoryId: food,
+    kind: "monthlySavings",
+    amount: 100_000,
+    month: "2026-12",
+  } as const;
+  const debt = {
+    categoryId: loanCategory,
+    kind: "debtPayment",
+    amount: 100_000,
+    month: "2026-12",
+  } as const;
+  const stored = (state: PlanState, input: object) => {
+    const result = runAction(setTarget, state, input);
+    if (!result.ok) throw new Error(result.error.message);
+    const change = result.changes[0];
+    if (change?.op !== "insert") throw new Error("expected an insert");
+    return change.row as RowOf<"Target">;
+  };
+
+  it("refuses a frequency YNAB's editor cannot write, for a migration too (B1)", () => {
+    const refused = { ok: false, error: { code: "target.invalid" } };
+    for (const state of [at(), at(facts(), migrationActor("owner"))]) {
+      expect(runAction(setTarget, state, { ...weekly, cadenceFrequency: 0 })).toMatchObject(
+        refused,
+      );
+      expect(runAction(setTarget, state, { ...weekly, cadenceFrequency: 4 })).toMatchObject(
+        refused,
+      );
+      expect(runAction(setTarget, state, { ...savings, cadenceFrequency: -2 })).toMatchObject(
+        refused,
+      );
+      expect(runAction(setTarget, state, { ...debt, cadenceFrequency: 0 })).toMatchObject(refused);
+      expect(
+        runAction(setTarget, state, {
+          ...monthlyRefill,
+          cadence: 0,
+          cadenceFrequency: 9,
+          day: null,
+          dueDate: "2027-06-30",
+        }),
+      ).toMatchObject(refused);
+    }
+  });
+
+  it("refuses a migration's older cadence with a frequency below 1 (B1)", () => {
+    const legacy = { ...monthlyRefill, cadence: 6, day: null, dueDate: "2027-06-30" } as const;
+    const migration = at(facts(), migrationActor("owner"));
+    expect(runAction(setTarget, migration, { ...legacy, cadenceFrequency: 0 })).toMatchObject({
+      ok: false,
+      error: { code: "target.invalid" },
+    });
+    expect(runAction(setTarget, migration, { ...legacy, cadenceFrequency: 1 })).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("stores frequency 1 where it is left out, and savings and debt as monthly, as YNAB holds them (B2)", () => {
+    expect(stored(at(), { ...monthlyRefill, cadenceFrequency: undefined })).toMatchObject({
+      cadence: 1,
+      cadenceFrequency: 1,
+    });
+    expect(stored(at(), savings)).toMatchObject({ cadence: 1, cadenceFrequency: 1 });
+    expect(stored(at(), debt)).toMatchObject({ cadence: 1, cadenceFrequency: 1 });
+  });
+
+  it("refuses a weekly amount whose five weekdays in a month cannot be summed (B3)", () => {
+    const huge = 2_500_000_000_000_000;
+    expect(runAction(setTarget, at(), { ...weekly, amount: huge })).toMatchObject({
+      ok: false,
+      error: { code: "amount.unsafe" },
+    });
+    expect(runAction(setTarget, at(), { ...monthlyRefill, amount: huge })).toMatchObject({
+      ok: true,
+    });
+  });
+});

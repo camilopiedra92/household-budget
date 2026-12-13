@@ -92,8 +92,26 @@ function checkAmount(state: PlanState, input: SetTargetInput): ActionError | nul
   if (!fitsStep(money(input.amount), state.plan.currencyDecimals)) {
     return { code: "amount.precision", message: "the amount does not fit the plan's precision" };
   }
+  // A weekly target sums its amount over up to five weekdays a month (review B3).
+  if (input.cadence === WEEKLY && !Number.isSafeInteger(input.amount * 5)) {
+    return { code: "amount.unsafe", message: "five weeks of this amount leave the safe range" };
+  }
   const floor = isCardPayOff(state, input) ? 0 : 1;
   return input.amount < floor ? invalid("a target needs a positive amount") : null;
+}
+
+/**
+ * The cadence and frequency as YNAB holds them (R2's table; the real plans and Lab L-91, L-92):
+ * monthly savings and debt payment as monthly every month, a spending target's frequency 1
+ * when left out, a balance target with neither (review B2).
+ */
+function asYnabHolds(input: SetTargetInput): SetTargetInput {
+  if (input.kind === "monthlySavings" || input.kind === "debtPayment") {
+    return { ...input, cadence: MONTHLY, cadenceFrequency: 1 };
+  }
+  if (input.kind === "neededForSpending")
+    return { ...input, cadenceFrequency: input.cadenceFrequency ?? 1 };
+  return input;
 }
 
 /** A spending target's cadence, day and date, as YNAB's editor writes them (R2's table). */
@@ -111,6 +129,7 @@ function checkSpending(input: SetTargetInput, migration: boolean): ActionError |
     return invalid("YNAB's editor no longer offers this cadence");
   }
   if (cadence === WEEKLY) {
+    if (frequency !== 1) return invalid("a weekly target repeats every week");
     if (dated) return invalid("a weekly target has no date");
     return day == null || day < 0 || day > 6
       ? invalid("a weekly target needs a weekday 0..6")
@@ -130,6 +149,11 @@ function checkSpending(input: SetTargetInput, migration: boolean): ActionError |
     return invalid("a yearly cadence repeats every 1 or 2 years");
   }
   if (cadence === YEARLY && !dated && !migration) return invalid("a yearly target needs a date");
+  // YNAB holds frequency 1 with every cadence but the custom repeats (R2's table; the real
+  // plans and Lab L-91, L-92): anything else is a row the ontology refuses (review B1).
+  if (cadence === NONE && frequency !== 1)
+    return invalid("a target that does not repeat has frequency 1");
+  if (frequency < 1) return invalid("a frequency is at least 1");
   if (cadence === NONE && !dated) return invalid("a target that does not repeat needs a date");
   return null;
 }
@@ -150,6 +174,9 @@ function checkOtherKind(input: SetTargetInput): ActionError | null {
   }
   if (dated) return invalid("a monthly savings or debt payment target has no date");
   if (cadence != null && cadence !== MONTHLY) return invalid("this target repeats monthly");
+  if (input.cadenceFrequency != null && input.cadenceFrequency !== 1) {
+    return invalid("this target repeats every month");
+  }
   if (kind === "monthlySavings" && day != null)
     return invalid("a monthly savings target has no day");
   if (day != null && (day < 1 || day > 31)) return invalid("the day of the month is out of range");
@@ -206,8 +233,9 @@ export const setTarget = defineAction<PlanState, SetTargetInput>({
       checkAmount(state, input)
     );
   },
-  apply: (state, input) => {
-    const prior = state.targets.find((t) => t.categoryId === input.categoryId);
+  apply: (state, raw) => {
+    const prior = state.targets.find((t) => t.categoryId === raw.categoryId);
+    const input = asYnabHolds(raw);
     const row: Target = {
       categoryId: input.categoryId,
       planId: state.plan.id,

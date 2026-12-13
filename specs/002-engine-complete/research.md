@@ -102,8 +102,10 @@ Rows `YR-39` onward in `docs/ynab-reference.md` record each rule as it is built.
   - a new target takes the viewed month's first day, or today when it is weekly and the viewed
     month is the current one;
   - an edit keeps the original date only when the viewed month is not before its month and the
-    target stays an undated needed-for-spending one with the same cadence and amount, stays
-    dated, or stays weekly;
+    target, needed for spending after the edit, was needed for spending or monthly savings and
+    stays undated with the same cadence and amount, or was needed for spending and stays dated
+    or stays weekly; any balance, savings or debt target after the edit takes a new date, as
+    the client's `shouldUseOriginalGoalCreatedOn` requires `Needed` for the new target;
   - any other edit resets it as a new target. A migration keeps YNAB's date.
 - **Alternatives considered**: a target history per month. Rejected: no source shows YNAB
   keeping one, and the oracle would expose it.
