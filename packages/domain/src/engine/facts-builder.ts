@@ -132,6 +132,27 @@ export class FactsBuilder {
     return this;
   }
 
+  /** A target: a monthly "refill up to" created in the plan's first month unless told otherwise. */
+  target(
+    category: string,
+    fields: Partial<Omit<RowOf<"Target">, "amount">> & { readonly amount: number },
+  ): this {
+    this.facts.targets.push({
+      categoryId: category,
+      planId: "plan",
+      kind: "neededForSpending",
+      cadence: 1,
+      cadenceFrequency: 1,
+      day: null,
+      dueDate: null,
+      wholeAmount: false,
+      createdMonth: this.facts.plan.firstMonth,
+      ...fields,
+      amount: fields.amount as Money,
+    });
+    return this;
+  }
+
   /** Sets the plan's last month, as the migration does from YNAB's `last_month`. */
   lastMonth(month: string): this {
     this.facts.plan = { ...this.facts.plan, lastMonth: month as YearMonth };

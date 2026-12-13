@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  lastDayOf,
   addMonths,
   addMonthsToDate,
   InvalidDate,
@@ -78,5 +79,13 @@ describe("date helpers for schedules and targets (feature 002, research R3 and R
         expect(length >= 28 && length <= 31).toBe(true);
       }),
     );
+  });
+
+  it("gives a month's last day, leap years included", () => {
+    expect(lastDayOf(yearMonth("2026-12"))).toBe("2026-12-31");
+    expect(lastDayOf(yearMonth("2027-02"))).toBe("2027-02-28");
+    expect(lastDayOf(yearMonth("2028-02"))).toBe("2028-02-29");
+    expect(lastDayOf(yearMonth("2100-02"))).toBe("2100-02-28");
+    expect(lastDayOf(yearMonth("2027-04"))).toBe("2027-04-30");
   });
 });

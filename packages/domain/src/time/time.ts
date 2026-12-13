@@ -56,6 +56,11 @@ export function monthsBetween(from: YearMonth, to: YearMonth): number {
   return index(to) - index(from);
 }
 
+/** A month's last day: a card's debt at the month's end is its balance then (research R3). */
+export function lastDayOf(month: YearMonth): IsoDate {
+  return `${month}-${pad(daysIn(Number(month.slice(0, 4)), Number(month.slice(5, 7))), 2)}` as IsoDate;
+}
+
 /** The date `count` months later (or earlier), its day clamped to that month's last day. */
 export function addMonthsToDate(date: IsoDate, count: number): IsoDate {
   const month = addMonths(monthOf(date), count);
