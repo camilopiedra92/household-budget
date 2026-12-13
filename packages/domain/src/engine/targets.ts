@@ -1,11 +1,13 @@
-import { add, sub, sum, ZERO, type Money } from "../money/money.ts";
+import { add, neg, sub, sum, ZERO, type Money } from "../money/money.ts";
 import { stepOf } from "../money/precision.ts";
 import { ceilMonths, ceilToStep, floorPercent } from "../money/rounding.ts";
+import { accountBalances } from "./accountBalances.ts";
 import { monthFigures } from "./monthFigures.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
 import {
   addMonths,
   addMonthsToDate,
+  lastDayOf,
   monthOf,
   monthsBetween,
   weekdayCount,
@@ -103,11 +105,16 @@ function periodStart(target: Target, month: YearMonth, end: YearMonth): YearMont
 
 const max0 = (amount: Money): Money => (amount > 0 ? amount : ZERO);
 
+/** A card's debt at a month's end, for a card's pay-off target; null for any other target. */
+type CardDebt = ((month: YearMonth) => Money) | null;
+
 /**
- * The amount a month aims at (R3; client `goalEffectiveTargetAmount`): a weekly target's
- * amount once for each of its weekday in the month (support article's example, US1-AS3).
+ * The amount a month aims at (R3; client `goalEffectiveTargetAmount`): a card's debt at the
+ * month's end for its pay-off target (US1-AS7, Lab L-92: `goal_target` 0, the debt targeted);
+ * a weekly target's amount once for each of its weekday in the month (US1-AS3).
  */
-function goalOf(target: Target, month: YearMonth): Money {
+function goalOf(target: Target, month: YearMonth, cardDebt: CardDebt): Money {
+  if (cardDebt !== null) return cardDebt(month);
   if (target.cadence !== WEEKLY || target.day === null) return target.amount;
   // In its creation month, only the weekdays from the day it was created (client
   // `calculateGoalWeeksInMonth`; Lab L-91).
@@ -129,14 +136,32 @@ function monthOfTarget(
   cell: CategoryState,
   previous: Previous | null,
   step: number,
+  cardDebt: CardDebt,
 ): Omit<TargetFigures, "appsUnderfunded"> {
   const due = dueDateIn(target, month);
   const end = periodEnd(target, month, due);
   // C, not clipped (R3; analysis §14): zero or negative once a due date has passed.
   const monthsLeft = monthsBetween(month, end) + 1;
   const { assigned, available } = cell;
-  const goal = goalOf(target, month);
+  const goal = goalOf(target, month, cardDebt);
   const context = `target ${target.categoryId}`;
+
+  // Monthly savings and debt payment, a card's monthly amount included, ask the amount each
+  // month and count only this month's assignment, whatever the category holds (R3; US1-AS7,
+  // US6-AS4; Lab L-92: a card holding 40 with nothing assigned is 30 underfunded).
+  if (target.kind === "monthlySavings" || target.kind === "debtPayment") {
+    const left = max0(sub(goal, assigned, context));
+    return {
+      dueDate: due,
+      monthsLeft,
+      needThisMonth: goal,
+      overallFunded: assigned,
+      overallLeft: left,
+      underfunded: left,
+      percentageComplete: floorPercent(assigned, goal),
+      expectedCompletion: monthsLeft,
+    };
+  }
 
   // Funded: what is assigned this month, plus at the period's first month the money left over,
   // and later the previous month's funded; "set aside another" carries nothing (R3).
@@ -148,8 +173,12 @@ function monthOfTarget(
   }
   const balanceKind = target.kind === "targetBalance" || target.kind === "targetBalanceByDate";
   const left = max0(sub(goal, balanceKind ? available : funded, context));
-  // Balance targets measure what the category holds; the others what is funded (R3).
-  const percentageComplete = floorPercent(balanceKind ? available : funded, goal);
+  // Balance targets measure what the category holds, a card's pay-off what is funded against
+  // the debt plus it, the others what is funded (R3).
+  const percentageComplete =
+    cardDebt !== null
+      ? floorPercent(funded, add(left, funded, context))
+      : floorPercent(balanceKind ? available : funded, goal);
   if (target.kind === "targetBalance") {
     return {
       dueDate: due,
@@ -199,20 +228,23 @@ function figuresOf(
   current: YearMonth,
   cellOf: (month: YearMonth) => CategoryState,
   step: number,
+  cardDebt: CardDebt,
 ): TargetFigures {
   const created = monthOf(target.createdOn);
   let previous: Previous = {
     available: cellOf(addMonths(created, -1)).available,
     funded: ZERO,
   };
-  let result = monthOfTarget(target, created, cellOf(created), previous, step);
+  let result = monthOfTarget(target, created, cellOf(created), previous, step, cardDebt);
   for (let m = created; m < month;) {
     previous = { available: cellOf(m).available, funded: result.overallFunded };
     m = addMonths(m, 1);
-    result = monthOfTarget(target, m, cellOf(m), previous, step);
+    result = monthOfTarget(target, m, cellOf(m), previous, step, cardDebt);
   }
   const ignoresEarlier = month > current && target.kind === "neededForSpending";
-  const apps = ignoresEarlier ? monthOfTarget(target, month, cellOf(month), null, step) : result;
+  const apps = ignoresEarlier
+    ? monthOfTarget(target, month, cellOf(month), null, step, cardDebt)
+    : result;
   return { ...result, appsUnderfunded: apps.underfunded };
 }
 
@@ -227,6 +259,22 @@ export function targetFigures(
     month > facts.plan.lastMonth ? { ...facts, plan: { ...facts.plan, lastMonth: month } } : facts;
   const months = new Map(monthFigures(extended, today).months.map((r) => [r.month, r]));
   const step = stepOf(facts.plan.currencyDecimals);
+  const cardOf = new Map(
+    facts.categories
+      .filter((c) => c.kind === "creditCardPayment" && c.linkedAccountId !== null)
+      .map((c) => [c.id, c.linkedAccountId]),
+  );
+  // Each month-end's balances once, however many card targets read them.
+  const balancesAt = new Map<YearMonth, ReturnType<typeof accountBalances>>();
+  const debtAt = (account: string, m: YearMonth): Money => {
+    let balances = balancesAt.get(m);
+    if (balances === undefined) {
+      balances = accountBalances(facts, lastDayOf(m));
+      balancesAt.set(m, balances);
+    }
+    const total = balances.get(account)?.total ?? ZERO;
+    return total < 0 ? neg(total) : ZERO;
+  };
   const result = new Map<string, TargetFigures>();
   for (const target of facts.targets) {
     // Before its creation month a target has no figures: YNAB's API gives null (US1-AS9; Lab
@@ -236,7 +284,9 @@ export function targetFigures(
       const cell = months.get(m)?.categories.get(target.categoryId);
       return { assigned: cell?.assigned ?? ZERO, available: cell?.available ?? ZERO };
     };
-    result.set(target.categoryId, figuresOf(target, month, monthOf(today), cellOf, step));
+    const card = target.kind === "targetBalanceByDate" ? cardOf.get(target.categoryId) : undefined;
+    const cardDebt = card == null ? null : (m: YearMonth) => debtAt(card, m);
+    result.set(target.categoryId, figuresOf(target, month, monthOf(today), cellOf, step, cardDebt));
   }
   return result;
 }

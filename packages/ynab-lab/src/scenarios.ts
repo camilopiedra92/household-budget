@@ -2222,4 +2222,23 @@ export const webRecipes: readonly WebRecipe[] = [
       goal_creation_month: "2026-12-12; monthly targets created the same month read 2026-12-01",
     },
   },
+  {
+    id: "L-92",
+    question:
+      "R3: a card's monthly amount and its pay-off by a date, and the target a card's pay-off uses (US1-AS7)",
+    steps: [
+      "In the Lab plan, give Lab Card C (owing 200.00, its payment category holding nothing) a 'Pay Off Balance by Date' target for April next year",
+      "Give Lab Card A (owing 50.00, its payment category holding 40.00, nothing assigned) a 'Pay Specific Amount Monthly' target of 30.00",
+      "Read both in the web app, and their goal fields through the API for this month and next",
+    ],
+    readings: ["Card C's pay-off", "Card A's monthly amount"],
+    hypothesis:
+      "R3: the pay-off targets the card's debt (200.00 over five months, 40.00); the monthly amount counts only what is assigned, whatever the card holds",
+    expected: {
+      "Card C's pay-off":
+        "goal_target 0; December: months 5, underfunded 40.00, left 200.00, funded 0, 0%; January: months 4, underfunded 50.00",
+      "Card A's monthly amount":
+        "MF 30.00: underfunded 30.00, left 30.00, funded 0, 0%, though the category holds 40.00",
+    },
+  },
 ];

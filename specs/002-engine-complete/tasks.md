@@ -92,7 +92,7 @@ each scenario.
       Cases (`targets.test.ts`): US1-AS3, 25 on Mondays needs 100 in a four-Monday month and 125 in a five-Monday month
 - [x] T012 [US1] Compute percentage complete, expected completion and the creation-month gate in `packages/domain/src/engine/targets.ts`
       Cases (`targets.test.ts`): US1-AS5, 400 of 1,000 is 40% and asks for nothing undated; expected completion ceil(left / assigned); US1-AS9, every figure 0 before the creation month; a zero denominator gives 0%
-- [ ] T013 [US1] Compute monthly savings, card and debt payment targets in `packages/domain/src/engine/targets.ts`
+- [x] T013 [US1] Compute monthly savings, card and debt payment targets in `packages/domain/src/engine/targets.ts`
       Cases (`targets.test.ts`): US1-AS7, a card's specific monthly amount is met whatever the balance; pay-off by date targets the card's debt at the month's end; US6-AS4, a debt target needs its payment amount
 - [ ] T014 [US1] Add `snoozeTarget` and the snooze's effect in `packages/domain/src/actions/targets.ts` and `packages/domain/src/engine/targets.ts`
       Field: data-model.md TargetSnooze.month

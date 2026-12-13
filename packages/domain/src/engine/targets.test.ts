@@ -407,3 +407,123 @@ describe("percentage complete, expected completion and the creation-month gate (
     });
   });
 });
+
+describe("monthly savings, card and debt targets (T013, research R3)", () => {
+  const of = (facts: PlanFacts, today: string, month: string, category: string): TargetFigures => {
+    const found = targetFigures(facts, isoDate(today), yearMonth(month)).get(category);
+    if (found === undefined) throw new Error(`no figures for ${category}`);
+    return found;
+  };
+  const savings = { kind: "monthlySavings", cadence: null, cadenceFrequency: null } as const;
+
+  it("asks a card's monthly amount whatever the card holds, and is met once it is assigned (US1-AS7, Lab L-92)", () => {
+    // 40 spent on the card from a funded category: its payment category holds 40.
+    const build = (assigned: number) =>
+      planFacts("2026-12")
+        .account("card", "creditCard")
+        .categoryNamed("food")
+        .assign("food", "2026-12", 40_000)
+        .transaction("card", "2026-12-05", -40_000, "food")
+        .assign("pay-card", "2026-12", assigned)
+        .target("pay-card", { ...savings, amount: 30_000 })
+        .build();
+    expect(of(build(0), "2026-12-12", "2026-12", "pay-card")).toEqual({
+      dueDate: null,
+      monthsLeft: 1,
+      needThisMonth: 30_000,
+      overallFunded: 0,
+      overallLeft: 30_000,
+      underfunded: 30_000,
+      appsUnderfunded: 30_000,
+      percentageComplete: 0,
+      expectedCompletion: 1,
+    });
+    expect(of(build(30_000), "2026-12-12", "2026-12", "pay-card")).toMatchObject({
+      overallFunded: 30_000,
+      overallLeft: 0,
+      underfunded: 0,
+      percentageComplete: 100,
+    });
+  });
+
+  it("targets a card's debt at the month's end when paying it off by a date (US1-AS7, Lab L-92)", () => {
+    const facts = planFacts("2026-12")
+      .account("card", "creditCard")
+      .transaction("card", "2026-12-01", -200_000, null)
+      .target("pay-card", {
+        kind: "targetBalanceByDate",
+        amount: 0,
+        cadence: null,
+        cadenceFrequency: null,
+        dueDate: isoDate("2027-04-01"),
+      })
+      .build();
+    expect(of(facts, "2026-12-12", "2026-12", "pay-card")).toMatchObject({
+      monthsLeft: 5,
+      needThisMonth: 40_000,
+      underfunded: 40_000,
+      overallFunded: 0,
+      overallLeft: 200_000,
+      percentageComplete: 0,
+    });
+    expect(of(facts, "2026-12-12", "2027-01", "pay-card")).toMatchObject({
+      monthsLeft: 4,
+      underfunded: 50_000,
+    });
+  });
+
+  it("measures a card's pay-off by what is funded against the debt plus it, the debt falling as it is paid", () => {
+    // January: 50 assigned and paid to the card, which then owes 150 and holds nothing.
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .transaction("checking", "2026-12-01", 1_000_000, "rta")
+      .transaction("card", "2026-12-01", -200_000, null)
+      .assign("pay-card", "2027-01", 50_000)
+      .transaction("checking", "2027-01-10", -50_000, null, { transferAccountId: "card" })
+      .transaction("card", "2027-01-10", 50_000, null, { transferAccountId: "checking" })
+      .target("pay-card", {
+        kind: "targetBalanceByDate",
+        amount: 0,
+        cadence: null,
+        cadenceFrequency: null,
+        dueDate: isoDate("2027-04-01"),
+      })
+      .build();
+    expect(of(facts, "2027-01-12", "2027-01", "pay-card")).toMatchObject({
+      overallFunded: 50_000,
+      overallLeft: 150_000,
+      percentageComplete: 25,
+    });
+  });
+
+  it("needs a debt target's payment amount each month (US6-AS4)", () => {
+    // 200 left over from December counts for nothing: a debt target is paid by this month's assignment.
+    const facts = planFacts("2026-12")
+      .categoryNamed("food")
+      .assign("food", "2026-12", 200_000)
+      .assign("food", "2027-01", 120_000)
+      .target("food", { kind: "debtPayment", amount: 300_000, cadence: 1, cadenceFrequency: 1 })
+      .build();
+    expect(figures(facts, "2027-01-05", "2027-01")).toMatchObject({
+      needThisMonth: 300_000,
+      overallFunded: 120_000,
+      overallLeft: 180_000,
+      underfunded: 180_000,
+      percentageComplete: 40,
+    });
+  });
+
+  it("counts only this month's assignment toward monthly savings, not what was left over", () => {
+    const facts = planFacts("2026-12")
+      .categoryNamed("food")
+      .assign("food", "2026-12", 500_000)
+      .target("food", { ...savings, amount: 100_000 })
+      .build();
+    expect(figures(facts, "2027-01-05", "2027-01")).toMatchObject({
+      needThisMonth: 100_000,
+      overallFunded: 0,
+      underfunded: 100_000,
+    });
+  });
+});

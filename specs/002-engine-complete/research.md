@@ -125,7 +125,9 @@ plans' oracle re-checks the figures the API publishes (R11).
   negative once the due month has passed.
 - **Effective target**: the monthly amount for savings; the amount for debt payment; for a
   card's pay-off target, the card's debt at the month's end (`|min(balance, 0)|`); otherwise
-  the amount.
+  the amount. Lab L-92 (2026-12-12) agrees: a card's pay-off stores
+  `goal_target` 0 and asks its debt over the months left; a card's monthly amount counts only
+  this month's assignment, whatever the payment category holds.
 - **Funded** (`goal_overall_funded`):
   - savings and debt payment: assigned this month;
   - otherwise assigned this month, plus, unless the whole-amount flag is set, at the period's
