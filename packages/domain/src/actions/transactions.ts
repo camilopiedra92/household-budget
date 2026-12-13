@@ -85,6 +85,11 @@ function checkCategory(state: PlanState, categoryId: string): ActionError | null
   if (category?.kind === "creditCardPayment") {
     return { code: "category.system", message: "a card's payment category takes no transaction" };
   }
+  // Uncategorized is the absence of a category: YNAB stores no id for it (both real plans,
+  // 2026-12-12), so one fact has one form.
+  if (category?.kind === "uncategorized") {
+    return { code: "category.system", message: "leave the category empty for Uncategorized" };
+  }
   return null;
 }
 
@@ -658,8 +663,8 @@ function oneUpdatePerRow(changes: readonly FactChange[]): FactChange[] {
 /**
  * A split part's pair moved to another account, as the split's own edit: its part then
  * transfers there and the pair keeps its id (web app "Move to Account", lab YR-33, 2026-12-12,
- * session 7). A part left with one budget side and no category is Uncategorized, as YNAB leaves
- * it; between two budget, or two off-budget, accounts it carries none. Moving it into the
+ * session 7). A part left with one budget side keeps its category, or none, which counts as
+ * Uncategorized (YR-10); between two budget, or two off-budget, accounts it carries none. Moving it into the
  * split's own account is refused by the split's checks, as YNAB moves nothing.
  */
 function movedPartPair(
@@ -672,14 +677,9 @@ function movedPartPair(
   if (part === undefined || split === undefined) throw new Error("not a split part's pair");
   const current = currentInput(state, split);
   const oneBudgetSide = onBudget(state, split.accountId) !== onBudget(state, accountId);
-  const uncategorized = state.categories.find((c) => c.kind === "uncategorized")?.id ?? null;
   const subtransactions = (current.subtransactions ?? []).map((p) =>
     p.subtransactionId === part.id
-      ? {
-          ...p,
-          transferAccountId: accountId,
-          categoryId: oneBudgetSide ? (p.categoryId ?? uncategorized) : null,
-        }
+      ? { ...p, transferAccountId: accountId, categoryId: oneBudgetSide ? p.categoryId : null }
       : p,
   );
   return { split, input: { ...current, subtransactions } };

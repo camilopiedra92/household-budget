@@ -838,8 +838,8 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([-10_000, -10_000]);
   });
 
-  // Such a transfer arrives with no category only from YNAB, whose API lists Uncategorized as
-  // no category; L-62 sent it under Uncategorized (2026-12-12).
+  // YNAB stores such a transfer with no category, as a person may enter it (L-94); L-62 sent it
+  // under Uncategorized (2026-12-12).
   it("a card's credit sent off budget with no category is Uncategorized spending, as L-62", () => {
     const r = read(
       transfer(

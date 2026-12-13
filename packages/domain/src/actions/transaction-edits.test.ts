@@ -415,18 +415,18 @@ describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () =>
     });
   });
 
-  it("moves a split part's pair into a tracking account, the part Uncategorized (YR-33)", () => {
-    const s = state();
-    const uncategorized = s.categories.find((c) => c.kind === "uncategorized")?.id;
+  // The part keeps no category, which counts as Uncategorized: YNAB stores none (YR-10, L-94).
+  it("moves a split part's pair into a tracking account, the part left uncategorised (YR-33)", () => {
     expect(
-      runAction(updateTransaction, s, { transactionId: partPair, accountId: tracking }),
-    ).toMatchObject({
+      runAction(updateTransaction, state(), { transactionId: partPair, accountId: tracking }),
+    ).toEqual({
       ok: true,
       changes: [
-        { row: { id: partPair, accountId: tracking } },
+        { op: "update", type: "Transaction", row: { id: partPair, accountId: tracking } },
         {
+          op: "update",
           type: "Subtransaction",
-          row: { id: uuid(32), transferAccountId: tracking, categoryId: uncategorized },
+          row: { id: uuid(32), transferAccountId: tracking, payeeId: uuid(24) },
         },
       ],
     });
@@ -457,9 +457,6 @@ describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () =>
             id: uuid(32),
             transferAccountId: loan,
             payeeId: uuid(25),
-            categoryId: state(migrationActor("person-1")).categories.find(
-              (c) => c.kind === "uncategorized",
-            )?.id,
             memo: "Loan",
           },
         },

@@ -189,6 +189,25 @@ describe("transfers (FR-015)", () => {
     }
   });
 
+  it("refuses the system Uncategorized category by id: YNAB stores no category instead", () => {
+    // Both real plans hold every uncategorised transaction with no category id (2026-12-12).
+    const base = state();
+    const uncategorized = uuid(7);
+    const withId = {
+      ...base,
+      categories: base.categories.map((c) =>
+        c.kind === "uncategorized" ? { ...c, id: uncategorized } : c,
+      ),
+    };
+    expect(
+      runAction(
+        recordTransaction,
+        withId,
+        transfer({ transferAccountId: brokerage, categoryId: uncategorized }),
+      ),
+    ).toMatchObject({ ok: false, error: { code: "category.system" } });
+  });
+
   it("puts the category on the budget side, whichever side the entry starts from", () => {
     const out = runAction(
       recordTransaction,
