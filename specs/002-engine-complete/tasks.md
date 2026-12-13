@@ -100,7 +100,7 @@ each scenario.
 - [x] T015 [US1] Compute the month's total of targets and record expected income in `packages/domain/src/engine/costToBeMe.ts` and `packages/domain/src/actions/targets.ts`
       Field: data-model.md ExpectedIncome.amount
       Cases (`costToBeMe.test.ts`): FR-011, a monthly refill counts its full amount, a weekly one amount × weekdays, any other its need; snoozed targets still count; hidden categories and targets created later do not; next month's total is given only when higher; expected income never changes Ready to Assign
-- [ ] T016 Close US1 with review
+- [x] T016 Close US1 with review
 
 ---
 
