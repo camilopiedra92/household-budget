@@ -2205,4 +2205,21 @@ export const webRecipes: readonly WebRecipe[] = [
       "reset assigned": "0 for both",
     },
   },
+  {
+    id: "L-91",
+    question:
+      "R2, R3: a weekly target's creation date and the weekdays its creation month counts (US1-AS3, YR-44)",
+    steps: [
+      "In the Lab plan, on a Saturday mid-month, give W a weekly 'set aside another' target of 10.00 every Monday in the current month",
+      "Read W's need in the web app, and goal_under_funded and goal_creation_month through the API for this month and next",
+    ],
+    readings: ["need this month", "underfunded next month", "goal_creation_month"],
+    hypothesis:
+      "client code (calculateGoalWeeksInMonth, determineNewGoalCreatedOn): only the Mondays from the creation date on, and the creation date is today",
+    expected: {
+      "need this month": "30.00 on 2026-12-12: Mondays 14, 21 and 28, not the 7th",
+      "underfunded next month": "40.00, four Mondays",
+      goal_creation_month: "2026-12-12; monthly targets created the same month read 2026-12-01",
+    },
+  },
 ];

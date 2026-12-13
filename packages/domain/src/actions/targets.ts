@@ -3,8 +3,8 @@ import { money } from "../money/money.ts";
 import { fitsStep } from "../money/precision.ts";
 import { f } from "../ontology/fields.ts";
 import { loanAccountTypes, targetKinds, type PlanState, type RowOf } from "../ontology/objects.ts";
-import type { YearMonth } from "../time/time.ts";
-import { isMigration } from "./actor.ts";
+import { monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
+import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
@@ -34,10 +34,12 @@ const setTargetInput = z.object({
   /** true "set aside another", false "refill up to"; spending targets only. */
   wholeAmount: z.boolean().nullish(),
   /**
-   * The month the person is viewing when they set it, which a new or reset target takes as its
-   * creation month; a migration gives YNAB's `goal_creation_month`, kept as it is.
+   * The month the person is viewing when they set it, from which a new or reset target takes
+   * its creation date (creationDate).
    */
   month: f.month().schema,
+  /** YNAB's `goal_creation_month`, a date; only a migration gives it (Lab L-91). */
+  createdOn: f.date().schema.optional(),
 });
 type SetTargetInput = z.infer<typeof setTargetInput>;
 
@@ -155,16 +157,20 @@ function checkOtherKind(input: SetTargetInput): ActionError | null {
 }
 
 /**
- * The creation month a change leaves, as YNAB's client decides it (`shouldUseOriginalGoalCreatedOn`,
- * `wrapper.pretty.js:148648-148667`; Lab L-85 agrees; register YR-44). It assumes the client's
- * `isCompatibleWithNewTargetConfig`, true for every target today's editor writes.
+ * The creation date a change leaves, as YNAB's client decides it (`determineNewGoalCreatedOn`
+ * and `shouldUseOriginalGoalCreatedOn`, `wrapper.pretty.js:148648-148667`; Lab L-85, L-91;
+ * register YR-44). A kept edit keeps the original date; otherwise the target takes the viewed
+ * month's first day, or today for a weekly target set in the current month. It assumes the
+ * client's `isCompatibleWithNewTargetConfig`, true for every target today's editor writes.
  */
-function creationMonth(
-  prior: Target | undefined,
-  next: SetTargetInput,
-  migration: boolean,
-): YearMonth {
-  if (migration || prior === undefined || next.month < prior.createdMonth) return next.month;
+function creationDate(state: PlanState, prior: Target | undefined, next: SetTargetInput): IsoDate {
+  const migration = isMigration(state.actor);
+  if (migration) return next.createdOn ?? firstDayOf(next.month);
+  const fresh =
+    next.cadence === WEEKLY && next.month === monthOf(state.today)
+      ? state.today
+      : firstDayOf(next.month);
+  if (prior === undefined || next.month < monthOf(prior.createdOn)) return fresh;
   const bothSpending = prior.kind === "neededForSpending" && next.kind === "neededForSpending";
   const staysDated = prior.dueDate !== null && next.dueDate != null;
   const staysWeekly = prior.cadence === WEEKLY && next.cadence === WEEKLY;
@@ -175,10 +181,10 @@ function creationMonth(
     next.dueDate == null &&
     prior.cadence === next.cadence &&
     prior.amount === next.amount;
-  return (bothSpending && (staysDated || staysWeekly)) || sameUndated
-    ? prior.createdMonth
-    : next.month;
+  return (bothSpending && (staysDated || staysWeekly)) || sameUndated ? prior.createdOn : fresh;
 }
+
+const firstDayOf = (month: YearMonth): IsoDate => `${month}-01` as IsoDate;
 
 const sameTarget = (a: Target, b: Target) =>
   (Object.keys(a) as (keyof Target)[]).every((key) => a[key] === b[key]);
@@ -189,6 +195,9 @@ export const setTarget = defineAction<PlanState, SetTargetInput>({
   input: setTargetInput,
   preconditions: (state, input) => {
     const migration = isMigration(state.actor);
+    if (input.createdOn !== undefined && !migration) {
+      return migrationOnly("gives a target's creation date");
+    }
     return (
       checkCategory(state, input) ??
       (input.kind === "neededForSpending"
@@ -209,7 +218,7 @@ export const setTarget = defineAction<PlanState, SetTargetInput>({
       day: input.day ?? null,
       dueDate: input.dueDate ?? null,
       wholeAmount: input.wholeAmount ?? false,
-      createdMonth: creationMonth(prior, input, isMigration(state.actor)),
+      createdOn: creationDate(state, prior, input),
     };
     if (prior !== undefined && sameTarget(prior, row)) return [];
     return [{ op: prior === undefined ? "insert" : "update", type: "Target", row }];

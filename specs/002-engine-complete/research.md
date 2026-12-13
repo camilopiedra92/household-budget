@@ -57,8 +57,9 @@ Rows `YR-39` onward in `docs/ynab-reference.md` record each rule as it is built.
 
 - **Decision**:
   - A category has at most one Target, its current definition: kind, amount, cadence,
-    frequency, day, due date, the whole-amount flag, and its creation month (YNAB's
-    `goal_creation_month`; the API gives a month).
+    frequency, day, due date, the whole-amount flag, and its creation date (YNAB's
+    `goal_creation_month`, which the API gives as a date: Lab L-91, 2026-12-12, read
+    `2026-12-12` for a weekly target created that day and `2026-12-01` for monthly ones).
   - A snooze is a fact per category and month; a person may write one only for the current
     month (FR-010).
 - **Rationale**: YNAB holds one goal per category (`goal_*` on the category; the analysis's
@@ -95,12 +96,15 @@ Rows `YR-39` onward in `docs/ynab-reference.md` record each rule as it is built.
   - any target on Ready to Assign or Uncategorized;
   - a yearly target without a date (the editor always saves one). The migration keeps such a
     target when YNAB holds it.
-- **Creation month on edit** (client code `:148648-148667`; Lab L-85 agrees, 2026-12-12: an
-  amount edit reset it to the viewed month, a day-only edit kept it; register YR-44):
-  - a new target takes the viewed month;
-  - an edit keeps it only when the new date is not before it and the target stays an undated
-    needed-for-spending one with the same cadence and amount, stays dated, or stays weekly;
-  - any other edit resets it to the viewed month.
+- **Creation date on edit** (client code `:148648-148667`; Lab L-85 agrees, 2026-12-12: an
+  amount edit reset it to the viewed month, a day-only edit kept it; Lab L-91: a weekly target
+  set in the current month is dated today; register YR-44):
+  - a new target takes the viewed month's first day, or today when it is weekly and the viewed
+    month is the current one;
+  - an edit keeps the original date only when the viewed month is not before its month and the
+    target stays an undated needed-for-spending one with the same cadence and amount, stays
+    dated, or stays weekly;
+  - any other edit resets it as a new target. A migration keeps YNAB's date.
 - **Alternatives considered**: a target history per month. Rejected: no source shows YNAB
   keeping one, and the oracle would expose it.
 
@@ -149,10 +153,12 @@ plans' oracle re-checks the figures the API publishes (R11).
   floored to a whole percent and clamped to 0..100; a zero denominator gives 0.
 - **Expected completion** (not published by the API): an undated balance target with left > 0
   and assigned > 0: `ceil(left / assigned)` months; otherwise `C`.
-- **Creation-month gate**: before the creation month every figure is 0 (as `goals.py`
+- **Creation-month gate**: before the creation date's month every figure is 0 (as `goals.py`
   publishes), and the target does not count in that month's total of targets.
 - **Weekly targets**: amount × the number of the target's weekday in the month (client code
-  counts them; support article's example).
+  counts them; support article's example); in the creation month only those from the creation
+  date on (client `calculateGoalWeeksInMonth`; Lab L-91: 10 on Mondays created Saturday
+  12 December asked 30.00 in December, three Mondays left of four, and 40.00 in January).
 - **Named roundings**: `ceilToStep(numerator, denominator)`, the least multiple of the plan's
   step ≥ the exact quotient (the level-A `round_money(…, CEIL, digits)` without a float); the
   percentage floors; expected completion is an integer ceiling. Each is property-tested.
@@ -382,7 +388,7 @@ plans' oracle re-checks the figures the API publishes (R11).
 - **Migration** carries, through the same Actions:
   - targets from the categories' `goal_type`, `goal_target`, `goal_cadence`,
     `goal_cadence_frequency`, `goal_day`, `goal_target_date`, `goal_needs_whole_amount`,
-    `goal_creation_month`, the amount from `goal_target` for every kind (for monthly savings the
+    `goal_creation_month` (a date), the amount from `goal_target` for every kind (for monthly savings the
     API gives the monthly amount there: hypothesis, the oracle's `goal_overall_left` settles
     it); a card's pay-off target keeps `goal_target` as given, but the engine uses the card's
     debt as its target (R3); a card target

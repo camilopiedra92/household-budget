@@ -1739,9 +1739,9 @@
           "primaryKey": false,
           "notNull": true
         },
-        "created_month": {
-          "name": "created_month",
-          "type": "text",
+        "created_on": {
+          "name": "created_on",
+          "type": "date",
           "primaryKey": false,
           "notNull": true
         }
@@ -1789,10 +1789,6 @@
         "targets_kind_check": {
           "name": "targets_kind_check",
           "value": "\"kind\" in ('neededForSpending', 'targetBalance', 'targetBalanceByDate', 'monthlySavings', 'debtPayment')"
-        },
-        "targets_created_month_check": {
-          "name": "targets_created_month_check",
-          "value": "\"created_month\" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'"
         }
       },
       "isRLSEnabled": false

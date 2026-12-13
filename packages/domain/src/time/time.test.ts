@@ -88,4 +88,13 @@ describe("date helpers for schedules and targets (feature 002, research R3 and R
     expect(lastDayOf(yearMonth("2100-02"))).toBe("2100-02-28");
     expect(lastDayOf(yearMonth("2027-04"))).toBe("2027-04-30");
   });
+
+  it("counts a weekday from a day of the month on, that day included (Lab L-91)", () => {
+    // December 2026: Mondays 7, 14, 21, 28; the 12th is a Saturday.
+    expect(weekdayCount(yearMonth("2026-12"), 1, 12)).toBe(3);
+    expect(weekdayCount(yearMonth("2026-12"), 1, 14)).toBe(3);
+    expect(weekdayCount(yearMonth("2026-12"), 1, 15)).toBe(2);
+    expect(weekdayCount(yearMonth("2026-12"), 1, 29)).toBe(0);
+    expect(weekdayCount(yearMonth("2026-12"), 1, 1)).toBe(4);
+  });
 });

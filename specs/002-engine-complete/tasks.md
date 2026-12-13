@@ -50,7 +50,7 @@ US6 → US7 (P3) → US8 (P1, last because it proves every other story against Y
 - [x] T002 [P] Add date helpers in `packages/domain/src/time/time.ts`: add months with the day clamped to the month's end, count a weekday's occurrences in a month, months between two months (signed)
       Cases (`time.test.ts`): 31 January + 1 month = 28 February (29 in a leap year); +2 months from 31 January = 31 March; Mondays in a four- and a five-Monday month; months between December and the next February = 2, and −1 backwards
 - [x] T003 Declare Target, TargetSnooze and ExpectedIncome in `packages/domain/src/ontology/objects.ts` and regenerate the store's migration in `packages/store/drizzle/`
-      Fields and rules: data-model.md Target.categoryId, Target.kind, Target.amount, Target.cadence, Target.cadenceFrequency, Target.day, Target.dueDate, Target.wholeAmount, Target.createdMonth; TargetSnooze.categoryId, TargetSnooze.month, TargetSnooze.snoozedAt; ExpectedIncome.month, ExpectedIncome.amount
+      Fields and rules: data-model.md Target.categoryId, Target.kind, Target.amount, Target.cadence, Target.cadenceFrequency, Target.day, Target.dueDate, Target.wholeAmount, Target.createdOn; TargetSnooze.categoryId, TargetSnooze.month, TargetSnooze.snoozedAt; ExpectedIncome.month, ExpectedIncome.amount
       Cases (`objects.test.ts`, `schema.test.ts`): cadence outside 0..14 and day outside its range are rejected by the field validators; ExpectedIncome.amount below 0 is rejected; `pnpm check`'s `db:verify` passes with the committed migration
 - [x] T004 Declare ScheduledTransaction and ScheduledSubtransaction in `packages/domain/src/ontology/objects.ts` and regenerate the store's migration
       Fields and rules: data-model.md ScheduledTransaction.accountId, .frequency, .dateFirst, .dateNext, .amount, .payeeId, .categoryId, .transferAccountId, .memo, .flagColor; ScheduledSubtransaction.scheduledTransactionId, .amount, .categoryId, .transferAccountId, .payeeId, .memo
@@ -82,13 +82,13 @@ built. Writes go only to the Lab plan.
 each scenario.
 
 - [x] T008 [US1] Add `setTarget` and `removeTarget` with the editor's refusals in `packages/domain/src/actions/targets.ts`
-      Fields: data-model.md Target.kind, Target.amount, Target.cadence, Target.cadenceFrequency, Target.day, Target.dueDate, Target.wholeAmount, Target.createdMonth (the creation-month keep-or-reset rule of research R2, L-85)
+      Fields: data-model.md Target.kind, Target.amount, Target.cadence, Target.cadenceFrequency, Target.day, Target.dueDate, Target.wholeAmount, Target.createdOn (the creation-month keep-or-reset rule of research R2, L-85)
       Cases (`targets.test.ts`): US1-AS10; FR-012 each refusal in research R2 with `target.invalid` or `target.category`; a yearly target without a date refused for a person, kept for the migration actor; R2 an edit that keeps the cadence and amount keeps the creation month, any other resets it; removeTarget deletes its snoozes; a replay by operation id applies nothing
 - [x] T009 [US1] Compute a target's period, due date and months left in `packages/domain/src/engine/targets.ts`
       Cases (`targets.test.ts`): US1-AS2, a yearly 600 due in December created in January has C = 12 in January; US1-AS4, custom 300 every 6 months, C = 6 at the period's start; R3 a repeating target's due date moves by whole cadence steps; `EC:due date passed`, C ≤ 0 asks for nothing
 - [x] T010 [US1] Compute funded, left, need and underfunded for needed-for-spending and balance targets in `packages/domain/src/engine/targets.ts`
       Cases (`targets.test.ts`): US1-AS1, set aside another 600 with 200 left over needs 600, refill up to needs 400; US1-AS5, balance by date spreads the rest over the months left; US1-AS8, the apps' underfunded in a future month ignores earlier funding while the API's does not; R3 the overspent negative-assign branch; `EC:refill on an overspent category` (L-88); FR-009 both underfunded figures
-- [ ] T011 [US1] Compute weekly targets in `packages/domain/src/engine/targets.ts`
+- [x] T011 [US1] Compute weekly targets in `packages/domain/src/engine/targets.ts`
       Cases (`targets.test.ts`): US1-AS3, 25 on Mondays needs 100 in a four-Monday month and 125 in a five-Monday month
 - [ ] T012 [US1] Compute percentage complete, expected completion and the creation-month gate in `packages/domain/src/engine/targets.ts`
       Cases (`targets.test.ts`): US1-AS5, 400 of 1,000 is 40% and asks for nothing undated; expected completion ceil(left / assigned); US1-AS9, every figure 0 before the creation month; a zero denominator gives 0%
@@ -213,7 +213,7 @@ FR-024).
 **Independent Test**: migrate a fake YNAB plan twice; reconcile it against fake YNAB months.
 
 - [ ] T039 [US8] Map targets and snoozes in `packages/ynab-migration/src/map.ts`
-      Fields: data-model.md Target.kind, Target.amount, Target.cadence, Target.cadenceFrequency, Target.day, Target.dueDate, Target.wholeAmount, Target.createdMonth, TargetSnooze.month
+      Fields: data-model.md Target.kind, Target.amount, Target.cadence, Target.cadenceFrequency, Target.day, Target.dueDate, Target.wholeAmount, Target.createdOn, TargetSnooze.month
       Cases (`map.test.ts`): each `goal_type` and cadence maps per research R2 and R11; `goal_snoozed_at` gives the snooze's month; a card's pay-off target keeps `goal_target`; a target removed or a snooze cleared in YNAB is removed on a rerun; SC-002 and US8-AS2 a rerun applies nothing, and a changed target applies only that change
 - [ ] T040 [US8] Read and map schedules in `packages/ynab-migration/src/ynab-client.ts` and `packages/ynab-migration/src/map.ts`
       Cases (`map.test.ts`, `ynab-client.test.ts`): every frequency and its parts with YNAB's ids; YNAB's `date_first` and `date_next` kept as given; a schedule deleted in YNAB is deleted; SC-002 and US8-AS2 a rerun applies nothing, and a changed schedule applies only that change; a migrated loan's interest and escrow entries arrive as facts and a rerun writes none

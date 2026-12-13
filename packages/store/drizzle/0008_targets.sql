@@ -25,10 +25,9 @@ CREATE TABLE "targets" (
 	"day" integer,
 	"due_date" date,
 	"whole_amount" boolean NOT NULL,
-	"created_month" text NOT NULL,
+	"created_on" date NOT NULL,
 	CONSTRAINT "targets_pkey" PRIMARY KEY("category_id"),
-	CONSTRAINT "targets_kind_check" CHECK ("kind" in ('neededForSpending', 'targetBalance', 'targetBalanceByDate', 'monthlySavings', 'debtPayment')),
-	CONSTRAINT "targets_created_month_check" CHECK ("created_month" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$')
+	CONSTRAINT "targets_kind_check" CHECK ("kind" in ('neededForSpending', 'targetBalance', 'targetBalanceByDate', 'monthlySavings', 'debtPayment'))
 );
 --> statement-breakpoint
 ALTER TABLE "expected_incomes" ADD CONSTRAINT "expected_incomes_plan_id_fkey" FOREIGN KEY ("plan_id") REFERENCES "public"."plans"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

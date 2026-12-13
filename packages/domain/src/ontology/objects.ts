@@ -223,7 +223,8 @@ export const objectTypes = {
       day: optional({ ...f.int(), schema: z.int().min(0).max(31) }),
       dueDate: optional(f.date()),
       wholeAmount: f.bool(),
-      createdMonth: f.month(),
+      /** YNAB's `goal_creation_month`, a date: the viewed month's first day, or today for a weekly target set in the current month (Lab L-91). */
+      createdOn: f.date(),
     },
     { key: ["categoryId"] },
   ),

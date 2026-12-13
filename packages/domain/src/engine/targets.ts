@@ -1,4 +1,4 @@
-import { add, sub, ZERO, type Money } from "../money/money.ts";
+import { add, sub, sum, ZERO, type Money } from "../money/money.ts";
 import { stepOf } from "../money/precision.ts";
 import { ceilToStep } from "../money/rounding.ts";
 import { monthFigures } from "./monthFigures.ts";
@@ -8,6 +8,7 @@ import {
   addMonthsToDate,
   monthOf,
   monthsBetween,
+  weekdayCount,
   type IsoDate,
   type YearMonth,
 } from "../time/time.ts";
@@ -93,10 +94,26 @@ function periodEnd(target: Target, month: YearMonth, due: IsoDate | null): YearM
 
 /** The period's first month (R3): the month itself, or the creation month once a date has passed. */
 function periodStart(target: Target, month: YearMonth, end: YearMonth): YearMonth {
-  return end >= month ? month : target.createdMonth;
+  return end >= month ? month : monthOf(target.createdOn);
 }
 
 const max0 = (amount: Money): Money => (amount > 0 ? amount : ZERO);
+
+/**
+ * The amount a month aims at (R3; client `goalEffectiveTargetAmount`): a weekly target's
+ * amount once for each of its weekday in the month (support article's example, US1-AS3).
+ */
+function goalOf(target: Target, month: YearMonth): Money {
+  if (target.cadence !== WEEKLY || target.day === null) return target.amount;
+  // In its creation month, only the weekdays from the day it was created (client
+  // `calculateGoalWeeksInMonth`; Lab L-91).
+  const from = monthOf(target.createdOn) === month ? Number(target.createdOn.slice(8, 10)) : 1;
+  const days = weekdayCount(month, target.day, from);
+  return sum(
+    Array.from({ length: days }, () => target.amount),
+    `target ${target.categoryId}`,
+  );
+}
 
 /**
  * One month of a target (R3; `goals.py` `compute_goal`). `previous` is the month before's
@@ -114,7 +131,7 @@ function monthOfTarget(
   // C, not clipped (R3; analysis §14): zero or negative once a due date has passed.
   const monthsLeft = monthsBetween(month, end) + 1;
   const { assigned, available } = cell;
-  const goal = target.amount;
+  const goal = goalOf(target, month);
   const context = `target ${target.categoryId}`;
 
   // Funded: what is assigned this month, plus at the period's first month the money left over,
@@ -172,18 +189,13 @@ function figuresOf(
   cellOf: (month: YearMonth) => CategoryState,
   step: number,
 ): TargetFigures {
+  const created = monthOf(target.createdOn);
   let previous: Previous = {
-    available: cellOf(addMonths(target.createdMonth, -1)).available,
+    available: cellOf(addMonths(created, -1)).available,
     funded: ZERO,
   };
-  let result = monthOfTarget(
-    target,
-    target.createdMonth,
-    cellOf(target.createdMonth),
-    previous,
-    step,
-  );
-  for (let m = target.createdMonth; m < month;) {
+  let result = monthOfTarget(target, created, cellOf(created), previous, step);
+  for (let m = created; m < month;) {
     previous = { available: cellOf(m).available, funded: result.overallFunded };
     m = addMonths(m, 1);
     result = monthOfTarget(target, m, cellOf(m), previous, step);

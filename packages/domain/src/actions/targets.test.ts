@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import type { PlanFacts, PlanState, RowOf } from "../ontology/objects.ts";
-import type { YearMonth } from "../time/time.ts";
+import { isoDate, type YearMonth } from "../time/time.ts";
 import { migrationActor } from "./actor.ts";
 import { runAction } from "./define.ts";
 import { removeTarget, setTarget } from "./targets.ts";
@@ -82,7 +82,7 @@ const target = (row: Partial<RowOf<"Target">> = {}): RowOf<"Target"> => ({
   day: 31,
   dueDate: null,
   wholeAmount: false,
-  createdMonth: "2026-10" as YearMonth,
+  createdOn: isoDate("2026-10-01"),
   ...row,
 });
 
@@ -97,7 +97,7 @@ describe("setTarget stores the category's one definition (research R2)", () => {
         {
           op: "insert",
           type: "Target",
-          row: { ...target({ createdMonth: "2026-12" as YearMonth }) },
+          row: { ...target({ createdOn: isoDate("2026-12-01") }) },
         },
       ],
     });
@@ -111,56 +111,58 @@ describe("setTarget stores the category's one definition (research R2)", () => {
       changes: [{ op: "update", type: "Target", row: { amount: 700_000 } }],
     });
     expect(
-      runAction(setTarget, at(withTarget({ createdMonth: "2026-12" as YearMonth })), monthlyRefill),
+      runAction(setTarget, at(withTarget({ createdOn: isoDate("2026-12-01") })), monthlyRefill),
     ).toEqual({ ok: true, changes: [] });
   });
 });
 
-describe("the creation month on edit (research R2, client :148648-148667, Lab L-85)", () => {
+describe("the creation date on edit (research R2, client :148648-148667, Lab L-85)", () => {
   const created = (state: PlanState, input: object) => {
     const result = runAction(setTarget, state, { ...monthlyRefill, ...input });
     if (!result.ok) throw new Error(result.error.message);
     const change = result.changes[0];
     if (change?.op !== "update") throw new Error("expected the target updated");
-    return (change.row as RowOf<"Target">).createdMonth;
+    return (change.row as RowOf<"Target">).createdOn;
   };
 
   it("keeps it when an undated spending target keeps its cadence and amount (a day-only edit)", () => {
-    expect(created(at(withTarget()), { day: 15 })).toBe("2026-10");
+    expect(created(at(withTarget()), { day: 15 })).toBe("2026-10-01");
   });
 
   it("resets it to the viewed month when the amount changes (L-85)", () => {
-    expect(created(at(withTarget()), { amount: 700_000 })).toBe("2026-12");
+    expect(created(at(withTarget()), { amount: 700_000 })).toBe("2026-12-01");
   });
 
-  it("resets it when the cadence changes", () => {
-    expect(created(at(withTarget()), { cadence: 2, day: 1 })).toBe("2026-12");
+  it("resets it when the cadence changes; to today for a weekly target in the current month", () => {
+    expect(created(at(withTarget()), { cadence: 2, day: 1 })).toBe("2026-12-12");
   });
 
   it("keeps it when a monthly savings target becomes the same undated spending target", () => {
     const state = at(withTarget({ kind: "monthlySavings", day: null, wholeAmount: false }));
-    expect(created(state, { day: null })).toBe("2026-10");
+    expect(created(state, { day: null })).toBe("2026-10-01");
   });
 
   it("keeps it when a dated spending target stays dated, whatever else changes", () => {
     const dated = { cadence: 13, cadenceFrequency: 1, day: null, dueDate: "2027-06-01" };
     const state = at(withTarget(dated as Partial<RowOf<"Target">>));
-    expect(created(state, { ...dated, amount: 900_000, dueDate: "2027-09-01" })).toBe("2026-10");
+    expect(created(state, { ...dated, amount: 900_000, dueDate: "2027-09-01" })).toBe("2026-10-01");
   });
 
   it("keeps it when a weekly target stays weekly, whatever else changes", () => {
     const weekly = { cadence: 2, cadenceFrequency: 1, day: 1 };
-    expect(created(at(withTarget(weekly)), { ...weekly, amount: 50_000, day: 3 })).toBe("2026-10");
+    expect(created(at(withTarget(weekly)), { ...weekly, amount: 50_000, day: 3 })).toBe(
+      "2026-10-01",
+    );
   });
 
   it("resets it when a dated target loses its date", () => {
     const dated = { cadence: 13, cadenceFrequency: 1, day: null, dueDate: "2027-06-01" };
     const state = at(withTarget(dated as Partial<RowOf<"Target">>));
-    expect(created(state, { cadence: 1, day: null })).toBe("2026-12");
+    expect(created(state, { cadence: 1, day: null })).toBe("2026-12-01");
   });
 
   it("resets it when the viewed month is before the creation month, even on a kept edit", () => {
-    expect(created(at(withTarget()), { day: 15, month: "2026-09" })).toBe("2026-09");
+    expect(created(at(withTarget()), { day: 15, month: "2026-09" })).toBe("2026-09-01");
   });
 
   it("resets it when the kind changes to a balance target", () => {
@@ -172,12 +174,26 @@ describe("the creation month on edit (research R2, client :148648-148667, Lab L-
         day: null,
         wholeAmount: null,
       }),
-    ).toBe("2026-12");
+    ).toBe("2026-12-01");
   });
 
-  it("takes a migration's month as YNAB's creation month, with no keep-or-reset rule", () => {
+  it("takes a migration's creation date as YNAB holds it, with no keep-or-reset rule", () => {
     const state = at(withTarget(), migrationActor("owner"));
-    expect(created(state, { amount: 700_000, month: "2026-05" })).toBe("2026-05");
+    expect(created(state, { amount: 700_000, month: "2026-05", createdOn: "2026-05-20" })).toBe(
+      "2026-05-20",
+    );
+  });
+
+  it("dates a weekly target set in the current month today, and one set ahead its month's first day (L-91)", () => {
+    const weekly = { cadence: 2, cadenceFrequency: 1, day: 1 };
+    expect(created(at(withTarget()), weekly)).toBe("2026-12-12");
+    expect(created(at(withTarget()), { ...weekly, month: "2027-01" })).toBe("2027-01-01");
+  });
+
+  it("takes a creation date only from a migration", () => {
+    expect(runAction(setTarget, at(), { ...monthlyRefill, createdOn: "2026-12-05" })).toMatchObject(
+      { ok: false, error: { code: "actor.migrationOnly" } },
+    );
   });
 });
 

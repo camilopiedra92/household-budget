@@ -146,7 +146,7 @@ export class FactsBuilder {
       day: null,
       dueDate: null,
       wholeAmount: false,
-      createdMonth: this.facts.plan.firstMonth,
+      createdOn: `${this.facts.plan.firstMonth}-01` as IsoDate,
       ...fields,
       amount: fields.amount as Money,
     });

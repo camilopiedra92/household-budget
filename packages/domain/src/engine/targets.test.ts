@@ -240,3 +240,42 @@ describe("funded, left, need and underfunded (T010, research R3)", () => {
     });
   });
 });
+
+describe("weekly targets (T011, research R3)", () => {
+  it("needs 25 for each Monday: 100 in a four-Monday month, 125 in a five-Monday one (US1-AS3)", () => {
+    const facts = planFacts("2027-02")
+      .categoryNamed("food")
+      .target("food", { amount: 25_000, cadence: 2, day: 1, wholeAmount: true })
+      .build();
+    // February 2027 has four Mondays, March 2027 five.
+    expect(figures(facts, "2027-02-01", "2027-02")).toMatchObject({
+      needThisMonth: 100_000,
+      underfunded: 100_000,
+      monthsLeft: 1,
+    });
+    expect(figures(facts, "2027-03-01", "2027-03")).toMatchObject({
+      needThisMonth: 125_000,
+      underfunded: 125_000,
+    });
+  });
+
+  it("asks the creation month only for the weekdays from the day it was created (Lab L-91)", () => {
+    // Created on Saturday 12 December 2026: Mondays 14, 21 and 28 are left; January has four.
+    const facts = planFacts("2026-12")
+      .categoryNamed("food")
+      .target("food", {
+        amount: 10_000,
+        cadence: 2,
+        day: 1,
+        wholeAmount: true,
+        createdOn: isoDate("2026-12-12"),
+      })
+      .build();
+    expect(figures(facts, "2026-12-12", "2026-12")).toMatchObject({
+      needThisMonth: 30_000,
+      underfunded: 30_000,
+      overallLeft: 30_000,
+    });
+    expect(figures(facts, "2026-12-12", "2027-01")).toMatchObject({ underfunded: 40_000 });
+  });
+});

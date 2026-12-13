@@ -80,10 +80,11 @@ function daysFromCivil(year: number, month: number, day: number): number {
 }
 
 /**
- * How many days of a month fall on a weekday (0 = Sunday … 6 = Saturday): a weekly target
- * needs its amount once per such day (research R3).
+ * How many days of a month fall on a weekday (0 = Sunday … 6 = Saturday), from `fromDay` on,
+ * that day included: a weekly target needs its amount once per such day, and in its creation
+ * month only from the day it was created (research R3, Lab L-91).
  */
-export function weekdayCount(month: YearMonth, weekday: number): number {
+export function weekdayCount(month: YearMonth, weekday: number, fromDay = 1): number {
   if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
     throw new RangeError(`weekday must be 0–6, got ${String(weekday)}`);
   }
@@ -92,5 +93,7 @@ export function weekdayCount(month: YearMonth, weekday: number): number {
   // 1970-01-01 was a Thursday (4).
   const firstWeekday = (((daysFromCivil(year, monthNumber, 1) + 4) % 7) + 7) % 7;
   const offset = (weekday - firstWeekday + 7) % 7;
-  return Math.floor((daysIn(year, monthNumber) - 1 - offset) / 7) + 1;
+  const total = Math.floor((daysIn(year, monthNumber) - 1 - offset) / 7) + 1;
+  const before = Math.ceil(Math.max(0, fromDay - 1 - offset) / 7);
+  return Math.max(0, total - before);
 }

@@ -403,8 +403,8 @@ describe("every Action through the store (T035)", () => {
     const again = await run(setTarget, input, plan, person, id);
     expect(first.ok).toBe(true);
     expect(again).toEqual(first);
-    const rows = await client.query("select category_id, created_month from targets");
-    expect(rows.rows).toEqual([{ category_id: food, created_month: "2026-12" }]);
+    const rows = await client.query("select category_id, created_on::text from targets");
+    expect(rows.rows).toEqual([{ category_id: food, created_on: "2026-12-01" }]);
     expect(await run(removeTarget, { categoryId: food })).toMatchObject({ ok: true });
     expect((await client.query("select * from targets")).rows).toHaveLength(0);
   });
