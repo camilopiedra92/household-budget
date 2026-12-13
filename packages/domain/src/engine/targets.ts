@@ -107,12 +107,13 @@ function periodStart(target: Target, month: YearMonth, end: YearMonth): YearMont
 
 /**
  * Whether the month begins a new period of the target (Lab L-93): every month for an undated
- * target, else the creation month or the month after the previous due date.
+ * target, else the creation month or a month whose due date differs from the month before's,
+ * that is, the month after a due date. A first period runs from creation to the first due date,
+ * however many cadence steps that is (review of 66f7e05).
  */
 function beginsPeriod(target: Target, month: YearMonth, due: IsoDate | null): boolean {
   if (due === null || month === monthOf(target.createdOn)) return true;
-  const step = cadenceMonths(target);
-  return step > 0 && addMonths(monthOf(due), -step) === addMonths(month, -1);
+  return dueDateIn(target, addMonths(month, -1)) !== due;
 }
 
 const max0 = (amount: Money): Money => (amount > 0 ? amount : ZERO);
@@ -264,7 +265,11 @@ function figuresOf(
     m = addMonths(m, 1);
     result = monthOfTarget(target, m, cellOf(m), previous, step, cardDebt);
   }
-  const ignoresEarlier = month > current && target.kind === "neededForSpending";
+  // A refill viewed in a future month asks its full amount in the apps (US1-AS8); a "set aside
+  // another" keeps what its period has set aside so far (Lab L-93: the web app's January asks
+  // 50.00 of the 550 left, as the API does).
+  const ignoresEarlier =
+    month > current && target.kind === "neededForSpending" && !target.wholeAmount;
   const apps = ignoresEarlier
     ? monthOfTarget(target, month, cellOf(month), null, step, cardDebt)
     : result;

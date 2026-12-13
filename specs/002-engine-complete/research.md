@@ -138,7 +138,11 @@ plans' oracle re-checks the figures the API publishes (R11).
     L-93 (2026-12-12) settled it for YNAB: a yearly 600 with 50 set aside in December keeps
     funded 50 in January and asks 50.00 there, not 54.55 (register YR-51). Months past the
     period's due date are beyond what the API serves, so a new period starting from nothing
-    stays the analysis's rule, not observed.
+    stays the analysis's rule, not observed. A first period runs from creation to the first
+    due date, however many steps that is; past the due date of a target that does not repeat,
+    the funding keeps carrying (not observed, and not the analysis's rule, which never
+    carries). In a future month the apps keep this funding too (the web app's January asks
+    50.00), unlike a refill (US1-AS8).
 - **Left** (`goal_overall_left`): savings and debt: max(0, target − assigned);
   needed for spending: max(0, target − funded); balance kinds: max(0, target − available).
 - **Need this month** (not published by the API):

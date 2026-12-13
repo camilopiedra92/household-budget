@@ -612,6 +612,30 @@ describe("a dated 'set aside another' target carries its funding within the peri
     });
   });
 
+  it("keeps the funding through a first period longer than one cadence step (review 66f7e05)", () => {
+    const facts = planFacts("2026-06")
+      .categoryNamed("food")
+      .assign("food", "2026-06", 50_000)
+      .target("food", {
+        amount: 600_000,
+        cadence: 13,
+        wholeAmount: true,
+        dueDate: isoDate("2027-11-09"),
+      })
+      .build();
+    expect(figures(facts, "2026-06-12", "2026-12")).toMatchObject({
+      overallFunded: 50_000,
+      overallLeft: 550_000,
+      percentageComplete: 8,
+    });
+    expect(figures(facts, "2026-06-12", "2027-11")).toMatchObject({ overallFunded: 50_000 });
+    // December 2027 begins the next yearly period, from nothing.
+    expect(figures(facts, "2026-06-12", "2027-12")).toMatchObject({
+      dueDate: "2028-11-09",
+      overallFunded: 0,
+    });
+  });
+
   it("sets aside the whole amount again when a repeating period begins, leftover ignored", () => {
     // 300 every six months, due 30 June; 50 assigned January to June, nothing spent.
     let builder = planFacts("2027-01").categoryNamed("food");
@@ -669,6 +693,8 @@ describe("a dated 'set aside another' target carries its funding within the peri
       monthsLeft: 10,
       underfunded: 55_000,
     });
+    // The web app's January, viewed in December: "Assign $50.00 more to stay on track".
+    expect(figures(facts, "2026-12-12", "2027-01")).toMatchObject({ appsUnderfunded: 50_000 });
   });
 });
 

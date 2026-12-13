@@ -2255,7 +2255,7 @@ export const webRecipes: readonly WebRecipe[] = [
       "goals.py: set aside another carries nothing, so January asks 54.55 of the 600; a target that does not repeat has frequency 1",
     expected: {
       "L-93 Y's set aside":
-        "December: 12 months, funded 50, left 550, 8%, underfunded 0; January: 11 months, funded 50, left 550, underfunded 50.00; February: 10 months, underfunded 55.00",
+        "December: 12 months, funded 50, left 550, 8%, underfunded 0; January: 11 months, funded 50, left 550, underfunded 50.00; February: 10 months, underfunded 55.00; the web app's January asks 50.00 to stay on track",
       "L-93 N's no repeat": "cadence 0, frequency null, 2 months, underfunded 60.00",
     },
   },

@@ -57,6 +57,18 @@ describe("the month's total of targets, YNAB's Cost to Be Me (T015, FR-011, rese
     expect(costToBeMe(facts, today).total).toBe(600_000);
   });
 
+  it("leaves out a deleted category's target", () => {
+    const built = base()
+      .target("rent", { amount: 600_000 })
+      .target("trip", { amount: 70_000 })
+      .build();
+    const facts: PlanFacts = {
+      ...built,
+      categories: built.categories.map((c) => (c.id === "trip" ? { ...c, deleted: true } : c)),
+    };
+    expect(costToBeMe(facts, today).total).toBe(600_000);
+  });
+
   it("gives next month's total only when it is higher", () => {
     // January adds a target created then.
     const higher = base()
