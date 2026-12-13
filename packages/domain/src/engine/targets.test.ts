@@ -279,3 +279,131 @@ describe("weekly targets (T011, research R3)", () => {
     expect(figures(facts, "2026-12-12", "2027-01")).toMatchObject({ underfunded: 40_000 });
   });
 });
+
+describe("percentage complete, expected completion and the creation-month gate (T012, R3)", () => {
+  const balance = (dueDate: string | null) =>
+    planFacts("2026-12")
+      .categoryNamed("food")
+      .assign("food", "2026-12", 400_000)
+      .target("food", {
+        kind: dueDate === null ? "targetBalance" : "targetBalanceByDate",
+        amount: 1_000_000,
+        cadence: null,
+        cadenceFrequency: null,
+        dueDate: dueDate === null ? null : isoDate(dueDate),
+      })
+      .build();
+
+  it("is 40% complete holding 400 of 1,000, asking nothing undated and spreading the rest by date (US1-AS5)", () => {
+    expect(figures(balance(null), "2027-01-05", "2027-01")).toMatchObject({
+      percentageComplete: 40,
+      needThisMonth: 0,
+      underfunded: 0,
+    });
+    expect(figures(balance("2027-06-30"), "2027-01-05", "2027-01")).toMatchObject({
+      percentageComplete: 40,
+      needThisMonth: 100_000,
+    });
+  });
+
+  it("measures a balance target by what the category holds, after its spending", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .categoryNamed("food")
+      .assign("food", "2026-12", 400_000)
+      .transaction("checking", "2027-01-03", -100_000, "food")
+      .target("food", {
+        kind: "targetBalance",
+        amount: 1_000_000,
+        cadence: null,
+        cadenceFrequency: null,
+      })
+      .build();
+    // 400 carried in, 100 spent: it holds 300 though 400 is funded.
+    expect(figures(facts, "2027-01-05", "2027-01")).toMatchObject({
+      overallFunded: 400_000,
+      percentageComplete: 30,
+    });
+  });
+
+  it("measures a spending target by what is funded against its amount", () => {
+    const facts = planFacts("2027-01")
+      .categoryNamed("food")
+      .assign("food", "2027-01", 150_000)
+      .target("food", { amount: 600_000 })
+      .build();
+    expect(figures(facts, "2027-01-05", "2027-01").percentageComplete).toBe(25);
+  });
+
+  it("gives 0% when the month aims at nothing: a weekly target created after its last weekday", () => {
+    // Tuesday 29 December 2026: no Monday is left in the month.
+    const facts = planFacts("2026-12")
+      .categoryNamed("food")
+      .assign("food", "2026-12", 5_000)
+      .target("food", {
+        amount: 10_000,
+        cadence: 2,
+        day: 1,
+        wholeAmount: true,
+        createdOn: isoDate("2026-12-29"),
+      })
+      .build();
+    expect(figures(facts, "2026-12-29", "2026-12")).toMatchObject({ percentageComplete: 0 });
+  });
+
+  it("expects an undated balance target in ceil(left / assigned) months, otherwise in C", () => {
+    const facts = planFacts("2027-01")
+      .categoryNamed("food")
+      .assign("food", "2027-01", 300_000)
+      .target("food", {
+        kind: "targetBalance",
+        amount: 1_000_000,
+        cadence: null,
+        cadenceFrequency: null,
+      })
+      .build();
+    // 700 left at 300 a month: three months.
+    expect(figures(facts, "2027-01-05", "2027-01").expectedCompletion).toBe(3);
+    // Nothing assigned in February: C, the month itself.
+    expect(figures(facts, "2027-01-05", "2027-02").expectedCompletion).toBe(1);
+    expect(figures(balance("2027-06-30"), "2027-01-05", "2027-01").expectedCompletion).toBe(6);
+    // Money taken out this month: no pace to project from, so C.
+    const withdrawn = planFacts("2026-12")
+      .categoryNamed("food")
+      .assign("food", "2026-12", 500_000)
+      .assign("food", "2027-01", -100_000)
+      .target("food", {
+        kind: "targetBalance",
+        amount: 1_000_000,
+        cadence: null,
+        cadenceFrequency: null,
+      })
+      .build();
+    expect(figures(withdrawn, "2027-01-05", "2027-01").expectedCompletion).toBe(1);
+    // Met this month: nothing left to pace, so C.
+    const met = planFacts("2027-01")
+      .categoryNamed("food")
+      .assign("food", "2027-01", 1_000_000)
+      .target("food", {
+        kind: "targetBalance",
+        amount: 1_000_000,
+        cadence: null,
+        cadenceFrequency: null,
+      })
+      .build();
+    expect(figures(met, "2027-01-05", "2027-01").expectedCompletion).toBe(1);
+  });
+
+  it("publishes no figures before the creation month, as YNAB's API gives null there (US1-AS9)", () => {
+    const facts = planFacts("2026-12")
+      .categoryNamed("food")
+      .target("food", { amount: 120_000, createdOn: isoDate("2027-01-01") })
+      .build();
+    const month = (m: string) => targetFigures(facts, isoDate("2026-12-12"), yearMonth(m));
+    expect(month("2026-12").has("food")).toBe(false);
+    expect(month("2027-01").get("food")).toMatchObject({
+      underfunded: 120_000,
+      percentageComplete: 0,
+    });
+  });
+});

@@ -1,6 +1,6 @@
 import { add, sub, sum, ZERO, type Money } from "../money/money.ts";
 import { stepOf } from "../money/precision.ts";
-import { ceilToStep } from "../money/rounding.ts";
+import { ceilMonths, ceilToStep, floorPercent } from "../money/rounding.ts";
 import { monthFigures } from "./monthFigures.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
 import {
@@ -36,6 +36,10 @@ export interface TargetFigures {
   readonly underfunded: Money;
   /** Underfunded as the apps show it: a future month ignores funding from before it (R3). */
   readonly appsUnderfunded: Money;
+  /** YNAB's `goal_percentage_complete`: a floored whole percent, 0..100 (R3). */
+  readonly percentageComplete: number;
+  /** Months to completion (not published by YNAB's API): C, or ⌈left / assigned⌉ undated (R3). */
+  readonly expectedCompletion: number;
 }
 
 /** What the month needs from its category's figures (monthFigures). */
@@ -142,7 +146,10 @@ function monthOfTarget(
       month === periodStart(target, month, end) ? max0(previous.available) : previous.funded;
     funded = add(funded, carried, context);
   }
-  const left = max0(sub(goal, target.kind === "neededForSpending" ? funded : available, context));
+  const balanceKind = target.kind === "targetBalance" || target.kind === "targetBalanceByDate";
+  const left = max0(sub(goal, balanceKind ? available : funded, context));
+  // Balance targets measure what the category holds; the others what is funded (R3).
+  const percentageComplete = floorPercent(balanceKind ? available : funded, goal);
   if (target.kind === "targetBalance") {
     return {
       dueDate: due,
@@ -151,6 +158,8 @@ function monthOfTarget(
       overallFunded: funded,
       overallLeft: left,
       underfunded: ZERO,
+      percentageComplete,
+      expectedCompletion: left > 0 && assigned > 0 ? ceilMonths(left, assigned) : monthsLeft,
     };
   }
   const weighted =
@@ -174,6 +183,8 @@ function monthOfTarget(
     overallFunded: funded,
     overallLeft: left,
     underfunded,
+    percentageComplete,
+    expectedCompletion: monthsLeft,
   };
 }
 
@@ -218,6 +229,9 @@ export function targetFigures(
   const step = stepOf(facts.plan.currencyDecimals);
   const result = new Map<string, TargetFigures>();
   for (const target of facts.targets) {
+    // Before its creation month a target has no figures: YNAB's API gives null (US1-AS9; Lab
+    // 2026-12-12, L-88 R read in December, created in January; register YR-44).
+    if (month < monthOf(target.createdOn)) continue;
     const cellOf = (m: YearMonth): CategoryState => {
       const cell = months.get(m)?.categories.get(target.categoryId);
       return { assigned: cell?.assigned ?? ZERO, available: cell?.available ?? ZERO };

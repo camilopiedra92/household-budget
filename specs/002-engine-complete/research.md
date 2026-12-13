@@ -153,8 +153,11 @@ plans' oracle re-checks the figures the API publishes (R11).
   floored to a whole percent and clamped to 0..100; a zero denominator gives 0.
 - **Expected completion** (not published by the API): an undated balance target with left > 0
   and assigned > 0: `ceil(left / assigned)` months; otherwise `C`.
-- **Creation-month gate**: before the creation date's month every figure is 0 (as `goals.py`
-  publishes), and the target does not count in that month's total of targets.
+- **Creation-month gate**: before the creation date's month the target has no figures, and it
+  does not count in that month's total of targets. YNAB's API gives every figure null there
+  (Lab, 2026-12-12: L-88 R, created 2027-01-01, read in December: percentage, months to
+  budget, underfunded, overall funded and left all null; January's present), where `goals.py`
+  writes 0: YNAB's figures rank first (constitution VI), so the engine omits the target.
 - **Weekly targets**: amount × the number of the target's weekday in the month (client code
   counts them; support article's example); in the creation month only those from the creation
   date on (client `calculateGoalWeeksInMonth`; Lab L-91: 10 on Mondays created Saturday

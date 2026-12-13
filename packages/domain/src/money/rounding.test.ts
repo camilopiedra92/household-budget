@@ -6,6 +6,8 @@ import {
   ceilRationalToStep,
   ceilToStep,
   divR,
+  floorPercent,
+  ceilMonths,
   mulR,
   powR,
   rational,
@@ -173,5 +175,59 @@ describe("exact rationals for loan maths (research R9)", () => {
     expect(() => divR(rational(1n), rational(0n))).toThrow(RangeError);
     expect(() => roundHalfUpToStep(rational(10n ** 17n), 1)).toThrow(MoneyOverflow);
     expect(() => ceilRationalToStep(rational(-(10n ** 17n)), 1)).toThrow(MoneyOverflow);
+  });
+});
+
+describe("floorPercent (research R3)", () => {
+  it("is the whole percent at or below part / whole, clamped to 0..100", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -(2 ** 53) + 1, max: 2 ** 53 - 1 }),
+        fc.integer({ min: 1, max: 2 ** 53 - 1 }),
+        (part, whole) => {
+          const result = floorPercent(money(part), money(whole));
+          expect(Number.isInteger(result) && result >= 0 && result <= 100).toBe(true);
+          const p = BigInt(part) * 100n;
+          const w = BigInt(whole);
+          if (result > 0 && result < 100) {
+            expect(BigInt(result) * w <= p && p < BigInt(result + 1) * w).toBe(true);
+          }
+          if (result === 0) expect(p < w).toBe(true);
+          if (result === 100) expect(p >= 100n * w).toBe(true);
+        },
+      ),
+    );
+  });
+
+  it("floors, and gives 0 on a zero whole", () => {
+    expect(floorPercent(money(400_000), money(1_000_000))).toBe(40);
+    expect(floorPercent(money(999), money(1000))).toBe(99);
+    expect(floorPercent(money(5), money(0))).toBe(0);
+  });
+});
+
+describe("ceilMonths (research R3)", () => {
+  it("is the least whole number of months at or above left / assigned", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 2 ** 53 - 1 }),
+        fc.integer({ min: 1, max: 2 ** 53 - 1 }),
+        (left, assigned) => {
+          const result = BigInt(ceilMonths(money(left), money(assigned)));
+          const l = BigInt(left);
+          const a = BigInt(assigned);
+          expect(result * a >= l && (result - 1n) * a < l).toBe(true);
+        },
+      ),
+    );
+  });
+
+  it("rounds a part month up", () => {
+    expect(ceilMonths(money(700_000), money(300_000))).toBe(3);
+    expect(ceilMonths(money(600_000), money(300_000))).toBe(2);
+  });
+
+  it("refuses an assigned amount that is not positive", () => {
+    expect(() => ceilMonths(money(1), money(0))).toThrow(RangeError);
   });
 });

@@ -44,6 +44,19 @@ export function roundHalfAwayToStep(numerator: Money, denominator: number, step:
   return toMoney((n < 0n ? -magnitude : magnitude) * BigInt(step), "roundHalfAwayToStep");
 }
 
+/** ⌊part × 100 / whole⌋ clamped to 0..100, 0 when whole is 0: a target's percentage (R3). */
+export function floorPercent(part: Money, whole: Money): number {
+  if (whole === 0) return 0;
+  const percent = floorDiv(BigInt(part) * 100n, BigInt(whole));
+  return percent < 0n ? 0 : percent > 100n ? 100 : Number(percent);
+}
+
+/** ⌈left / assigned⌉ months for assigned > 0: a balance target's expected completion (R3). */
+export function ceilMonths(left: Money, assigned: Money): number {
+  if (assigned <= 0) throw new RangeError(`assigned must be positive, got ${String(assigned)}`);
+  return Number(ceilDiv(BigInt(left), BigInt(assigned)));
+}
+
 /** ⌊n / d⌋ for d > 0. */
 function floorDiv(n: bigint, d: bigint): bigint {
   return n / d - (n % d < 0n ? 1n : 0n);
