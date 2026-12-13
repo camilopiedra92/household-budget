@@ -199,13 +199,27 @@ describe("transfers (FR-015)", () => {
         c.kind === "uncategorized" ? { ...c, id: uncategorized } : c,
       ),
     };
-    expect(
-      runAction(
-        recordTransaction,
-        withId,
-        transfer({ transferAccountId: brokerage, categoryId: uncategorized }),
-      ),
-    ).toMatchObject({ ok: false, error: { code: "category.system" } });
+    const refused = { ok: false, error: { code: "category.system" } };
+    const plain = transfer({
+      transferAccountId: undefined,
+      transferTransactionId: undefined,
+      categoryId: uncategorized,
+    });
+    const split = transfer({
+      transferAccountId: undefined,
+      transferTransactionId: undefined,
+      subtransactions: [
+        { subtransactionId: uuid(51), amount: -20_000, categoryId: food },
+        { subtransactionId: uuid(52), amount: -30_000, categoryId: uncategorized },
+      ],
+    });
+    for (const [name, input] of [
+      ["transfer", transfer({ transferAccountId: brokerage, categoryId: uncategorized })],
+      ["plain", plain],
+      ["split part", split],
+    ] as const) {
+      expect(runAction(recordTransaction, withId, input), name).toMatchObject(refused);
+    }
   });
 
   it("puts the category on the budget side, whichever side the entry starts from", () => {

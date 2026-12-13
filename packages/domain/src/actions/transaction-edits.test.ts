@@ -246,6 +246,20 @@ describe("updateTransaction", () => {
     });
   });
 
+  it("refuses filing a transaction to Uncategorized by its id: YNAB stores no category", () => {
+    const base = state();
+    const uncategorized = uuid(99);
+    const s = {
+      ...base,
+      categories: base.categories.map((c) =>
+        c.kind === "uncategorized" ? { ...c, id: uncategorized } : c,
+      ),
+    };
+    expect(
+      runAction(updateTransaction, s, { transactionId: plain, categoryId: uncategorized }),
+    ).toMatchObject({ ok: false, error: { code: "category.system" } });
+  });
+
   it("re-runs the recording checks on the result", () => {
     expect(
       runAction(updateTransaction, state(), { transactionId: a, categoryId: food }),
