@@ -103,8 +103,9 @@ function checkAmount(state: PlanState, amount: number): ActionError | null {
 
 /**
  * FR-015: between two budget accounts, or two off-budget ones, a transfer carries no
- * category; between a budget account and a tracking or loan account, its budget side
- * carries one when a person enters it. A loan's paired category is used only for transfers into that loan.
+ * category; between a budget account and a tracking or loan account, its budget side may
+ * carry one, or none: YNAB's web app saves it uncategorised, flagged "This needs a category",
+ * and counts it under Uncategorized (Lab L-94; YR-10, L-41). A loan's paired category is used only for transfers into that loan.
  * FR-016 applies the same checks to each part of a split.
  */
 function checkTransferLeg(
@@ -124,13 +125,6 @@ function checkTransferLeg(
   if (budgetSides !== 1 && leg.categoryId != null) {
     return transferCategory(
       "a transfer between two budget, or two off-budget, accounts carries no category",
-    );
-  }
-  // A migration keeps what YNAB holds: its API files such a transfer under Uncategorized, which
-  // the engine counts as YNAB does (YR-10, Lab L-41); only a person's entry needs the category.
-  if (budgetSides === 1 && leg.categoryId == null && !isMigration(state.actor)) {
-    return transferCategory(
-      "a transfer between a budget and a tracking or loan account needs a category",
     );
   }
   if (leg.categoryId != null) {

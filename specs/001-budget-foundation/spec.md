@@ -75,8 +75,10 @@ outcome YNAB's documentation gives for the same situation.
 11. **Given** a transfer between two budget accounts, **When** figures are computed,
     **Then** both balances change and no category or Ready to Assign changes.
 12. **Given** a transfer from a budget account to a tracking or loan account, **When** it is
-    recorded, **Then** it carries a category, and that category's activity reflects it
-    ([Transfer Transactions](https://support.ynab.com/en_us/transfer-transactions-a-guide-HJOsZz4Jj)).
+    recorded with a category, **Then** that category's activity reflects it
+    ([Transfer Transactions](https://support.ynab.com/en_us/transfer-transactions-a-guide-HJOsZz4Jj));
+    recorded without one, it is kept and counts under Uncategorized (corrected 2026-12-12 by
+    Lab L-94, where YNAB's web app saves it flagged "This needs a category").
 13. **Given** 0 available in Dining, **When** 50 is spent from checking and 20 on a credit
     card in the same month, **Then** cash spending counts first: 50 is cash overspending and
     20 is credit overspending, the category is shown as cash-overspent (red), and next
@@ -326,7 +328,9 @@ reason and that the plan's facts are unchanged.
   YNAB, and belongs to the scheduled-transactions feature.
 - **FR-015**: Transfers MUST be recorded as a linked pair, one in each account. A transfer
   between two budget accounts carries no category. A transfer between a budget account and
-  a tracking or loan account carries a category on its budget side.
+  a tracking or loan account carries a category on its budget side, or none, which YNAB
+  shows as "This needs a category" and counts under Uncategorized. (Corrected 2026-12-12 by
+  Lab L-94: YNAB's web app saves it without one; this requirement had refused it.)
 - **FR-016**: A transaction MAY be split into two or more parts, each with its own category
   or transfer, amount and memo. A part may be zero, positive or negative, whatever the
   parent's sign. The parts MUST add up exactly to the transaction's amount. A part that is a

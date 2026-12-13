@@ -134,6 +134,9 @@ export const deleteCategoryGroup = defineAction<PlanState, z.infer<typeof groupD
  * (Lab L-18, observed 2026-12-12), so this is a write rule, not a data invariant.
  */
 function categoryNameTaken(state: PlanState, groupId: string, name: string, except?: string) {
+  // A migration keeps what YNAB holds: a move there can leave two categories with one name in a
+  // group (YR-31, Lab L-18), and a later create or rename must carry it across.
+  if (isMigration(state.actor)) return null;
   // YNAB compares ignoring case but keeps and compares surrounding spaces (Lab L-18).
   // toLowerCase, not toLocaleLowerCase: the engine has no locale, and the result must not vary by device.
   const key = name.toLowerCase();
@@ -162,9 +165,7 @@ export const createCategory = defineAction<PlanState, z.infer<typeof categoryInp
   preconditions: (state, input) =>
     checkRef(liveGroups(state), input.groupId, state.plan.id, "CategoryGroup") ??
     standardGroup(state, input.groupId) ??
-    // A migration keeps what YNAB holds: a move there can leave two categories with one name in
-    // a group (YR-31, Lab L-18), so only a person's create is checked.
-    (isMigration(state.actor) ? null : categoryNameTaken(state, input.groupId, input.name)),
+    categoryNameTaken(state, input.groupId, input.name),
   apply: (state, input): FactChange[] => [
     {
       op: "insert",

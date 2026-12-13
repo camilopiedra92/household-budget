@@ -186,10 +186,8 @@ describe("splits (FR-016)", () => {
       part(1, -200_000, { categoryId: food }),
       part(2, -100_000, { transferAccountId: brokerage, transferTransactionId: uuid(41) }),
     ];
-    expect(runAction(recordTransaction, state(), split(toTracking))).toMatchObject({
-      ok: false,
-      error: { code: "transfer.category" },
-    });
+    // A part sent to a tracking account may go without a category, as a whole transfer may (L-94).
+    expect(runAction(recordTransaction, state(), split(toTracking))).toMatchObject({ ok: true });
   });
 
   it("refuses two parts with one id, or a pair id reused", () => {
