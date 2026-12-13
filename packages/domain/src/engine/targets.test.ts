@@ -437,6 +437,7 @@ describe("monthly savings, card and debt targets (T013, research R3)", () => {
       appsUnderfunded: 30_000,
       percentageComplete: 0,
       expectedCompletion: 1,
+      snoozed: false,
     });
     expect(of(build(30_000), "2026-12-12", "2026-12", "pay-card")).toMatchObject({
       overallFunded: 30_000,
@@ -524,6 +525,36 @@ describe("monthly savings, card and debt targets (T013, research R3)", () => {
       needThisMonth: 100_000,
       overallFunded: 0,
       underfunded: 100_000,
+    });
+  });
+});
+
+describe("a snoozed target (T014, FR-010, research R4)", () => {
+  const facts: PlanFacts = {
+    ...planFacts("2026-12").categoryNamed("food").target("food", { amount: 100_000 }).build(),
+    targetSnoozes: [
+      {
+        planId: "plan",
+        categoryId: "food",
+        month: yearMonth("2026-12"),
+        snoozedAt: "2026-12-12T15:00:00.000Z",
+      },
+    ],
+  };
+
+  it("asks nothing in the apps that month, while YNAB's API keeps the target's part (US1-AS6, Lab L-87)", () => {
+    expect(figures(facts, "2026-12-12", "2026-12")).toMatchObject({
+      snoozed: true,
+      underfunded: 100_000,
+      appsUnderfunded: 0,
+      needThisMonth: 100_000,
+    });
+  });
+
+  it("asks again the next month", () => {
+    expect(figures(facts, "2026-12-12", "2027-01")).toMatchObject({
+      snoozed: false,
+      appsUnderfunded: 100_000,
     });
   });
 });

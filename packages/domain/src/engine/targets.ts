@@ -42,6 +42,8 @@ export interface TargetFigures {
   readonly percentageComplete: number;
   /** Months to completion (not published by YNAB's API): C, or ⌈left / assigned⌉ undated (R3). */
   readonly expectedCompletion: number;
+  /** Snoozed for this month: the apps' underfunded is 0, the API's keeps it (R4, Lab L-87). */
+  readonly snoozed: boolean;
 }
 
 /** What the month needs from its category's figures (monthFigures). */
@@ -137,7 +139,7 @@ function monthOfTarget(
   previous: Previous | null,
   step: number,
   cardDebt: CardDebt,
-): Omit<TargetFigures, "appsUnderfunded"> {
+): Omit<TargetFigures, "appsUnderfunded" | "snoozed"> {
   const due = dueDateIn(target, month);
   const end = periodEnd(target, month, due);
   // C, not clipped (R3; analysis §14): zero or negative once a due date has passed.
@@ -229,6 +231,7 @@ function figuresOf(
   cellOf: (month: YearMonth) => CategoryState,
   step: number,
   cardDebt: CardDebt,
+  snoozed: boolean,
 ): TargetFigures {
   const created = monthOf(target.createdOn);
   let previous: Previous = {
@@ -245,7 +248,8 @@ function figuresOf(
   const apps = ignoresEarlier
     ? monthOfTarget(target, month, cellOf(month), null, step, cardDebt)
     : result;
-  return { ...result, appsUnderfunded: apps.underfunded };
+  // A snooze silences the target's part in the apps only; the API still publishes it (L-87).
+  return { ...result, appsUnderfunded: snoozed ? ZERO : apps.underfunded, snoozed };
 }
 
 /** Every target's figures for a month, keyed by category (contracts/functions.md). */
@@ -275,6 +279,9 @@ export function targetFigures(
     const total = balances.get(account)?.total ?? ZERO;
     return total < 0 ? neg(total) : ZERO;
   };
+  const snoozed = new Set(
+    facts.targetSnoozes.filter((s) => s.month === month).map((s) => s.categoryId),
+  );
   const result = new Map<string, TargetFigures>();
   for (const target of facts.targets) {
     // Before its creation month a target has no figures: YNAB's API gives null (US1-AS9; Lab
@@ -286,7 +293,18 @@ export function targetFigures(
     };
     const card = target.kind === "targetBalanceByDate" ? cardOf.get(target.categoryId) : undefined;
     const cardDebt = card == null ? null : (m: YearMonth) => debtAt(card, m);
-    result.set(target.categoryId, figuresOf(target, month, monthOf(today), cellOf, step, cardDebt));
+    result.set(
+      target.categoryId,
+      figuresOf(
+        target,
+        month,
+        monthOf(today),
+        cellOf,
+        step,
+        cardDebt,
+        snoozed.has(target.categoryId),
+      ),
+    );
   }
   return result;
 }

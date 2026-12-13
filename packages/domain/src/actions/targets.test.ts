@@ -5,7 +5,7 @@ import type { PlanFacts, PlanState, RowOf } from "../ontology/objects.ts";
 import { isoDate, type YearMonth } from "../time/time.ts";
 import { migrationActor } from "./actor.ts";
 import { runAction } from "./define.ts";
-import { removeTarget, setTarget } from "./targets.ts";
+import { removeTarget, setTarget, snoozeTarget } from "./targets.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const food = uuid(1);
@@ -353,5 +353,80 @@ describe("removeTarget", () => {
       ok: false,
       error: { code: "ref.missing" },
     });
+  });
+});
+
+describe("snoozeTarget silences a target for the current month (FR-010, research R4)", () => {
+  const snoozedAt = "2026-12-12T15:00:00.000Z";
+  const snooze = { categoryId: food, month: "2026-12", snoozed: true, snoozedAt } as const;
+  const row = { planId: "plan", categoryId: food, month: "2026-12" as YearMonth, snoozedAt };
+  const withSnooze = (month = "2026-12") =>
+    facts((f) => ({
+      ...f,
+      targets: [target()],
+      targetSnoozes: [{ ...row, month: month as YearMonth }],
+    }));
+
+  it("writes a snooze for the current month (US1-AS6)", () => {
+    expect(runAction(snoozeTarget, at(withTarget()), snooze)).toEqual({
+      ok: true,
+      changes: [{ op: "insert", type: "TargetSnooze", row }],
+    });
+  });
+
+  it("removes it when switched off, and writes nothing when there is nothing to change", () => {
+    const off = { categoryId: food, month: "2026-12", snoozed: false } as const;
+    expect(runAction(snoozeTarget, at(withSnooze()), off)).toEqual({
+      ok: true,
+      changes: [
+        { op: "delete", type: "TargetSnooze", key: { categoryId: food, month: "2026-12" } },
+      ],
+    });
+    expect(runAction(snoozeTarget, at(withTarget()), off)).toEqual({ ok: true, changes: [] });
+    expect(runAction(snoozeTarget, at(withSnooze()), snooze)).toEqual({ ok: true, changes: [] });
+  });
+
+  it("is refused outside the current month, on a card target, and with no target valid that month", () => {
+    const refused = { ok: false, error: { code: "target.snooze" } };
+    expect(
+      runAction(snoozeTarget, at(withTarget()), { ...snooze, month: "2027-01" }),
+    ).toMatchObject(refused);
+    const cardTarget = facts((f) => ({
+      ...f,
+      targets: [
+        target({
+          categoryId: cardPayment,
+          kind: "monthlySavings",
+          cadence: null,
+          cadenceFrequency: null,
+          day: null,
+        }),
+      ],
+    }));
+    expect(
+      runAction(snoozeTarget, at(cardTarget), { ...snooze, categoryId: cardPayment }),
+    ).toMatchObject(refused);
+    expect(runAction(snoozeTarget, at(), snooze)).toMatchObject(refused);
+    expect(
+      runAction(snoozeTarget, at(withTarget({ createdOn: isoDate("2027-01-01") })), snooze),
+    ).toMatchObject(refused);
+  });
+
+  it("carries a migration's snooze in any month the target is valid, as YNAB holds it", () => {
+    const migration = at(withTarget(), migrationActor("owner"));
+    expect(runAction(snoozeTarget, migration, { ...snooze, month: "2026-11" })).toEqual({
+      ok: true,
+      changes: [{ op: "insert", type: "TargetSnooze", row: { ...row, month: "2026-11" } }],
+    });
+  });
+
+  it("needs a time when it snoozes", () => {
+    expect(
+      runAction(snoozeTarget, at(withTarget()), {
+        categoryId: food,
+        month: "2026-12",
+        snoozed: true,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
   });
 });

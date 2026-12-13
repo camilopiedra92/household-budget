@@ -19,6 +19,7 @@ export const errorCodes = [
   "actor.migrationOnly",
   "target.invalid",
   "target.category",
+  "target.snooze",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 

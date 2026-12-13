@@ -247,3 +247,55 @@ export const removeTarget = defineAction<PlanState, RemoveTargetInput>({
       })),
   ],
 });
+
+const snoozeTargetInput = z.discriminatedUnion("snoozed", [
+  z.object({
+    categoryId: f.id().schema,
+    /** The month the person is viewing; a migration gives the month of YNAB's `goal_snoozed_at`. */
+    month: f.month().schema,
+    snoozed: z.literal(true),
+    /** YNAB's `goal_snoozed_at`, stamped by the client as `movedAt` is. */
+    snoozedAt: f.timestamp().schema,
+  }),
+  z.object({ categoryId: f.id().schema, month: f.month().schema, snoozed: z.literal(false) }),
+]);
+type SnoozeTargetInput = z.infer<typeof snoozeTargetInput>;
+
+const cannotSnooze = (message: string): ActionError => ({ code: "target.snooze", message });
+
+/**
+ * Snoozes a target for one month, or wakes it (FR-010; research R4; Snooze a Target article;
+ * Lab L-87). A person snoozes only the current month, a migration any month YNAB holds; never a
+ * card's target, and only a target valid that month (it exists and was created by then).
+ */
+export const snoozeTarget = defineAction<PlanState, SnoozeTargetInput>({
+  name: "snoozeTarget",
+  input: snoozeTargetInput,
+  preconditions: (state, input) => {
+    if (!isMigration(state.actor) && input.month !== monthOf(state.today)) {
+      return cannotSnooze(`only the current month can be snoozed, not ${input.month}`);
+    }
+    const category = state.categories.find((c) => c.id === input.categoryId);
+    if (category?.kind === "creditCardPayment") {
+      return cannotSnooze("a credit card payment target cannot be snoozed");
+    }
+    const held = state.targets.find(
+      (t) => t.categoryId === input.categoryId && t.planId === state.plan.id,
+    );
+    if (held === undefined || monthOf(held.createdOn) > input.month) {
+      return cannotSnooze(`category ${input.categoryId} has no target valid in ${input.month}`);
+    }
+    return null;
+  },
+  apply: (state, input): FactChange[] => {
+    const key = { categoryId: input.categoryId, month: input.month };
+    const existing = state.targetSnoozes.some(
+      (s) => s.categoryId === input.categoryId && s.month === input.month,
+    );
+    if (!input.snoozed) return existing ? [{ op: "delete", type: "TargetSnooze", key }] : [];
+    // A snooze already there keeps its first time: replaying or snoozing twice writes nothing.
+    if (existing) return [];
+    const row = { planId: state.plan.id, ...key, snoozedAt: input.snoozedAt };
+    return [{ op: "insert", type: "TargetSnooze", row }];
+  },
+});
