@@ -2241,4 +2241,22 @@ export const webRecipes: readonly WebRecipe[] = [
         "MF 30.00: underfunded 30.00, left 30.00, funded 0, 0%, though the category holds 40.00",
     },
   },
+  {
+    id: "L-93",
+    question:
+      "R3: whether a dated 'set aside another' target carries its funding within a period, and the frequency a target that does not repeat is stored with (US1 open items)",
+    steps: [
+      "In the Lab plan, give L-93 Y a yearly 'set aside another' 600 target due next November and assign 50 to it this month",
+      "Give L-93 N a custom 'set aside' 120 target due the first of next month, not repeating, nothing assigned",
+      "Read both through the API for this month and the next two",
+    ],
+    readings: ["L-93 Y's set aside", "L-93 N's no repeat"],
+    hypothesis:
+      "goals.py: set aside another carries nothing, so January asks 54.55 of the 600; a target that does not repeat has frequency 1",
+    expected: {
+      "L-93 Y's set aside":
+        "December: 12 months, funded 50, left 550, 8%, underfunded 0; January: 11 months, funded 50, left 550, underfunded 50.00; February: 10 months, underfunded 55.00",
+      "L-93 N's no repeat": "cadence 0, frequency null, 2 months, underfunded 60.00",
+    },
+  },
 ];

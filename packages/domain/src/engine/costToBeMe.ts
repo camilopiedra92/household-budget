@@ -35,7 +35,8 @@ function isMonthlyUndated(target: RowOf<"Target">): boolean {
  * its amount per weekday, any other its need this month.
  */
 function totalOf(facts: PlanFacts, today: IsoDate, month: YearMonth): Money {
-  const visible = new Set(facts.categories.filter((c) => !c.hidden && !c.deleted).map((c) => c.id));
+  // A deleted category's target has no figures, so the figures already leave it out.
+  const visible = new Set(facts.categories.filter((c) => !c.hidden).map((c) => c.id));
   const figures = targetFigures(facts, today, month);
   let total = ZERO;
   for (const target of facts.targets) {

@@ -22,6 +22,42 @@ describe("a target's period, due date and months left (T009, research R3)", () =
     });
   });
 
+  it("asks 50 every month of the year when 50 is assigned each month (US1-AS2)", () => {
+    const months = ["2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06"];
+    let builder = planFacts("2027-01").categoryNamed("food");
+    for (const m of months) builder = builder.assign("food", m, 50_000);
+    const facts = builder
+      .target("food", { amount: 600_000, cadence: 13, dueDate: isoDate("2027-12-15") })
+      .build();
+    for (const m of months) {
+      expect(figures(facts, "2027-01-10", m)).toMatchObject({
+        needThisMonth: 50_000,
+        underfunded: 0,
+      });
+    }
+    expect(figures(facts, "2027-01-10", "2027-07")).toMatchObject({
+      overallFunded: 300_000,
+      needThisMonth: 50_000,
+      underfunded: 50_000,
+    });
+  });
+
+  it("asks 50 a month for 300 every six months (US1-AS4)", () => {
+    const months = ["2027-01", "2027-02", "2027-03"];
+    let builder = planFacts("2027-01").categoryNamed("food");
+    for (const m of months) builder = builder.assign("food", m, 50_000);
+    const facts = builder
+      .target("food", { amount: 300_000, cadenceFrequency: 6, dueDate: isoDate("2027-06-30") })
+      .build();
+    for (const m of months) {
+      expect(figures(facts, "2027-01-10", m)).toMatchObject({
+        needThisMonth: 50_000,
+        underfunded: 0,
+      });
+    }
+    expect(figures(facts, "2027-01-10", "2027-04")).toMatchObject({ underfunded: 50_000 });
+  });
+
   it("gives a custom target every six months C = 6 at each period's start (US1-AS4)", () => {
     const facts = planFacts("2027-01")
       .categoryNamed("food")
@@ -556,5 +592,98 @@ describe("a snoozed target (T014, FR-010, research R4)", () => {
       snoozed: false,
       appsUnderfunded: 100_000,
     });
+  });
+});
+
+describe("a dated 'set aside another' target carries its funding within the period (Lab L-93)", () => {
+  it("spreads a target that does not repeat over the months to its date (Lab L-93 N)", () => {
+    const facts = planFacts("2026-12")
+      .categoryNamed("food")
+      .target("food", {
+        amount: 120_000,
+        cadence: 0,
+        wholeAmount: true,
+        dueDate: isoDate("2027-01-01"),
+      })
+      .build();
+    expect(figures(facts, "2026-12-12", "2026-12")).toMatchObject({
+      monthsLeft: 2,
+      underfunded: 60_000,
+    });
+  });
+
+  it("sets aside the whole amount again when a repeating period begins, leftover ignored", () => {
+    // 300 every six months, due 30 June; 50 assigned January to June, nothing spent.
+    let builder = planFacts("2027-01").categoryNamed("food");
+    for (const m of ["2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06"]) {
+      builder = builder.assign("food", m, 50_000);
+    }
+    const facts = builder
+      .target("food", {
+        amount: 300_000,
+        cadenceFrequency: 6,
+        wholeAmount: true,
+        dueDate: isoDate("2027-06-30"),
+      })
+      .build();
+    expect(figures(facts, "2027-01-10", "2027-06")).toMatchObject({
+      overallFunded: 300_000,
+      underfunded: 0,
+    });
+    // July begins the next period: the 300 held counts for nothing, 50 a month again.
+    expect(figures(facts, "2027-01-10", "2027-07")).toMatchObject({
+      monthsLeft: 6,
+      overallFunded: 0,
+      needThisMonth: 50_000,
+      underfunded: 50_000,
+    });
+  });
+
+  it("asks what is left over the months left, not the whole amount again", () => {
+    // Yearly 600 set aside by 9 November 2027, created December 2026, 50 assigned in December.
+    const facts = planFacts("2026-12")
+      .categoryNamed("food")
+      .assign("food", "2026-12", 50_000)
+      .target("food", {
+        amount: 600_000,
+        cadence: 13,
+        wholeAmount: true,
+        dueDate: isoDate("2027-11-09"),
+      })
+      .build();
+    expect(figures(facts, "2026-12-12", "2026-12")).toMatchObject({
+      monthsLeft: 12,
+      underfunded: 0,
+      overallFunded: 50_000,
+      overallLeft: 550_000,
+      percentageComplete: 8,
+    });
+    expect(figures(facts, "2026-12-12", "2027-01")).toMatchObject({
+      monthsLeft: 11,
+      underfunded: 50_000,
+      overallFunded: 50_000,
+      overallLeft: 550_000,
+      percentageComplete: 8,
+    });
+    expect(figures(facts, "2026-12-12", "2027-02")).toMatchObject({
+      monthsLeft: 10,
+      underfunded: 55_000,
+    });
+  });
+});
+
+describe("a deleted category's target", () => {
+  it("has no figures: YNAB shows a deleted category nowhere (api.ynab.com: deleted entities only in deltas)", () => {
+    const built = planFacts("2026-12")
+      .categoryNamed("food")
+      .target("food", { amount: 600_000 })
+      .build();
+    const facts = {
+      ...built,
+      categories: built.categories.map((c) => (c.id === "food" ? { ...c, deleted: true } : c)),
+    };
+    expect(targetFigures(facts, isoDate("2026-12-12"), yearMonth("2026-12")).has("food")).toBe(
+      false,
+    );
   });
 });

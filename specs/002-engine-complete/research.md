@@ -132,9 +132,13 @@ plans' oracle re-checks the figures the API publishes (R11).
   this month's assignment, whatever the payment category holds.
 - **Funded** (`goal_overall_funded`):
   - savings and debt payment: assigned this month;
-  - otherwise assigned this month, plus, unless the whole-amount flag is set, at the period's
-    first month the previous month's available if positive, and in later months the previous
-    month's funded.
+  - otherwise assigned this month, plus, at the period's first month, the previous month's
+    available if positive (nothing when the whole-amount flag is set), and in later months the
+    previous month's funded. `goals.py` carries nothing at all for "set aside another"; Lab
+    L-93 (2026-12-12) settled it for YNAB: a yearly 600 with 50 set aside in December keeps
+    funded 50 in January and asks 50.00 there, not 54.55 (register YR-51). Months past the
+    period's due date are beyond what the API serves, so a new period starting from nothing
+    stays the analysis's rule, not observed.
 - **Left** (`goal_overall_left`): savings and debt: max(0, target − assigned);
   needed for spending: max(0, target − funded); balance kinds: max(0, target − available).
 - **Need this month** (not published by the API):

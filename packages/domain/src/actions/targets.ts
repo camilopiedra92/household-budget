@@ -102,14 +102,16 @@ function checkAmount(state: PlanState, input: SetTargetInput): ActionError | nul
 
 /**
  * The cadence and frequency as YNAB holds them (R2's table; the real plans and Lab L-91, L-92):
- * monthly savings and debt payment as monthly every month, a spending target's frequency 1
- * when left out, a balance target with neither (review B2).
+ * monthly savings and debt payment as monthly every month, a repeating spending target's
+ * frequency 1 when left out, a target that does not repeat and a balance target with none
+ * (review B2; Lab L-93).
  */
 function asYnabHolds(input: SetTargetInput): SetTargetInput {
   if (input.kind === "monthlySavings" || input.kind === "debtPayment") {
     return { ...input, cadence: MONTHLY, cadenceFrequency: 1 };
   }
-  if (input.kind === "neededForSpending")
+  // A target that does not repeat has no frequency (Lab L-93); every other cadence has one.
+  if (input.kind === "neededForSpending" && input.cadence !== NONE)
     return { ...input, cadenceFrequency: input.cadenceFrequency ?? 1 };
   return input;
 }
@@ -151,8 +153,9 @@ function checkSpending(input: SetTargetInput, migration: boolean): ActionError |
   if (cadence === YEARLY && !dated && !migration) return invalid("a yearly target needs a date");
   // YNAB holds frequency 1 with every cadence but the custom repeats (R2's table; the real
   // plans and Lab L-91, L-92): anything else is a row the ontology refuses (review B1).
-  if (cadence === NONE && frequency !== 1)
-    return invalid("a target that does not repeat has frequency 1");
+  if (cadence === NONE && input.cadenceFrequency != null) {
+    return invalid("a target that does not repeat has no frequency");
+  }
   if (frequency < 1) return invalid("a frequency is at least 1");
   if (cadence === NONE && !dated) return invalid("a target that does not repeat needs a date");
   return null;

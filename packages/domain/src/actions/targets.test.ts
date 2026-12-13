@@ -220,7 +220,10 @@ describe("what YNAB's editor cannot create is refused with a reason (FR-012, US1
     ["a yearly target with a day", { cadence: 13, day: 5, dueDate: "2027-01-01" }],
     ["a cadence the editor no longer offers", { cadence: 5, day: null, dueDate: "2027-01-01" }],
     ["a custom monthly target without a date", { cadenceFrequency: 3, day: null }],
-    ["a non-repeating target without a date", { cadence: 0, day: null }],
+    [
+      "a non-repeating target without a date",
+      { cadence: 0, cadenceFrequency: undefined, day: null },
+    ],
     [
       "a balance target with a cadence",
       { kind: "targetBalance", cadence: 1, day: null, wholeAmount: null },
@@ -538,6 +541,25 @@ describe("the frequency YNAB stores, and amounts a month cannot sum (US1 review 
       cadence: 1,
       cadenceFrequency: 1,
     });
+    // Lab L-93: a custom target that does not repeat is held with cadence 0 and no frequency.
+    expect(
+      stored(at(), {
+        ...monthlyRefill,
+        cadence: 0,
+        cadenceFrequency: undefined,
+        day: null,
+        dueDate: "2027-01-01",
+      }),
+    ).toMatchObject({ cadence: 0, cadenceFrequency: null });
+    expect(
+      runAction(setTarget, at(), {
+        ...monthlyRefill,
+        cadence: 0,
+        cadenceFrequency: 1,
+        day: null,
+        dueDate: "2027-01-01",
+      }),
+    ).toMatchObject({ ok: false, error: { code: "target.invalid" } });
     expect(stored(at(), savings)).toMatchObject({ cadence: 1, cadenceFrequency: 1 });
     expect(stored(at(), debt)).toMatchObject({ cadence: 1, cadenceFrequency: 1 });
   });

@@ -105,6 +105,16 @@ function periodStart(target: Target, month: YearMonth, end: YearMonth): YearMont
   return end >= month ? month : monthOf(target.createdOn);
 }
 
+/**
+ * Whether the month begins a new period of the target (Lab L-93): every month for an undated
+ * target, else the creation month or the month after the previous due date.
+ */
+function beginsPeriod(target: Target, month: YearMonth, due: IsoDate | null): boolean {
+  if (due === null || month === monthOf(target.createdOn)) return true;
+  const step = cadenceMonths(target);
+  return step > 0 && addMonths(monthOf(due), -step) === addMonths(month, -1);
+}
+
 const max0 = (amount: Money): Money => (amount > 0 ? amount : ZERO);
 
 /** A card's debt at a month's end, for a card's pay-off target; null for any other target. */
@@ -169,11 +179,18 @@ function monthOfTarget(
   }
 
   // Funded: what is assigned this month, plus at the period's first month the money left over,
-  // and later the previous month's funded; "set aside another" carries nothing (R3).
+  // and later the previous month's funded. "Set aside another" ignores the leftover only where a
+  // period starts; within a dated period its funding carries (R3; Lab L-93: 50 set aside in
+  // December toward a yearly 600 left January 550 over 11 months, 50.00, where goals.py, which
+  // never carries for it, asks 54.55).
   let funded = assigned;
-  if (previous !== null && !(target.kind === "neededForSpending" && target.wholeAmount)) {
-    const carried =
-      month === periodStart(target, month, end) ? max0(previous.available) : previous.funded;
+  if (previous !== null) {
+    const setAside = target.kind === "neededForSpending" && target.wholeAmount;
+    let carried: Money;
+    if (setAside) carried = beginsPeriod(target, month, due) ? ZERO : previous.funded;
+    else
+      carried =
+        month === periodStart(target, month, end) ? max0(previous.available) : previous.funded;
     funded = add(funded, carried, context);
   }
   const balanceKind = target.kind === "targetBalance" || target.kind === "targetBalanceByDate";
@@ -285,8 +302,12 @@ export function targetFigures(
   const snoozed = new Set(
     facts.targetSnoozes.filter((s) => s.month === month).map((s) => s.categoryId),
   );
+  // A deleted category shows nowhere in YNAB, and its API gives it only in deltas, flagged
+  // deleted: its target has no figures.
+  const deleted = new Set(facts.categories.filter((c) => c.deleted).map((c) => c.id));
   const result = new Map<string, TargetFigures>();
   for (const target of facts.targets) {
+    if (deleted.has(target.categoryId)) continue;
     // Before its creation month a target has no figures: YNAB's API gives null (US1-AS9; Lab
     // 2026-12-12, L-88 R read in December, created in January; register YR-44).
     if (month < monthOf(target.createdOn)) continue;
