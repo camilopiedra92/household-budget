@@ -160,6 +160,38 @@ describe("comparing a migrated plan with YNAB's export (T045, FR-025)", () => {
     );
   });
 
+  it("matches the rows of two categories sharing a name in a group as a set, in any order (YR-31, Lab L-18)", () => {
+    const plan = facts();
+    const original = plan.categories.find((c) => c.name === food);
+    if (original === undefined) throw new Error("the fixture has the food category");
+    const twin = { ...plan, categories: [...plan.categories, { ...original, id: id(99) }] };
+    const rows: PlanRow[] = [
+      ...matchingPlan,
+      ["Nov 2026", "Hidden Categories", food, "$0.00", "$0.00", "$0.00"],
+      // December lists the twin first.
+      ["Dec 2026", "Hidden Categories", food, "$0.00", "$0.00", "$0.00"],
+    ];
+    const reordered = [rows[0], rows[1], rows[2], rows[5], rows[3], rows[4]] as PlanRow[];
+    expect(compareExport(twin, files({ planCsv: planCsv(reordered) }))).toEqual([]);
+    const wrong = reordered.map((r, i) =>
+      i === 3 ? ([r[0], r[1], r[2], r[3], r[4], "$1.00"] as const) : r,
+    );
+    expect(compareExport(twin, files({ planCsv: planCsv(wrong) }))).toEqual([
+      expect.objectContaining({
+        month: "2026-12",
+        subject: `Hidden Categories: ${food}`,
+        figure: "category",
+        ynab: "assigned $0.00, activity $0.00, available $1.00",
+        ours: "no category with these figures",
+      }),
+    ]);
+    // Each category answers one row: two rows with the food's figures leave the twin unmatched.
+    const both = reordered.map((r, i) => (i === 3 ? reordered[4] : r)) as PlanRow[];
+    expect(compareExport(twin, files({ planCsv: planCsv(both) }))).toEqual([
+      expect.objectContaining({ month: "2026-12", ours: "no category with these figures" }),
+    ]);
+  });
+
   it("reports an amount that does not parse as a difference instead of skipping it", () => {
     const rows = matchingPlan.map((r, i) =>
       i === 0 ? ([r[0], r[1], r[2], "$1O.00", r[4], r[5]] as const) : r,

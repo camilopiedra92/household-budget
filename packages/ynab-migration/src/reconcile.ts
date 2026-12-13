@@ -143,8 +143,10 @@ const hiddenGroup = "Hidden Categories";
  * Compares the engine's figures for a migrated plan with YNAB's export of it (FR-025,
  * constitution VI): every Plan.csv row's assigned, activity and available; each account's
  * Register total up to the export date; and Ready to Assign for each of YNAB's months. A value
- * that cannot be read, or a row that matches no category or account or several, is a
- * difference: nothing is skipped.
+ * that cannot be read, or a row that matches no category or account, is a difference: nothing
+ * is skipped. Categories sharing a name in a group are matched to their rows as a set, each to
+ * one row with all three figures equal; a different number of rows and categories is a
+ * difference.
  */
 export function compareExport(facts: PlanFacts, files: ExportFiles): Difference[] {
   const f = files.currencyFormat;
@@ -183,6 +185,12 @@ export function compareExport(facts: PlanFacts, files: ExportFiles): Difference[
     ["Month", "Category Group", "Category", "Assigned", "Activity", "Available"],
     "Plan.csv",
   ) as [number, number, number, number, number, number];
+  // Rows of categories sharing a name in a group (a move in YNAB leaves them, YR-31, Lab L-18),
+  // per month: the export carries no id, so they are matched as a set after the loop.
+  const twins = new Map<
+    string,
+    { month: string; subject: string; categories: typeof live; rows: string[][] }
+  >();
   for (const row of planRows) {
     const cell = (index: number) => row[index] ?? "";
     const group = cell(groupAt);
@@ -204,10 +212,16 @@ export function compareExport(facts: PlanFacts, files: ExportFiles): Difference[
         ? isHidden(c) && c.name === name
         : !isHidden(c) && c.name === name && groups.get(c.groupId)?.name === group,
     );
-    const category = matches.length === 1 ? matches[0] : undefined;
+    if (matches.length > 1) {
+      const key = `${month}\u0000${subject}`;
+      const bucket = twins.get(key) ?? { month, subject, categories: matches, rows: [] };
+      bucket.rows.push([...row]);
+      twins.set(key, bucket);
+      continue;
+    }
+    const category = matches[0];
     if (category === undefined) {
-      const ours = matches.length === 0 ? "no category" : `${String(matches.length)} categories`;
-      differences.push({ month, subject, figure: "category", ynab: "row", ours });
+      differences.push({ month, subject, figure: "category", ynab: "row", ours: "no category" });
       continue;
     }
     const computed = figures.months.find((m) => m.month === month)?.categories.get(category.id);
@@ -223,6 +237,45 @@ export function compareExport(facts: PlanFacts, files: ExportFiles): Difference[
       const parsed = parseAmount(cell(index), format);
       if (!parsed.ok || parsed.value !== ours)
         differences.push({ month, subject, figure, ynab: cell(index), ours: show(ours) });
+    }
+  }
+
+  for (const { month, subject, categories, rows } of twins.values()) {
+    if (rows.length !== categories.length) {
+      const ours = `${String(categories.length)} categories`;
+      differences.push(
+        ...rows.map(() => ({ month, subject, figure: "category", ynab: "row", ours })),
+      );
+      continue;
+    }
+    const cells = figures.months.find((m) => m.month === month)?.categories;
+    const unused = [...categories];
+    for (const row of rows) {
+      const read = [assignedAt, activityAt, availableAt].map((i) => row[i] ?? "");
+      const parsed = read.map((text) => parseAmount(text, format));
+      // Exact amounts: any category whose three figures equal the row's is as good as another.
+      const at = unused.findIndex((c) => {
+        const computed = cells?.get(c.id);
+        return (
+          computed !== undefined &&
+          parsed.every(
+            (p, i) =>
+              p.ok && p.value === [computed.assigned, computed.activity, computed.available][i],
+          )
+        );
+      });
+      if (at >= 0) {
+        unused.splice(at, 1);
+        continue;
+      }
+      const ynab = `assigned ${read[0] ?? ""}, activity ${read[1] ?? ""}, available ${read[2] ?? ""}`;
+      differences.push({
+        month,
+        subject,
+        figure: "category",
+        ynab,
+        ours: "no category with these figures",
+      });
     }
   }
 
