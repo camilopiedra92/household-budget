@@ -76,3 +76,167 @@ describe("a target's period, due date and months left (T009, research R3)", () =
     });
   });
 });
+
+describe("funded, left, need and underfunded (T010, research R3)", () => {
+  // December 2026 leaves 200 in food; January is the viewed and current month.
+  const leftOver = (target: { amount: number; wholeAmount?: boolean }) =>
+    planFacts("2026-12")
+      .categoryNamed("food")
+      .assign("food", "2026-12", 200_000)
+      .target("food", target)
+      .build();
+
+  it("needs 600 for set aside another and 400 for refill up to, with 200 left over (US1-AS1)", () => {
+    expect(
+      figures(leftOver({ amount: 600_000, wholeAmount: true }), "2027-01-05", "2027-01"),
+    ).toMatchObject({
+      overallFunded: 0,
+      overallLeft: 600_000,
+      needThisMonth: 600_000,
+      underfunded: 600_000,
+      appsUnderfunded: 600_000,
+    });
+    expect(figures(leftOver({ amount: 600_000 }), "2027-01-05", "2027-01")).toMatchObject({
+      overallFunded: 200_000,
+      overallLeft: 400_000,
+      needThisMonth: 400_000,
+      underfunded: 400_000,
+    });
+  });
+
+  it("spreads what a balance-by-date target lacks over the months left (US1-AS5)", () => {
+    const facts = planFacts("2026-12")
+      .categoryNamed("food")
+      .assign("food", "2026-12", 400_000)
+      .target("food", {
+        kind: "targetBalanceByDate",
+        amount: 1_000_000,
+        cadence: null,
+        cadenceFrequency: null,
+        dueDate: isoDate("2027-06-30"),
+      })
+      .build();
+    expect(figures(facts, "2027-01-05", "2027-01")).toMatchObject({
+      monthsLeft: 6,
+      overallLeft: 600_000,
+      needThisMonth: 100_000,
+      underfunded: 100_000,
+    });
+  });
+
+  it("subtracts what is assigned this month from the need", () => {
+    const facts = planFacts("2027-01")
+      .categoryNamed("food")
+      .assign("food", "2027-01", 250_000)
+      .target("food", { amount: 600_000 })
+      .build();
+    expect(figures(facts, "2027-01-05", "2027-01")).toMatchObject({
+      overallFunded: 250_000,
+      needThisMonth: 600_000,
+      underfunded: 350_000,
+    });
+  });
+
+  it("asks a future month for the full refill in the apps, not in the API (US1-AS8, FR-009)", () => {
+    const facts = planFacts("2027-01")
+      .categoryNamed("food")
+      .assign("food", "2027-01", 600_000)
+      .target("food", { amount: 600_000 })
+      .build();
+    expect(figures(facts, "2027-01-05", "2027-02")).toMatchObject({
+      underfunded: 0,
+      appsUnderfunded: 600_000,
+    });
+    // Once February is the current month, the money left over counts in both.
+    expect(figures(facts, "2027-02-01", "2027-02")).toMatchObject({
+      underfunded: 0,
+      appsUnderfunded: 0,
+    });
+  });
+
+  it("asks a refill target for its full amount on an overspent category (EC, Lab L-88)", () => {
+    const facts = planFacts("2027-01")
+      .categoryNamed("food")
+      .account("checking", "checking")
+      .transaction("checking", "2027-01-03", -30_000, "food")
+      .target("food", { amount: 100_000 })
+      .build();
+    expect(figures(facts, "2027-01-05", "2027-01")).toMatchObject({
+      needThisMonth: 100_000,
+      underfunded: 100_000,
+    });
+  });
+
+  it("takes the negative-assign branch: an unassigned surplus asks for nothing more (R3)", () => {
+    // 300 left over, 50 taken back this month: the target of 100 is over-met.
+    const surplus = (target: object) =>
+      planFacts("2026-12")
+        .categoryNamed("food")
+        .assign("food", "2026-12", 300_000)
+        .assign("food", "2027-01", -50_000)
+        .target("food", { amount: 100_000, ...target })
+        .build();
+    expect(figures(surplus({}), "2027-01-05", "2027-01")).toMatchObject({ underfunded: 0 });
+    const byDate = {
+      kind: "targetBalanceByDate",
+      cadence: null,
+      cadenceFrequency: null,
+      dueDate: isoDate("2027-06-30"),
+    } as const;
+    expect(figures(surplus(byDate), "2027-01-05", "2027-01")).toMatchObject({ underfunded: 0 });
+  });
+
+  it("measures a balance-by-date surplus against available, a spending one against funded (R3)", () => {
+    // 300 left over, 50 taken back and 100 spent: available 150, funded 250.
+    const spent = (target: object) =>
+      planFacts("2026-12")
+        .categoryNamed("food")
+        .account("checking", "checking")
+        .assign("food", "2026-12", 300_000)
+        .assign("food", "2027-01", -50_000)
+        .transaction("checking", "2027-01-03", -100_000, "food")
+        .target("food", { amount: 180_000, ...target })
+        .build();
+    const byDate = {
+      kind: "targetBalanceByDate",
+      cadence: null,
+      cadenceFrequency: null,
+      dueDate: isoDate("2027-06-30"),
+    } as const;
+    expect(figures(spent(byDate), "2027-01-05", "2027-01")).toMatchObject({ underfunded: 30_000 });
+    expect(figures(spent({}), "2027-01-05", "2027-01")).toMatchObject({ underfunded: 0 });
+  });
+
+  it("keeps a past-due target's funded from the month before, not what is left (R3)", () => {
+    const facts = planFacts("2027-01")
+      .categoryNamed("food")
+      .account("checking", "checking")
+      .assign("food", "2027-01", 100_000)
+      .transaction("checking", "2027-02-10", -40_000, "food")
+      .target("food", { amount: 300_000, cadence: 0, dueDate: isoDate("2027-02-28") })
+      .build();
+    expect(figures(facts, "2027-03-05", "2027-03")).toMatchObject({
+      monthsLeft: 0,
+      overallFunded: 100_000,
+      overallLeft: 200_000,
+    });
+  });
+
+  it("asks an undated balance target for nothing, and leaves what it lacks", () => {
+    const facts = planFacts("2026-12")
+      .categoryNamed("food")
+      .assign("food", "2026-12", 400_000)
+      .target("food", {
+        kind: "targetBalance",
+        amount: 1_000_000,
+        cadence: null,
+        cadenceFrequency: null,
+      })
+      .build();
+    expect(figures(facts, "2027-01-05", "2027-01")).toMatchObject({
+      overallLeft: 600_000,
+      needThisMonth: 0,
+      underfunded: 0,
+    });
+  });
+});

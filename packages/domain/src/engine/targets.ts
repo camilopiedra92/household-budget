@@ -1,6 +1,10 @@
-import { ZERO, type Money } from "../money/money.ts";
+import { add, sub, ZERO, type Money } from "../money/money.ts";
+import { stepOf } from "../money/precision.ts";
+import { ceilToStep } from "../money/rounding.ts";
+import { monthFigures } from "./monthFigures.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
 import {
+  addMonths,
   addMonthsToDate,
   monthOf,
   monthsBetween,
@@ -21,7 +25,28 @@ export interface TargetFigures {
   readonly dueDate: IsoDate | null;
   /** C: months left in the period, this one included; zero or negative once it has passed. */
   readonly monthsLeft: number;
+  /** What the month asks for to stay on track (not published by YNAB's API). */
   readonly needThisMonth: Money;
+  /** YNAB's `goal_overall_funded`. */
+  readonly overallFunded: Money;
+  /** YNAB's `goal_overall_left`. */
+  readonly overallLeft: Money;
+  /** YNAB's `goal_under_funded`, as its API publishes it. */
+  readonly underfunded: Money;
+  /** Underfunded as the apps show it: a future month ignores funding from before it (R3). */
+  readonly appsUnderfunded: Money;
+}
+
+/** What the month needs from its category's figures (monthFigures). */
+interface CategoryState {
+  readonly assigned: Money;
+  readonly available: Money;
+}
+
+/** What the next month's figures take from this one (the level-A `GoalSnapshot`). */
+interface Previous {
+  readonly available: Money;
+  readonly funded: Money;
 }
 
 // YNAB's goal_cadence values (API contract; data-model Target.cadence).
@@ -66,18 +91,126 @@ function periodEnd(target: Target, month: YearMonth, due: IsoDate | null): YearM
   return undated ? month : monthOf(due);
 }
 
-function figuresOf(target: Target, month: YearMonth): TargetFigures {
+/** The period's first month (R3): the month itself, or the creation month once a date has passed. */
+function periodStart(target: Target, month: YearMonth, end: YearMonth): YearMonth {
+  return end >= month ? month : target.createdMonth;
+}
+
+const max0 = (amount: Money): Money => (amount > 0 ? amount : ZERO);
+
+/**
+ * One month of a target (R3; `goals.py` `compute_goal`). `previous` is the month before's
+ * available and funded; null where no earlier funding may count.
+ */
+function monthOfTarget(
+  target: Target,
+  month: YearMonth,
+  cell: CategoryState,
+  previous: Previous | null,
+  step: number,
+): Omit<TargetFigures, "appsUnderfunded"> {
   const due = dueDateIn(target, month);
+  const end = periodEnd(target, month, due);
   // C, not clipped (R3; analysis §14): zero or negative once a due date has passed.
-  const monthsLeft = monthsBetween(month, periodEnd(target, month, due)) + 1;
-  return { dueDate: due, monthsLeft, needThisMonth: ZERO };
+  const monthsLeft = monthsBetween(month, end) + 1;
+  const { assigned, available } = cell;
+  const goal = target.amount;
+  const context = `target ${target.categoryId}`;
+
+  // Funded: what is assigned this month, plus at the period's first month the money left over,
+  // and later the previous month's funded; "set aside another" carries nothing (R3).
+  let funded = assigned;
+  if (previous !== null && !(target.kind === "neededForSpending" && target.wholeAmount)) {
+    const carried =
+      month === periodStart(target, month, end) ? max0(previous.available) : previous.funded;
+    funded = add(funded, carried, context);
+  }
+  const left = max0(sub(goal, target.kind === "neededForSpending" ? funded : available, context));
+  if (target.kind === "targetBalance") {
+    return {
+      dueDate: due,
+      monthsLeft,
+      needThisMonth: ZERO,
+      overallFunded: funded,
+      overallLeft: left,
+      underfunded: ZERO,
+    };
+  }
+  const weighted =
+    target.kind === "neededForSpending"
+      ? sub(goal, sub(funded, assigned, context), context)
+      : add(sub(goal, available, context), assigned, context);
+  const need = monthsLeft > 0 ? max0(ceilToStep(weighted, monthsLeft, step)) : ZERO;
+  let underfunded: Money;
+  if (monthsLeft <= 0) underfunded = ZERO;
+  // An unassigned surplus (assigned < 0 and goal − available + assigned < 0) asks only for
+  // what the target lacks (R3; goals.py tests this one expression for both kinds).
+  else if (assigned < 0 && add(sub(goal, available, context), assigned, context) < 0) {
+    underfunded = max0(
+      sub(goal, target.kind === "targetBalanceByDate" ? available : funded, context),
+    );
+  } else underfunded = max0(sub(need, assigned, context));
+  return {
+    dueDate: due,
+    monthsLeft,
+    needThisMonth: need,
+    overallFunded: funded,
+    overallLeft: left,
+    underfunded,
+  };
+}
+
+/**
+ * A target's figures for the month, chained from its creation month so funding carries as R3
+ * says. The apps' underfunded ignores funding from before a future month (API contract's note
+ * on `goal_under_funded`; US1-AS8).
+ */
+function figuresOf(
+  target: Target,
+  month: YearMonth,
+  current: YearMonth,
+  cellOf: (month: YearMonth) => CategoryState,
+  step: number,
+): TargetFigures {
+  let previous: Previous = {
+    available: cellOf(addMonths(target.createdMonth, -1)).available,
+    funded: ZERO,
+  };
+  let result = monthOfTarget(
+    target,
+    target.createdMonth,
+    cellOf(target.createdMonth),
+    previous,
+    step,
+  );
+  for (let m = target.createdMonth; m < month;) {
+    previous = { available: cellOf(m).available, funded: result.overallFunded };
+    m = addMonths(m, 1);
+    result = monthOfTarget(target, m, cellOf(m), previous, step);
+  }
+  const ignoresEarlier = month > current && target.kind === "neededForSpending";
+  const apps = ignoresEarlier ? monthOfTarget(target, month, cellOf(month), null, step) : result;
+  return { ...result, appsUnderfunded: apps.underfunded };
 }
 
 /** Every target's figures for a month, keyed by category (contracts/functions.md). */
 export function targetFigures(
   facts: PlanFacts,
-  _today: IsoDate,
+  today: IsoDate,
   month: YearMonth,
 ): Map<string, TargetFigures> {
-  return new Map(facts.targets.map((t) => [t.categoryId, figuresOf(t, month)]));
+  // Figures reach the viewed month even past the plan's last month.
+  const extended =
+    month > facts.plan.lastMonth ? { ...facts, plan: { ...facts.plan, lastMonth: month } } : facts;
+  const months = new Map(monthFigures(extended, today).months.map((r) => [r.month, r]));
+  const step = stepOf(facts.plan.currencyDecimals);
+  const result = new Map<string, TargetFigures>();
+  for (const target of facts.targets) {
+    const cellOf = (m: YearMonth): CategoryState => {
+      const cell = months.get(m)?.categories.get(target.categoryId);
+      return { assigned: cell?.assigned ?? ZERO, available: cell?.available ?? ZERO };
+    };
+    result.set(target.categoryId, figuresOf(target, month, monthOf(today), cellOf, step));
+  }
+  return result;
 }

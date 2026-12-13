@@ -86,7 +86,7 @@ each scenario.
       Cases (`targets.test.ts`): US1-AS10; FR-012 each refusal in research R2 with `target.invalid` or `target.category`; a yearly target without a date refused for a person, kept for the migration actor; R2 an edit that keeps the cadence and amount keeps the creation month, any other resets it; removeTarget deletes its snoozes; a replay by operation id applies nothing
 - [x] T009 [US1] Compute a target's period, due date and months left in `packages/domain/src/engine/targets.ts`
       Cases (`targets.test.ts`): US1-AS2, a yearly 600 due in December created in January has C = 12 in January; US1-AS4, custom 300 every 6 months, C = 6 at the period's start; R3 a repeating target's due date moves by whole cadence steps; `EC:due date passed`, C ≤ 0 asks for nothing
-- [ ] T010 [US1] Compute funded, left, need and underfunded for needed-for-spending and balance targets in `packages/domain/src/engine/targets.ts`
+- [x] T010 [US1] Compute funded, left, need and underfunded for needed-for-spending and balance targets in `packages/domain/src/engine/targets.ts`
       Cases (`targets.test.ts`): US1-AS1, set aside another 600 with 200 left over needs 600, refill up to needs 400; US1-AS5, balance by date spreads the rest over the months left; US1-AS8, the apps' underfunded in a future month ignores earlier funding while the API's does not; R3 the overspent negative-assign branch; `EC:refill on an overspent category` (L-88); FR-009 both underfunded figures
 - [ ] T011 [US1] Compute weekly targets in `packages/domain/src/engine/targets.ts`
       Cases (`targets.test.ts`): US1-AS3, 25 on Mondays needs 100 in a four-Monday month and 125 in a five-Monday month
