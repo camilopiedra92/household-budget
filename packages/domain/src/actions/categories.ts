@@ -162,7 +162,9 @@ export const createCategory = defineAction<PlanState, z.infer<typeof categoryInp
   preconditions: (state, input) =>
     checkRef(liveGroups(state), input.groupId, state.plan.id, "CategoryGroup") ??
     standardGroup(state, input.groupId) ??
-    categoryNameTaken(state, input.groupId, input.name),
+    // A migration keeps what YNAB holds: a move there can leave two categories with one name in
+    // a group (YR-31, Lab L-18), so only a person's create is checked.
+    (isMigration(state.actor) ? null : categoryNameTaken(state, input.groupId, input.name)),
   apply: (state, input): FactChange[] => [
     {
       op: "insert",

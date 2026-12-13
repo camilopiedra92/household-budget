@@ -11,6 +11,7 @@ import {
   updateCategory,
   updateCategoryGroup,
 } from "./categories.ts";
+import { migrationActor } from "./actor.ts";
 import { runAction } from "./define.ts";
 import { deletePayee, upsertPayee } from "./payees.ts";
 
@@ -345,6 +346,24 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
       changes: [
         { op: "insert", type: "Category", row: { id: uuid(40), name: food, deleted: false } },
       ],
+    });
+  });
+
+  it("migrates two categories sharing a name in one group, which a move leaves in YNAB (YR-31, Lab L-18)", () => {
+    const state = base();
+    const named = {
+      ...state,
+      categories: state.categories.map((c) =>
+        c.id === food ? { ...c, groupId: group, name: "Mercado" } : c,
+      ),
+    };
+    const input = { categoryId: uuid(43), groupId: group, name: "Mercado", sortOrder: 0 };
+    expect(
+      runAction(createCategory, { ...named, actor: migrationActor("owner") }, input),
+    ).toMatchObject({ ok: true });
+    expect(runAction(createCategory, named, input)).toMatchObject({
+      ok: false,
+      error: { code: "name.taken" },
     });
   });
 

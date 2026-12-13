@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
+import { migrationActor } from "./actor.ts";
 import { runAction } from "./define.ts";
 import { recordTransaction } from "./transactions.ts";
 
@@ -183,6 +184,16 @@ describe("transfers (FR-015)", () => {
     expect(
       runAction(recordTransaction, state(), transfer({ transferAccountId: brokerage })),
     ).toMatchObject({ ok: false, error: { code: "transfer.category" } });
+  });
+
+  it("migrates an uncategorised transfer to a tracking or loan account, as YNAB holds them (YR-10, L-41)", () => {
+    const migration = { ...state(), actor: migrationActor("owner") };
+    for (const other of [brokerage, mortgage]) {
+      expect(
+        runAction(recordTransaction, migration, transfer({ transferAccountId: other })),
+        other,
+      ).toMatchObject({ ok: true });
+    }
   });
 
   it("puts the category on the budget side, whichever side the entry starts from", () => {
