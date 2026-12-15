@@ -79,6 +79,34 @@ function daysFromCivil(year: number, month: number, day: number): number {
   return era * 146097 + doe - 719468;
 }
 
+/** Civil date from days since 1970-01-01, the inverse of daysFromCivil (Howard Hinnant). */
+function civilFromDays(days: number): IsoDate {
+  const z = days + 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor(
+    (doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365,
+  );
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const day = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const month = mp < 10 ? mp + 3 : mp - 9;
+  const year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+  return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}` as IsoDate;
+}
+
+/** The date `count` days later (or earlier). */
+export function addDays(date: IsoDate, count: number): IsoDate {
+  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
+  return civilFromDays(daysFromCivil(year, month, day) + count);
+}
+
+/** A day of a month, clamped to the month's last day (the 31st is the 30th in April). */
+export function dayIn(month: YearMonth, day: number): IsoDate {
+  const last = daysIn(Number(month.slice(0, 4)), Number(month.slice(5, 7)));
+  return `${month}-${pad(Math.min(day, last), 2)}` as IsoDate;
+}
+
 /**
  * How many days of a month fall on a weekday (0 = Sunday … 6 = Saturday), from `fromDay` on,
  * that day included: a weekly target needs its amount once per such day, and in its creation
