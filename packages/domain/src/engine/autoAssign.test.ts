@@ -469,7 +469,7 @@ describe("weeks held count only for a weekly target (T029 re-check R1, client qK
       .account("card", "creditCard")
       .target("pay-card", {
         kind: "targetBalanceByDate",
-        cadence: 0,
+        cadence: null,
         amount: 0,
         dueDate: isoDate("2027-06-01"),
       })
