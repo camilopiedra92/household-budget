@@ -85,8 +85,8 @@ oracle or Lab question that settles it, research R12), or **conflict**.
   transaction is a zero "Starting Balance" dated today takes the difference in that entry
   instead. A second reconcile the same day adds nothing. A loan's balance update measures the
   working balance and reconciles uncleared transactions too. Settled by Lab L-82 and L-83
-  (2026-12-12) with YNAB's client code; a card in credit is untested, because the web app
-  reads a card's bank figure as owed.
+  (2026-12-12) with YNAB's client code; on a card in credit the adjustment is income
+  (Lab L-97, 2026-12-14).
 - Q: Which breakdown lines are hidden? → A: A Ready to Assign line is hidden when zero; the
   available breakdown hides none, and a credit card payment category shows its activity in
   place of the two spending lines. Settled for the Ready to Assign breakdown (Lab plan,

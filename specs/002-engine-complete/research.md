@@ -395,8 +395,9 @@ plans' oracle re-checks the figures the API publishes (R11).
   the category, Ready to Assign; the adjustment then moves Ready to Assign by feature 001's
   rules (YR-8), so on a card in debt it moves nothing, which is what the support article
   describes ("the plan is unaffected"). Observed: −10 on a card owing 40 and +5 on one owing 5
-  left Ready to Assign and the payment category unchanged. A card in credit is untested: the
-  card's reconcile reads the bank figure as owed. No special case in the engine.
+  left Ready to Assign and the payment category unchanged. On a card in credit it is income:
+  Lab L-97 (2026-12-14) reconciled a card 20 in credit against 25, and YNAB's +5.00 adjustment
+  raised Ready to Assign by 5 this month and next, as ours does. No special case in the engine.
 - **Payee name** (client code's payee label; Lab L-82 and L-83 observed it): YNAB stores the
   English name; ours too, so the migration and the Lab compare
   equal. Showing it in the plan's language is feature 003's display concern (kept ours if it
@@ -461,8 +462,8 @@ a finding.
   the API; each verdict is a row L-80 to L-90 in `docs/ynab-reference.md`, with register rows
   YR-39 to YR-50 and open conflicts C-11 and C-12. Hypotheses corrected: the yearly family's
   dates (R5), the loan estimate's basis and first month, and terms keyed by month (R9), and the
-  card adjustment's category (R10). Untested, with the reason: a card in credit (the web app
-  reads a card's bank figure as owed) and the interest estimate's rounding (whole amounts).
+  card adjustment's category (R10). Untested, with the reason: the interest estimate's rounding
+  (whole amounts). A card in credit was tested later (L-97, 2026-12-14).
 - **Privacy**: the recipes are committed code. They hold no real ids, names or amounts; the
   Lab plan's id comes from `local-data/.env`, and their amounts are synthetic.
 - **Rate**: within 200 requests per hour; each recipe prints its count.

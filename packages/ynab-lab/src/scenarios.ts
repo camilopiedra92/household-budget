@@ -2313,4 +2313,25 @@ export const webRecipes: readonly WebRecipe[] = [
       "next month's total": "893.34 in both",
     },
   },
+  {
+    id: "L-97",
+    question:
+      "R10: what a reconciliation adjustment does on a card in credit (L-82 tested only cards in debt)",
+    steps: [
+      "In the Lab plan, add a cleared 20.00 inflow to Ready to Assign on Lab Card B, which owes nothing, memo 'lab: L-97 card in credit'",
+      "Reconcile Lab Card B in the web app: answer No, enter 25 as the bank balance, and create the adjustment",
+      "Read the adjustment and Ready to Assign this month and next through the API, before and after",
+    ],
+    readings: ["the bank figure", "the adjustment", "Ready to Assign"],
+    hypothesis:
+      "R10: the adjustment goes to Ready to Assign and moves it by YR-8's rules, so on a card in credit it is income",
+    expected: {
+      "the bank figure":
+        "25 read as 25 in credit: 'cleared balance in YNAB is 5.00 lower than your actual account'",
+      "the adjustment":
+        "+5.00 'Reconciliation Balance Adjustment', category Ready to Assign, reconciled, memo 'Entered automatically by YNAB'",
+      "Ready to Assign":
+        "this month 20.00 to 25.00, next month −589.00 to −584.00; ours, from the migrated plan, 25.00 and −584.00",
+    },
+  },
 ];
