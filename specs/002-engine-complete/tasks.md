@@ -111,7 +111,7 @@ each scenario.
 **Independent Test**: build schedules in memory, advance today, and compare dates, upcoming
 figures and entered transactions with each scenario.
 
-- [ ] T017 [US2] Add `createScheduledTransaction`, `updateScheduledTransaction` and `deleteScheduledTransaction` in `packages/domain/src/actions/schedules.ts`
+- [x] T017 [US2] Add `createScheduledTransaction`, `updateScheduledTransaction` and `deleteScheduledTransaction` in `packages/domain/src/actions/schedules.ts`
       Fields: data-model.md ScheduledTransaction.dateNext, ScheduledTransaction.accountId, ScheduledSubtransaction.amount
       Cases (`schedules.test.ts`): FR-003 every field and frequency; US2-AS6, a next date outside the accepted range is refused with `schedule.date` (L-86); a closed account is refused with `schedule.closedAccount`; parts must sum to the amount (`split.sum`); transfers follow feature 001's `transfer.category`; US2-AS5, an edit changes only future occurrences; a deletion keeps entered transactions
 - [ ] T018 [US2] Compute `nextDate` and `occurrences` for the 13 frequencies in `packages/domain/src/engine/schedules.ts`

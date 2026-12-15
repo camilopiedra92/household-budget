@@ -4,6 +4,8 @@ import {
   createCategory,
   createCategoryGroup,
   createPlan,
+  createScheduledTransaction,
+  deleteScheduledTransaction,
   deleteCategory,
   deleteCategoryGroup,
   deleteTransaction,
@@ -16,6 +18,7 @@ import {
   setMonthNote,
   setTarget,
   updatePlanSettings,
+  updateScheduledTransaction,
   updateTransaction,
   upsertPayee,
   type Action,
@@ -407,5 +410,42 @@ describe("every Action through the store (T035)", () => {
     expect(rows.rows).toEqual([{ category_id: food, created_on: "2026-12-01" }]);
     expect(await run(removeTarget, { categoryId: food })).toMatchObject({ ok: true });
     expect((await client.query("select * from targets")).rows).toHaveLength(0);
+  });
+
+  it("stores a split schedule once under a repeated operation id, edits it and deletes it (T017)", async () => {
+    const { run, ok, client } = await setup();
+    const id = uuid(900);
+    const input = {
+      scheduledTransactionId: uuid(901),
+      accountId: checking,
+      frequency: "twiceAMonth",
+      date: "2027-01-05",
+      amount: -30_000,
+      subtransactions: [
+        { subtransactionId: uuid(902), amount: -20_000, categoryId: food },
+        { subtransactionId: uuid(903), amount: -10_000, transferAccountId: savings },
+      ],
+    };
+    const first = await run(createScheduledTransaction, input, plan, person, id);
+    const again = await run(createScheduledTransaction, input, plan, person, id);
+    expect(first.ok).toBe(true);
+    expect(again).toEqual(first);
+    const schedules =
+      "select date_first::text, date_next::text, frequency from scheduled_transactions";
+    expect((await client.query(schedules)).rows).toEqual([
+      { date_first: "2027-01-05", date_next: "2027-01-05", frequency: "twiceAMonth" },
+    ]);
+    const parts = "select id, payee_id from scheduled_subtransactions order by id";
+    expect((await client.query(parts)).rows).toEqual([
+      { id: uuid(902), payee_id: null },
+      { id: uuid(903), payee_id: uuid(13) },
+    ]);
+    await ok(updateScheduledTransaction, { scheduledTransactionId: uuid(901), date: "2027-01-20" });
+    expect((await client.query(schedules)).rows).toEqual([
+      { date_first: "2027-01-20", date_next: "2027-01-20", frequency: "twiceAMonth" },
+    ]);
+    await ok(deleteScheduledTransaction, { scheduledTransactionId: uuid(901) });
+    expect((await client.query("select * from scheduled_transactions")).rows).toHaveLength(0);
+    expect((await client.query("select * from scheduled_subtransactions")).rows).toHaveLength(0);
   });
 });

@@ -93,7 +93,7 @@ function checkCategory(state: PlanState, categoryId: string): ActionError | null
   return null;
 }
 
-function checkAmount(state: PlanState, amount: number): ActionError | null {
+export function checkAmount(state: PlanState, amount: number): ActionError | null {
   if (!Number.isSafeInteger(amount)) {
     return {
       code: "amount.unsafe",

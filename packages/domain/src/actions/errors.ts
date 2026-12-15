@@ -20,6 +20,9 @@ export const errorCodes = [
   "target.invalid",
   "target.category",
   "target.snooze",
+  "schedule.date",
+  "schedule.stale",
+  "schedule.closedAccount",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 
