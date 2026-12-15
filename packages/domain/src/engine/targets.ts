@@ -128,19 +128,27 @@ type CardDebt = ((month: YearMonth) => Money) | null;
  */
 function goalOf(target: Target, month: YearMonth, cardDebt: CardDebt): Money {
   if (cardDebt !== null) return cardDebt(month);
-  if (target.cadence !== WEEKLY || target.day === null) return target.amount;
   // In its creation month, only the weekdays from the day it was created (client
   // `calculateGoalWeeksInMonth`; Lab L-91).
   const from = monthOf(target.createdOn) === month ? Number(target.createdOn.slice(8, 10)) : 1;
-  const days = weekdayCount(month, target.day, from);
+  return perWeekday(target, month, from);
+}
+
+/** A target's amount, once for each of its weekday in the month from a day when weekly. */
+function perWeekday(target: Target, month: YearMonth, fromDay: number): Money {
+  if (target.cadence !== WEEKLY || target.day === null) return target.amount;
   return sum(
-    Array.from({ length: days }, () => target.amount),
+    Array.from({ length: weekdayCount(month, target.day, fromDay) }, () => target.amount),
     `target ${target.categoryId}`,
   );
 }
 
-/** What a target that is not a card's pays-off aims at in a month: its amount, per weekday when weekly (R3). */
-export const amountIn = (target: Target, month: YearMonth): Money => goalOf(target, month, null);
+/**
+ * What a target that is not a card's pay-off counts in the month's total of targets: its
+ * amount, once for each of its weekday in the whole month when weekly, its creation day
+ * ignored (R4; Lab L-96: L-91 W, created on the 12th, counts all four December Mondays).
+ */
+export const amountIn = (target: Target, month: YearMonth): Money => perWeekday(target, month, 1);
 
 /**
  * One month of a target (R3; `goals.py` `compute_goal`). `previous` is the month before's

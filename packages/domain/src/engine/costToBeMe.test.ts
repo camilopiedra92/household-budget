@@ -28,6 +28,15 @@ describe("the month's total of targets, YNAB's Cost to Be Me (T015, FR-011, rese
     expect(costToBeMe(facts, today).total).toBe(600_000 + 100_000 + 100_000);
   });
 
+  it("counts every weekday of the month for a weekly target created mid-month (Lab L-96)", () => {
+    // Lab L-91 W, 10 every Monday created 2026-12-12: YNAB's December total counts all four
+    // Mondays (745.00 against 735.00 counting from the 12th), though it asks only 30 (L-91).
+    const facts = base()
+      .target("food", { amount: 10_000, cadence: 2, day: 1, createdOn: isoDate("2026-12-12") })
+      .build();
+    expect(costToBeMe(facts, today).total).toBe(40_000);
+  });
+
   it("still counts a snoozed target", () => {
     const built = base().target("rent", { amount: 600_000 }).build();
     const facts: PlanFacts = {

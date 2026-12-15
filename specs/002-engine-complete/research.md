@@ -197,7 +197,8 @@ plans' oracle re-checks the figures the API publishes (R11).
   - always the current calendar month, ignoring snooze, skipping hidden categories and
     categories whose creation month is later;
   - a monthly "refill up to" counts its full amount;
-  - a weekly target counts amount × the number of its weekday in the month, as R3;
+  - a weekly target counts amount × the number of its weekday in the whole month, its
+    creation day ignored, unlike its need (Lab L-96, 2026-12-14: YNAB's 745.00);
   - any other target counts its need this month (R3);
   - next month's total uses the same rules for next month with no further assignment, and is
     given only when higher than this month's.

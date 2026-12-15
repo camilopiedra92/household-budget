@@ -2296,4 +2296,21 @@ export const webRecipes: readonly WebRecipe[] = [
         "no amount needed; target 120.00, assigned so far 0, to go 120.00, 0%; the API serves no month past next month",
     },
   },
+  {
+    id: "L-96",
+    question:
+      "R4: whether the month's total of targets ('Cost to Be Me') matches YNAB's for the whole Lab plan, this month and next",
+    steps: [
+      "In the Lab plan, read the web app's Cost to Be Me in the plan summary for the current month, with its note on next month",
+      "Compute ours from the migrated Lab plan with each category's target as the API publishes it",
+    ],
+    readings: ["this month's total", "next month's total"],
+    hypothesis:
+      "R4: a weekly target counts its amount once for each of its weekday in the month, any other its need this month",
+    expected: {
+      "this month's total":
+        "745.00 in the web app; ours 735.00 counting a weekly target only from its creation day (10 every Monday, created on the 12th: 30), 745.00 counting all four Mondays",
+      "next month's total": "893.34 in both",
+    },
+  },
 ];
