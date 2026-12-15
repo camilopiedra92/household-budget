@@ -1,5 +1,6 @@
-import type { RowOf } from "../ontology/objects.ts";
-import { addDays, addMonths, dayIn, monthOf, type IsoDate } from "../time/time.ts";
+import { add, ZERO, type Money } from "../money/money.ts";
+import type { PlanFacts, RowOf } from "../ontology/objects.ts";
+import { addDays, addMonths, dayIn, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
 
 type Schedule = RowOf<"ScheduledTransaction">;
 type Frequency = Schedule["frequency"];
@@ -65,6 +66,49 @@ export function occurrences(schedule: Schedule, from: IsoDate, to: IsoDate): Iso
   for (let date: IsoDate | null = schedule.dateNext; date !== null && date <= to;) {
     if (date >= from) found.push(date);
     date = following(schedule, date);
+  }
+  return found;
+}
+
+export interface Upcoming {
+  /** The signed sum of the occurrences' amounts, as YNAB's `upcoming_transactions`. */
+  readonly amount: Money;
+  readonly count: number;
+  readonly firstDate: IsoDate;
+}
+
+/**
+ * Per category, the occurrences after today that fall in a month (FR-005, research R5): their
+ * amount, count and first date, YNAB's `upcoming_transactions`, `_count` and `_first_date`
+ * (analysis level A, 1,119 of 1,119). A split counts each part in its own category; a line with
+ * no category counts nowhere. Upcoming occurrences change no other figure.
+ */
+export function upcoming(
+  facts: PlanFacts,
+  today: IsoDate,
+  month: YearMonth,
+): ReadonlyMap<string, Upcoming> {
+  const first = dayIn(month, 1);
+  const from = first > today ? first : addDays(today, 1);
+  const to = dayIn(month, 31);
+  const found = new Map<string, Upcoming>();
+  for (const schedule of facts.scheduledTransactions) {
+    const parts = facts.scheduledSubtransactions.filter(
+      (p) => p.scheduledTransactionId === schedule.id,
+    );
+    const lines = (parts.length > 0 ? parts : [schedule]).flatMap(({ categoryId, amount }) =>
+      categoryId === null ? [] : [{ category: categoryId, amount }],
+    );
+    for (const date of occurrences(schedule, from, to)) {
+      for (const { category, amount } of lines) {
+        const held = found.get(category);
+        found.set(category, {
+          amount: add(held?.amount ?? ZERO, amount),
+          count: (held?.count ?? 0) + 1,
+          firstDate: held === undefined || date < held.firstDate ? date : held.firstDate,
+        });
+      }
+    }
   }
   return found;
 }

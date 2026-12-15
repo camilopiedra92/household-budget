@@ -116,7 +116,7 @@ figures and entered transactions with each scenario.
       Cases (`schedules.test.ts`): FR-003 every field and frequency; US2-AS6, a next date outside the accepted range is refused with `schedule.date` (L-86); a closed account is refused with `schedule.closedAccount`; parts must sum to the amount (`split.sum`); transfers follow feature 001's `transfer.category`; US2-AS5, an edit changes only future occurrences; a deletion keeps entered transactions
 - [x] T018 [US2] Compute `nextDate` and `occurrences` for the 13 frequencies in `packages/domain/src/engine/schedules.ts`
       Cases (`schedules.test.ts`): US2-AS1, twice a month from the 5th gives the 5th and 20th; an anchor on the 20th gives the 5th and 20th; an anchor on the 31st gives the 16th and the month's last day; US2-AS2, monthly on the 31st falls on the 30th and returns to the 31st; daily, weekly, every other week, every 4 weeks; every other month to every other year; never gives one date; `EC:29 February` gives the 28th from the first common year and stays there; yearly and every other year step from the previous date (L-80)
-- [ ] T019 [US2] Compute upcoming figures in `packages/domain/src/engine/schedules.ts`
+- [x] T019 [US2] Compute upcoming figures in `packages/domain/src/engine/schedules.ts`
       Cases (`schedules.test.ts`): US2-AS3, 80 next week changes no figure and shows 80 upcoming with count 1 and its first date; a split spreads by part; occurrences after the month's end are not counted; FR-005 a schedule changes no figure before its date
 - [ ] T020 [US2] Add `dueOccurrences` and `enterScheduledOccurrence` in `packages/domain/src/engine/schedules.ts` and `packages/domain/src/actions/schedules.ts`
       Field: data-model.md ScheduledTransaction.dateNext

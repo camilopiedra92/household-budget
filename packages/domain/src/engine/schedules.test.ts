@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { money } from "../money/money.ts";
 import type { RowOf } from "../ontology/objects.ts";
-import { isoDate } from "../time/time.ts";
-import { nextDate, occurrences } from "./schedules.ts";
+import { isoDate, yearMonth } from "../time/time.ts";
+import { accountBalances } from "./accountBalances.ts";
+import { planFacts } from "./facts-builder.ts";
+import { monthFigures } from "./monthFigures.ts";
+import { nextDate, occurrences, upcoming } from "./schedules.ts";
 
 type Frequency = RowOf<"ScheduledTransaction">["frequency"];
 
 /** A synthetic schedule whose anchor is its next date unless one is given (constitution VII). */
-const schedule = (frequency: Frequency, first: string, next = first) => ({
+const schedule = (
+  frequency: Frequency,
+  first: string,
+  next = first,
+): RowOf<"ScheduledTransaction"> => ({
   id: "0195c5a0-0000-7000-8000-000000000010",
   planId: "plan",
   accountId: "0195c5a0-0000-7000-8000-000000000001",
@@ -149,5 +156,76 @@ describe("a schedule's dates (T018, FR-004, research R5)", () => {
     expect(
       occurrences(schedule("weekly", "2027-01-04"), isoDate("2027-01-10"), isoDate("2027-01-25")),
     ).toEqual(["2027-01-11", "2027-01-18", "2027-01-25"]);
+  });
+});
+
+describe("what is upcoming in a month (T019, FR-005, research R5)", () => {
+  const checking = "0195c5a0-0000-7000-8000-000000000001";
+  const groceries = "0195c5a0-0000-7000-8000-000000000005";
+  const fun = "0195c5a0-0000-7000-8000-000000000006";
+  const base = () =>
+    planFacts("2026-12")
+      .account(checking, "checking")
+      .categoryNamed(groceries)
+      .categoryNamed(fun)
+      .transaction(checking, "2026-12-01", 500_000, null)
+      .assign(groceries, "2026-12", 200_000)
+      .build();
+  const withSchedules = (
+    rows: ReturnType<typeof schedule>[],
+    parts: RowOf<"ScheduledSubtransaction">[] = [],
+  ) => ({ ...base(), scheduledTransactions: rows, scheduledSubtransactions: parts });
+  const groceryRun = (next: string, frequency: Frequency = "never") => ({
+    ...schedule(frequency, next),
+    categoryId: groceries,
+  });
+
+  it("shows an outflow dated next week as upcoming, and changes no figure (US2-AS3, FR-005)", () => {
+    const today = isoDate("2026-12-14");
+    const facts = withSchedules([groceryRun("2026-12-21")]);
+    expect(upcoming(facts, today, yearMonth("2026-12"))).toEqual(
+      new Map([[groceries, { amount: -80_000, count: 1, firstDate: "2026-12-21" }]]),
+    );
+    expect(monthFigures(facts, today)).toEqual(monthFigures(base(), today));
+    expect(accountBalances(facts, today)).toEqual(accountBalances(base(), today));
+  });
+
+  it("counts only occurrences after today and inside the month", () => {
+    // Weekly from 2026-12-07: the 7th and 14th are past or today, the 21st and 28th count,
+    // and 2027-01-04 opens January's four Mondays.
+    const facts = withSchedules([groceryRun("2026-12-07", "weekly")]);
+    expect(upcoming(facts, isoDate("2026-12-14"), yearMonth("2026-12"))).toEqual(
+      new Map([[groceries, { amount: -160_000, count: 2, firstDate: "2026-12-21" }]]),
+    );
+    expect(upcoming(facts, isoDate("2026-12-14"), yearMonth("2027-01")).get(groceries)).toEqual({
+      amount: -320_000,
+      count: 4,
+      firstDate: "2027-01-04",
+    });
+  });
+
+  it("spreads a split by part, each part in its own category", () => {
+    const split = { ...schedule("monthly", "2026-12-20"), categoryId: null };
+    const part = (n: number, amount: number, categoryId: string) => ({
+      id: `0195c5a0-0000-7000-8000-00000000003${String(n)}`,
+      scheduledTransactionId: split.id,
+      amount: money(amount),
+      categoryId,
+      transferAccountId: null,
+      payeeId: null,
+      memo: null,
+    });
+    const facts = withSchedules([split], [part(1, -50_000, groceries), part(2, -30_000, fun)]);
+    expect(upcoming(facts, isoDate("2026-12-14"), yearMonth("2026-12"))).toEqual(
+      new Map([
+        [groceries, { amount: -50_000, count: 1, firstDate: "2026-12-20" }],
+        [fun, { amount: -30_000, count: 1, firstDate: "2026-12-20" }],
+      ]),
+    );
+  });
+
+  it("leaves out a schedule with no category, such as a transfer between budget accounts", () => {
+    const facts = withSchedules([schedule("monthly", "2026-12-20")]);
+    expect(upcoming(facts, isoDate("2026-12-14"), yearMonth("2026-12"))).toEqual(new Map());
   });
 });
