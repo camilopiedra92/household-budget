@@ -117,16 +117,18 @@ describe("auto-assign's proposals other than underfunded (T026, FR-013, research
       .build();
     const of = (option: AutoAssignOption) =>
       autoAssignProposal(cards, today, december, option, month).changes;
-    expect(of("paidLastMonth")).toContainEqual({
-      categoryId: "pay-debt",
-      assigned: 5_000,
-      delta: 5_000,
-    });
-    expect(of("averagePaid")).toContainEqual({
-      categoryId: "pay-debt",
-      assigned: 5_000,
-      delta: 5_000,
-    });
+    // YNAB offers the paid options for one card payment category only (client `VK`).
+    const paid = (option: AutoAssignOption) =>
+      autoAssignProposal(cards, today, december, option, {
+        kind: "categories",
+        categoryIds: ["pay-debt"],
+      }).changes;
+    expect(paid("paidLastMonth")).toEqual([
+      { categoryId: "pay-debt", assigned: 5_000, delta: 5_000 },
+    ]);
+    expect(paid("averagePaid")).toEqual([
+      { categoryId: "pay-debt", assigned: 5_000, delta: 5_000 },
+    ]);
     expect(of("reduceOverfunding")).toEqual([
       { categoryId: "pay-credit", assigned: 0, delta: -10_000 },
     ]);
