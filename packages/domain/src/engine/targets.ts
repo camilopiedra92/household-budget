@@ -124,7 +124,7 @@ type CardDebt = ((month: YearMonth) => Money) | null;
 /**
  * The amount a month aims at (R3; client `goalEffectiveTargetAmount`): a card's debt at the
  * month's end for its pay-off target (US1-AS7, Lab L-92: `goal_target` 0, the debt targeted);
- * a weekly target's amount once for each of its weekday in the month (US1-AS3).
+ * a weekly target's amount once for each of its weekdays in the month (US1-AS3).
  */
 function goalOf(target: Target, month: YearMonth, cardDebt: CardDebt): Money {
   if (cardDebt !== null) return cardDebt(month);
@@ -134,7 +134,7 @@ function goalOf(target: Target, month: YearMonth, cardDebt: CardDebt): Money {
   return perWeekday(target, month, from);
 }
 
-/** A target's amount, once for each of its weekday in the month from a day when weekly. */
+/** A target's amount, once for each of its weekdays in the month from a day when weekly. */
 function perWeekday(target: Target, month: YearMonth, fromDay: number): Money {
   if (target.cadence !== WEEKLY || target.day === null) return target.amount;
   return sum(
@@ -145,7 +145,7 @@ function perWeekday(target: Target, month: YearMonth, fromDay: number): Money {
 
 /**
  * What a target that is not a card's pay-off counts in the month's total of targets: its
- * amount, once for each of its weekday in the whole month when weekly, its creation day
+ * amount, once for each of its weekdays in the whole month when weekly, its creation day
  * ignored (R4; Lab L-96: L-91 W, created on the 12th, counts all four December Mondays).
  */
 export const amountIn = (target: Target, month: YearMonth): Money => perWeekday(target, month, 1);

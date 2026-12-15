@@ -2306,7 +2306,7 @@ export const webRecipes: readonly WebRecipe[] = [
     ],
     readings: ["this month's total", "next month's total"],
     hypothesis:
-      "R4: a weekly target counts its amount once for each of its weekday in the month, any other its need this month",
+      "R4: a weekly target counts its amount once for each of its weekdays in the month, any other its need this month",
     expected: {
       "this month's total":
         "745.00 in the web app; ours 735.00 counting a weekly target only from its creation day (10 every Monday, created on the 12th: 30), 745.00 counting all four Mondays",

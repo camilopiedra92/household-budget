@@ -143,8 +143,7 @@ plans' oracle re-checks the figures the API publishes (R11).
     many steps that is (L-95 B, every 2 months, asks 25.00 over 4 months). Past the due date
     of a target that does not repeat it asks nothing (L-93 N in the web app's February);
     whether funding set aside before the due date keeps counting there is not observed, and
-    cannot be from here: the web app goes one month past the current one and the API serves
-    no later month. In a future month the apps keep this funding too (the web app's January asks
+    cannot be from here: the web app showed February 2027 once on 2026-12-14, then sent every later request for it to January, and the API serves no month past the next (404). In a future month the apps keep this funding too (the web app's January asks
     50.00), unlike a refill (US1-AS8).
 - **Left** (`goal_overall_left`): savings and debt: max(0, target − assigned);
   needed for spending: max(0, target − funded); balance kinds: max(0, target − available).
@@ -397,7 +396,9 @@ plans' oracle re-checks the figures the API publishes (R11).
   describes ("the plan is unaffected"). Observed: −10 on a card owing 40 and +5 on one owing 5
   left Ready to Assign and the payment category unchanged. On a card in credit it is income:
   Lab L-97 (2026-12-14) reconciled a card 20 in credit against 25, and YNAB's +5.00 adjustment
-  raised Ready to Assign by 5 this month and next, as ours does. No special case in the engine.
+  raised Ready to Assign by 5 this month and next; our engine's Ready to Assign over the migrated
+  Lab plan, adjustment included, gave the same 25.00 and −584.00 (the reconcile action itself
+  is T030's). No special case in the engine.
 - **Payee name** (client code's payee label; Lab L-82 and L-83 observed it): YNAB stores the
   English name; ours too, so the migration and the Lab compare
   equal. Showing it in the plan's language is feature 003's display concern (kept ours if it
