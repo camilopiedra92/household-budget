@@ -1,5 +1,5 @@
 import { add, neg, sub, ZERO, type Money } from "../money/money.ts";
-import type { PlanFacts } from "../ontology/objects.ts";
+import { creditAccountTypes, type PlanFacts } from "../ontology/objects.ts";
 import { addMonths, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
 import { categoryFlows } from "./activity.ts";
 import { CardLedger } from "./creditCards.ts";
@@ -26,6 +26,17 @@ export interface MonthResult {
   readonly availableToBudget: Money;
   /** What YNAB shows as Ready to Assign for the month (H5). */
   readonly readyToAssign: Money;
+  /** H5's terms, in YNAB's client names (YR-7, research R13): the previous month's availableToBudget. */
+  readonly leftOver: Money;
+  /** The previous month's cash overspending, which this month's Ready to Assign covers. */
+  readonly cashOverspendingBefore: Money;
+  /** Amounts to Ready to Assign on accounts other than credit accounts (`immediate_income`). */
+  readonly readyToAssignInflows: Money;
+  /** Income that reaches Ready to Assign through a credit account (`additional_to_be_budgeted`, YR-8). */
+  readonly debtAccountInflows: Money;
+  readonly assigned: Money;
+  /** The part of availableToBudget set aside for later months' assignments (`fundedInFuture`). */
+  readonly assignedInFuture: Money;
 }
 
 export interface Figures {
@@ -59,6 +70,13 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
 
   const flows = categoryFlows(facts);
   const activity = new Map<string, Money>();
+  // YNAB's `immediate_income`: Ready to Assign amounts on any account but a credit one; what a
+  // credit account brings in is `additional_to_be_budgeted` (client `wrapper.pretty.js:154655`,
+  // analysis dataset 11/11 months; research R13).
+  const credit = new Set(
+    facts.accounts.filter((a) => creditAccountTypes.includes(a.type)).map((a) => a.id),
+  );
+  const cashIncome = new Map<YearMonth, Money>();
   for (const flow of flows) {
     const k = key(monthOf(flow.date), flow.categoryId);
     activity.set(k, add(activity.get(k) ?? ZERO, flow.amount, `category ${flow.categoryId}`));
@@ -66,6 +84,11 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
   const cards = new CardLedger(facts, flows);
   const readyToAssignId = facts.categories.find((c) => c.kind === "readyToAssignInflow")?.id;
   if (readyToAssignId === undefined) throw new Error("the plan has no Ready to Assign category");
+  for (const flow of flows) {
+    if (flow.categoryId !== readyToAssignId || credit.has(flow.accountId)) continue;
+    const m = monthOf(flow.date);
+    cashIncome.set(m, add(cashIncome.get(m) ?? ZERO, flow.amount, "Ready to Assign"));
+  }
   const totalAssigned = new Map<YearMonth, Money>();
   for (const a of facts.assignments) {
     totalAssigned.set(a.month, add(totalAssigned.get(a.month) ?? ZERO, a.amount, "assigned"));
@@ -141,9 +164,11 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
       card.readyToAssign,
       "Ready to Assign",
     );
+    const leftOver = availableToBudget;
+    const monthAssigned = totalAssigned.get(month) ?? ZERO;
     availableToBudget = sub(
       add(sub(availableToBudget, overSpentBefore, "Ready to Assign"), income, "Ready to Assign"),
-      totalAssigned.get(month) ?? ZERO,
+      monthAssigned,
       "Ready to Assign",
     );
     const future = assignedAfter.get(month) ?? ZERO;
@@ -153,11 +178,18 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
         : availableToBudget < future
           ? availableToBudget
           : future;
+    const readyToAssignInflows = cashIncome.get(month) ?? ZERO;
     results.push({
       month,
       categories,
       availableToBudget,
       readyToAssign: sub(availableToBudget, fundedInFuture, "Ready to Assign"),
+      leftOver,
+      cashOverspendingBefore: overSpentBefore,
+      readyToAssignInflows,
+      debtAccountInflows: sub(income, readyToAssignInflows, "Ready to Assign"),
+      assigned: monthAssigned,
+      assignedInFuture: fundedInFuture,
     });
     overSpentBefore = overSpent;
   }

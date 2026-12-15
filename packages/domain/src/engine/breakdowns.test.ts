@@ -1,0 +1,157 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { money, sum } from "../money/money.ts";
+import type { PlanFacts, RowOf } from "../ontology/objects.ts";
+import { isoDate, yearMonth } from "../time/time.ts";
+import { readyToAssignBreakdown } from "./breakdowns.ts";
+import { planFacts } from "./facts-builder.ts";
+import { monthFigures } from "./monthFigures.ts";
+import { cardPlan, cashPlan } from "./plan-arbitraries.ts";
+
+const today = isoDate("2026-12-14");
+const line = (amount: number) => ({ amount, applies: amount !== 0 });
+
+describe("Ready to Assign broken down (T022, FR-001, research R13)", () => {
+  // November: 1,000 in, 300 assigned, 50 spent unassigned (cash overspending). December: 200
+  // in on checking, 30 in on a card that owes nothing, 100 assigned, and 40 assigned in January.
+  const facts = planFacts("2026-11")
+    .account("checking", "checking")
+    .account("card", "creditCard")
+    .categoryNamed("a")
+    .categoryNamed("b")
+    .transaction("checking", "2026-11-01", 1_000_000, "rta")
+    .assign("a", "2026-11", 300_000)
+    .transaction("checking", "2026-11-10", -50_000, "b")
+    .transaction("checking", "2026-12-01", 200_000, "rta")
+    .transaction("card", "2026-12-02", 30_000, "rta")
+    .assign("a", "2026-12", 100_000)
+    .assign("a", "2027-01", 40_000)
+    .build();
+
+  it("gives every line, adding up to Ready to Assign (US4-AS1, The Plan Header)", () => {
+    const figures = monthFigures(facts, today);
+    const breakdown = readyToAssignBreakdown(figures, yearMonth("2026-12"));
+    expect(breakdown).toEqual({
+      leftOverFromLastMonth: line(700_000),
+      readyToAssignInflows: line(200_000),
+      inflowFromDebtAccounts: line(30_000),
+      cashOverspendingLastMonth: line(-50_000),
+      assignedThisMonth: line(-100_000),
+      assignedInFuture: line(-40_000),
+      readyToAssign: 740_000,
+    });
+    expect(figures.months.find((m) => m.month === "2026-12")?.readyToAssign).toBe(740_000);
+  });
+
+  it("marks a zero line as not applying (US4-AS2, Lab plan 2026-12-12)", () => {
+    const breakdown = readyToAssignBreakdown(monthFigures(facts, today), yearMonth("2027-01"));
+    expect(breakdown).toEqual({
+      leftOverFromLastMonth: line(780_000),
+      readyToAssignInflows: line(0),
+      inflowFromDebtAccounts: line(0),
+      cashOverspendingLastMonth: line(0),
+      assignedThisMonth: line(-40_000),
+      assignedInFuture: line(0),
+      readyToAssign: 740_000,
+    });
+    expect(Object.is(breakdown.cashOverspendingLastMonth.amount, 0)).toBe(true);
+    expect(Object.is(breakdown.assignedInFuture.amount, 0)).toBe(true);
+  });
+
+  it("counts assigned in future only while both it and the month's total are positive (R13)", () => {
+    const short = planFacts("2026-12")
+      .account("checking", "checking")
+      .categoryNamed("a")
+      .transaction("checking", "2026-12-01", 100_000, "rta")
+      .assign("a", "2026-12", 150_000)
+      .assign("a", "2027-01", 40_000)
+      .build();
+    expect(
+      readyToAssignBreakdown(monthFigures(short, today), yearMonth("2026-12")).assignedInFuture,
+    ).toEqual(line(0));
+    const partly = planFacts("2026-12")
+      .account("checking", "checking")
+      .categoryNamed("a")
+      .transaction("checking", "2026-12-01", 100_000, "rta")
+      .assign("a", "2026-12", 70_000)
+      .assign("a", "2027-01", 40_000)
+      .build();
+    expect(readyToAssignBreakdown(monthFigures(partly, today), yearMonth("2026-12"))).toMatchObject(
+      { assignedInFuture: line(-30_000), readyToAssign: 0 },
+    );
+  });
+
+  it("files income beyond a card's debt as inflow from debt accounts (YR-8, Lab L-65)", () => {
+    // The card owes 5 from the same date's spending: 20 in pays it, and 15 is income.
+    const card = planFacts("2026-12")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .categoryNamed("x")
+      .transaction("card", "2026-12-12", 20_000, "rta")
+      .transaction("card", "2026-12-12", -5_000, "x")
+      .build();
+    expect(readyToAssignBreakdown(monthFigures(card, today), yearMonth("2026-12"))).toMatchObject({
+      readyToAssignInflows: line(0),
+      inflowFromDebtAccounts: line(15_000),
+      readyToAssign: 15_000,
+    });
+  });
+});
+
+describe("the breakdowns add up (SC-004, research R13)", () => {
+  // Card plans gain income filed to Ready to Assign on the cards, so a debt-account line occurs.
+  const withCardIncome = fc
+    .tuple(
+      cardPlan,
+      fc.array(
+        fc.record({
+          card: fc.constantFrom("A", "B"),
+          month: fc.constantFrom("2026-01", "2026-03", "2026-05"),
+          amount: fc.integer({ min: -50_000, max: 150_000 }),
+        }),
+        { maxLength: 4 },
+      ),
+    )
+    .map(([facts, incomes]): PlanFacts => ({
+      ...facts,
+      transactions: [
+        ...facts.transactions,
+        ...incomes.map((i, n): RowOf<"Transaction"> => ({
+          id: `income${String(n)}`,
+          planId: facts.plan.id,
+          accountId: i.card,
+          date: isoDate(`${i.month}-20`),
+          amount: money(i.amount),
+          payeeId: null,
+          categoryId: "rta",
+          transferAccountId: null,
+          transferTransactionId: null,
+          memo: null,
+          cleared: "cleared",
+          approved: true,
+          debtTransactionType: null,
+          flagColor: null,
+        })),
+      ],
+    }));
+
+  it("gives Ready to Assign's lines summing to it, every month", () => {
+    fc.assert(
+      fc.property(fc.oneof(cashPlan, withCardIncome), (facts) => {
+        const figures = monthFigures(facts, today);
+        for (const { month, readyToAssign } of figures.months) {
+          const { readyToAssign: total, ...lines } = readyToAssignBreakdown(figures, month);
+          expect(total, month).toBe(readyToAssign);
+          expect(
+            sum(
+              Object.values(lines).map((l) => l.amount),
+              "lines",
+            ),
+            month,
+          ).toBe(total);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+});

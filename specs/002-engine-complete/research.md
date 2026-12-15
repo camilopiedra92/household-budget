@@ -482,9 +482,13 @@ a finding.
 - **Ready to Assign** (settled for the lines and their hiding: Lab plan, 2026-12-12; formulas
   from the client at `wrapper.pretty.js:154645-154744`):
   - additions: left over from last month (last month's Ready to Assign before future
-    assignments), this month's Ready to Assign inflows, and inflow from debt accounts (money
-    entering the plan from a loan or tracking account, YNAB's `additional_to_be_budgeted`, as
-    feature 001 already computes it);
+    assignments), this month's Ready to Assign inflows (`immediate_income`: amounts to Ready to
+    Assign on any account but a credit one; the analysis dataset agrees in 11 of 11 months), and
+    inflow from debt accounts (`additional_to_be_budgeted`: what reaches Ready to Assign through
+    a credit account, net of the debt it pays, as feature 001 already computes it, YR-8; the
+    client fills it only on credit card payment categories, `wrapper.pretty.js:140079`). An
+    earlier draft said "from a loan or tracking account": money from those lands on a budget
+    account, so it is a Ready to Assign inflow. The web app's lines are compared in C-15;
   - subtractions: last month's cash overspending, assigned this month, and assigned in future
     months, which counts as min(this month's total, the sum of later months' assigned) when
     both are positive, else zero;
