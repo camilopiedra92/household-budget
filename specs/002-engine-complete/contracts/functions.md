@@ -1,7 +1,8 @@
 # Contract: New Engine Functions
 
 Pure functions in `packages/domain/src/engine`, exported from the package's index. Every one
-takes the plan's facts and the plan's today; none reads a clock. They are what the screens of
+takes the plan's facts and the plan's today, or the month figures `monthFigures` computes
+from them; none reads a clock. They are what the screens of
 features 003 to 006 will call, and what the reconciliation compares with YNAB.
 
 | Function                                                 | Returns                                                                                                                                                               | Rule                |
@@ -13,14 +14,14 @@ features 003 to 006 will call, and what the reconciliation compares with YNAB.
 | `upcoming(facts, today, month)`                          | per category: amount, count and first date of occurrences after today in the month                                                                                    | R5, FR-005          |
 | `dueOccurrences(facts, today)`                           | occurrences on or before today to enter, oldest first                                                                                                                 | R6, FR-006          |
 | `autoAssignProposal(facts, today, month, option, scope)` | assignment changes, in YNAB's order, and what stays underfunded                                                                                                       | R7, FR-013, FR-014  |
-| `categoryAverages(facts, today, month)`                  | per category: assigned and spent last month, average assigned, average spent                                                                                          | R8, FR-016          |
+| `categoryAverages(figures, month, step)`                 | per category: assigned, spent and paid last month, and their averages                                                                                                 | R8, FR-016          |
 | `ageOfMoney(facts, today)`                               | per month: days, or none                                                                                                                                              | FR-017              |
 | `loanInterest(account, balance, date)`                   | the month's estimated interest and escrow (none without a payment)                                                                                                    | R9, FR-019          |
 | `loanPayoff(account, balance, payment, extra?)`          | months to payoff, payoff date, total interest, interest saved; or never                                                                                               | R9, FR-020          |
 | `paymentForPayoffDate(account, balance, date)`           | the payment that pays off by the date                                                                                                                                 | R9, FR-020          |
 | `reconciliationAdjustment(facts, account, bankBalance)`  | the adjustment amount and its category, or none                                                                                                                       | R10, FR-021, FR-022 |
-| `readyToAssignBreakdown(facts, today, month)`            | the lines that add to and subtract from Ready to Assign, a zero line marked as not applying; they add up to Ready to Assign                                           | R13, FR-001         |
-| `availableBreakdown(facts, today, month, category)`      | cash left over, assigned, cash spending, credit spending (or funded spending and payments made on a card payment category); they add up to available                  | R13, FR-002         |
+| `readyToAssignBreakdown(figures, month)`                 | the lines that add to and subtract from Ready to Assign, a zero line marked as not applying; they add up to Ready to Assign                                           | R13, FR-001         |
+| `availableBreakdown(figures, month, category)`           | cash left over, assigned, cash spending, credit spending (or funded spending and payments made on a card payment category); they add up to available                  | R13, FR-002         |
 
 An option of `autoAssignProposal` is one of: `underfunded`, `assignedLastMonth`,
 `spentLastMonth`, `averageAssigned`, `averageSpent`, `reduceOverfunding`, `resetAvailable`,

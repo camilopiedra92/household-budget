@@ -146,7 +146,7 @@ figures and entered transactions with each scenario.
 **Independent Test**: build facts with targets, schedules, overspending and history, and
 compare each option's proposal with each scenario.
 
-- [ ] T025 [US3] Compute `categoryAverages` in `packages/domain/src/engine/averages.ts`
+- [x] T025 [US3] Compute `categoryAverages` in `packages/domain/src/engine/averages.ts`
       Cases (`averages.test.ts`): US3-AS3 and US7-AS3, first used in month 2, month 4 averages months 2 and 3; at most the last 12 months; empty months in the divisor; half away from zero to the step; a card payment category averages payments and has zero spent and assigned averages
 - [ ] T026 [US3] Compute the proposals other than underfunded in `packages/domain/src/engine/autoAssign.ts`
       Cases (`autoAssign.test.ts`): US3-AS4 each of assigned last month, spent last month, average assigned, average spent, reset available, reset assigned; reduce overfunding never leaves available after upcoming outflows below zero; US3-AS6, paid last month and average paid on a card category; SC-006 each option's proposal equals YNAB's in L-90

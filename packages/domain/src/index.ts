@@ -15,6 +15,8 @@ export * from "./engine/accountBalances.ts";
 export * from "./engine/activity.ts";
 export * from "./engine/targets.ts";
 export * from "./engine/costToBeMe.ts";
+export * from "./engine/breakdowns.ts";
+export * from "./engine/averages.ts";
 export * from "./actions/accounts.ts";
 export * from "./engine/state.ts";
 export * from "./actions/categories.ts";
