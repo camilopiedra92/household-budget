@@ -121,7 +121,7 @@ figures and entered transactions with each scenario.
 - [x] T020 [US2] Add `dueOccurrences` and `enterScheduledOccurrence` in `packages/domain/src/engine/schedules.ts` and `packages/domain/src/actions/schedules.ts`
       Field: data-model.md ScheduledTransaction.dateNext
       Cases (`schedules.test.ts`): US2-AS4, entered uncleared and awaiting approval, cleared in a cash account, approved in a loan account; a never schedule ends; US2-AS5, enter now dates it today and approves it; FR-006 a hidden category leaves it uncategorized; an occurrence more than 12 months overdue is skipped and the schedule advances; none in a closed account; `schedule.stale` when the date is not `dateNext`; a replay applies nothing; `EC:awaiting approval` counts in figures (L-81); `EC:scheduled transfer and split` follow feature 001's rules once entered
-- [ ] T021 Close US2 with review
+- [x] T021 Close US2 with review
 
 ---
 

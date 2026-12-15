@@ -228,6 +228,8 @@ plans' oracle re-checks the figures the API publishes (R11).
   `test_each_split_lands_in_its_subcategory`). These are YNAB's sync fields
   `upcoming_transactions`, `upcoming_transactions_count` and
   `upcoming_transactions_first_date` (analysis schema); the public API does not publish them.
+  A one-off schedule and one on a hidden category count; one in a closed account counts nowhere
+  (Lab L-100, register YR-23, settling C-13 and C-14).
 - **Alternatives considered**: the analysis's day-learning for twice a month. Rejected for new
   schedules: ours have no YNAB instances, and the client rule gives the same days. The
   migration keeps YNAB's `date_first` and `date_next`.

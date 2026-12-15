@@ -2384,13 +2384,13 @@ export const webRecipes: readonly WebRecipe[] = [
     hypothesis:
       "Upcoming reads the schedule, so all three count; the client code gives each entry's state",
     expected: {
-      U1: "-1.00 upcoming (C-13)",
-      U2: "-2.00 upcoming while hidden (C-14)",
-      U3: "-3.00 upcoming after the close (C-14)",
-      E1: "cleared, awaiting approval",
+      U1: "-1.00 upcoming (C-13 settled: counts)",
+      U2: "-2.00 upcoming while hidden (C-14 settled: counts)",
+      U3: "-3.00 upcoming before the close, none after (C-14 settled: does not count)",
+      E1: "cleared, awaiting approval, category kept",
       E2: "uncleared, approved",
-      E3: "uncategorized, awaiting approval",
-      E4: "refused: a closed account takes no new schedule",
+      E3: "uncleared, awaiting approval, uncategorized",
+      E4: "refused by the API: account is invalid",
     },
   },
 ];
