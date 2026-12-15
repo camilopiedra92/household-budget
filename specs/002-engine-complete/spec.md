@@ -90,7 +90,8 @@ oracle or Lab question that settles it, research R12), or **conflict**.
 - Q: Which breakdown lines are hidden? → A: A Ready to Assign line is hidden when zero; the
   available breakdown hides none, and a credit card payment category shows its activity in
   place of the two spending lines. Settled for the Ready to Assign breakdown (Lab plan,
-  2026-12-12); hypothesis for the available breakdown (client code).
+  2026-12-12); hypothesis for the available breakdown (client code). (Corrected 2026-12-14 by
+  Lab L-101: a card payment category shows funded spending and payments made, FR-002.)
 
 ## User Scenarios & Testing _(mandatory)_
 

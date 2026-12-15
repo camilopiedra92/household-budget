@@ -172,7 +172,7 @@ describe("a category's available broken down (T023, FR-002, research R13)", () =
 });
 
 describe("the breakdowns add up (SC-004, research R13)", () => {
-  // Card plans gain income filed to Ready to Assign on the cards, so a debt-account line occurs.
+  // Card plans gain income filed to Ready to Assign on the cards, which the inflows line carries.
   const withCardIncome = fc
     .tuple(
       cardPlan,
