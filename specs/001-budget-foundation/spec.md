@@ -325,7 +325,10 @@ reason and that the plan's facts are unchanged.
   the overspending is cash or credit.
 - **FR-014**: A transaction MUST NOT be dated after the plan's today. "Today" is the
   current date in the plan's time zone. A future entry is a scheduled transaction, as in
-  YNAB, and belongs to the scheduled-transactions feature.
+  YNAB, and belongs to the scheduled-transactions feature. The migration is exempt: it carries
+  what YNAB holds, and YNAB dates an API-created account's starting balance by its server's
+  UTC date, after the plan's today in the evening west of UTC. (Corrected 2026-12-14, Lab
+  L-100, register YR-57.)
 - **FR-015**: Transfers MUST be recorded as a linked pair, one in each account. A transfer
   between two budget accounts carries no category. A transfer between a budget account and
   a tracking or loan account carries a category on its budget side, or none, which YNAB

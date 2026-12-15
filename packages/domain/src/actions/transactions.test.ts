@@ -115,6 +115,15 @@ describe("recordTransaction (FR-014, FR-017, US4)", () => {
     });
   });
 
+  // YNAB holds transactions dated after the plan's today: an account created through its API in
+  // the evening west of UTC gets a starting balance dated by the server's UTC date (Lab L-100,
+  // 2026-12-14). The migration carries YNAB's facts as they are (constitution VI).
+  it("records a transaction YNAB dated after today when the migration carries it (Lab L-100)", () => {
+    expect(
+      runAction(recordTransaction, state(migrationActor("person-1")), tx({ date: "2026-12-13" })),
+    ).toMatchObject({ ok: true });
+  });
+
   it("refuses an unknown account or category (ref.missing)", () => {
     expect(runAction(recordTransaction, state(), tx({ accountId: uuid(99) }))).toMatchObject({
       ok: false,

@@ -216,7 +216,10 @@ function checkSplit(state: PlanState, input: Entry, account: Account): ActionErr
 export function checkTransaction(state: PlanState, input: TransactionInput): ActionError | null {
   const badAmount = checkAmount(state, input.amount);
   if (badAmount) return badAmount;
-  if (input.date > state.today) {
+  // A person's entry after today is a schedule (FR-014). The migration carries what YNAB holds,
+  // and YNAB dates an API-created account's starting balance by its server's UTC date, after
+  // the plan's today in the evening west of UTC (Lab L-100; constitution VI).
+  if (input.date > state.today && !isMigration(state.actor)) {
     return {
       code: "date.future",
       message: "a transaction after today is a scheduled transaction (FR-014)",
