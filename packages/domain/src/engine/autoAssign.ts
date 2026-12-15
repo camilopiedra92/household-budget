@@ -24,17 +24,19 @@ import { targetFigures, WEEKLY, type TargetFigures } from "./targets.ts";
  * The options YNAB's auto-assign offers (Auto-Assign: a guide; Lab L-102 read which the web
  * app shows).
  */
-export type AutoAssignOption =
-  | "underfunded"
-  | "assignedLastMonth"
-  | "spentLastMonth"
-  | "averageAssigned"
-  | "averageSpent"
-  | "paidLastMonth"
-  | "averagePaid"
-  | "reduceOverfunding"
-  | "resetAvailable"
-  | "resetAssigned";
+export const autoAssignOptions = [
+  "underfunded",
+  "assignedLastMonth",
+  "spentLastMonth",
+  "averageAssigned",
+  "averageSpent",
+  "paidLastMonth",
+  "averagePaid",
+  "reduceOverfunding",
+  "resetAvailable",
+  "resetAssigned",
+] as const;
+export type AutoAssignOption = (typeof autoAssignOptions)[number];
 
 /** The whole month, one category group, or the categories a person selected (FR-013). */
 export type AutoAssignScope =

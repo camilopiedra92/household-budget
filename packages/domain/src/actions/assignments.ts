@@ -33,7 +33,7 @@ function checkAmount(state: PlanState, amount: number): ActionError | null {
  * deleted, and not Ready to Assign's inflow or Uncategorized, which hold no assignments
  * (research R8 H1, H5, H6).
  */
-function checkAssignable(state: PlanState, categoryId: string): ActionError | null {
+export function checkAssignable(state: PlanState, categoryId: string): ActionError | null {
   const missing = checkRef(state.categories, categoryId, state.plan.id, "Category");
   if (missing) return missing;
   const category = state.categories.find((c) => c.id === categoryId);
@@ -52,7 +52,7 @@ const assignedIn = (state: PlanState, categoryId: string, month: string) =>
   state.assignments.find((a) => a.categoryId === categoryId && a.month === month);
 
 /** The change that sets a category's assigned amount for a month; an absent row reads 0. */
-function setAssignment(
+export function setAssignment(
   state: PlanState,
   categoryId: string,
   month: YearMonth,
@@ -69,7 +69,7 @@ function setAssignment(
   };
 }
 
-interface Movement {
+export interface Movement {
   id: string;
   month: YearMonth;
   fromCategoryId: string | null;
@@ -82,7 +82,7 @@ interface Movement {
   performedBy: string | null;
 }
 
-function movementRow(state: PlanState, m: Movement): FactChange {
+export function movementRow(state: PlanState, m: Movement): FactChange {
   return {
     op: "insert",
     type: "MoneyMovement",

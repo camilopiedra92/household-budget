@@ -1,4 +1,5 @@
 import {
+  applyAutoAssign,
   assign,
   createAccount,
   createCategory,
@@ -24,6 +25,7 @@ import {
   upsertPayee,
   type Action,
   type ObjectTypeName,
+  undoAutoAssign,
   type PlanState,
 } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
@@ -480,5 +482,44 @@ describe("every Action through the store (T035)", () => {
     expect(
       await run(enterScheduledOccurrence, { ...input, transactionId: uuid(913) }),
     ).toMatchObject({ ok: false, error: { code: "schedule.stale" } });
+  });
+
+  it("applies an auto-assign once under a repeated operation id, and undoes it (T028)", async () => {
+    const { run, ok, client } = await setup();
+    await ok(recordTransaction, tx(950, { amount: 1_000_000, categoryId: uuid(31) }));
+    await ok(setTarget, {
+      categoryId: food,
+      kind: "neededForSpending",
+      amount: 600_000,
+      cadence: 1,
+      cadenceFrequency: 1,
+      day: null,
+      wholeAmount: false,
+      month: "2026-12",
+    });
+    const input = {
+      month: "2026-12",
+      option: "underfunded",
+      scope: { kind: "month" },
+      groupId: uuid(951),
+      movementIds: [uuid(952)],
+      createdAt: movedAt,
+    };
+    const id = uuid(953);
+    const first = await run(applyAutoAssign, input, plan, person, id);
+    const again = await run(applyAutoAssign, input, plan, person, id);
+    expect(first.ok).toBe(true);
+    expect(again).toEqual(first);
+    const assigned = "select category_id, amount::int from assignments";
+    expect((await client.query(assigned)).rows).toEqual([{ category_id: food, amount: 600_000 }]);
+    const groups = "select count(*)::int as n from money_movement_groups";
+    expect((await client.query(groups)).rows).toEqual([{ n: 1 }]);
+    await ok(undoAutoAssign, {
+      groupId: uuid(951),
+      newGroupId: uuid(954),
+      movementIds: [uuid(955)],
+      createdAt: movedAt,
+    });
+    expect((await client.query(assigned)).rows).toEqual([]);
   });
 });

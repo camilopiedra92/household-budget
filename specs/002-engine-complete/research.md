@@ -305,6 +305,10 @@ plans' oracle re-checks the figures the API publishes (R11).
   less the month's uncategorized and unfunded card spending (client
   `remainingUnderfundedAmount`). Lab L-102 (2026-12-15) settles the totals (YR-45); C-18 stays
   open for weekly targets every 2 or more weeks.
+- **Apply and undo** (kept ours, register YR-60): `applyAutoAssign` always records one
+  MoneyMovementGroup, where YNAB's client groups only two or more changes; YNAB undoes through
+  its client's undo stack, which syncs nothing, while ours undoes a group as a new group, refused
+  once a movement entered after it (by id, decision 0005) touches its categories in its month.
 - **Source** (kept ours): each option writes the source named for it in our enum. YNAB's
   client stores two swapped (underfunded writes `auto_assign_due_date`, upcoming writes
   `auto_assign_underfunded`); the public API exposes no source, so honest names cost nothing.

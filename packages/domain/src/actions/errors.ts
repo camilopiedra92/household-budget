@@ -23,6 +23,8 @@ export const errorCodes = [
   "schedule.date",
   "schedule.stale",
   "schedule.closedAccount",
+  "autoAssign.empty",
+  "autoAssign.changed",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 

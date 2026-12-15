@@ -152,7 +152,7 @@ compare each option's proposal with each scenario.
       Cases (`autoAssign.test.ts`): US3-AS4 each of assigned last month, spent last month, average assigned, average spent, reset available, reset assigned; reduce overfunding never leaves available after upcoming outflows below zero; US3-AS6, paid last month and average paid on a card category; SC-006 each option's proposal equals YNAB's in L-90
 - [x] T027 [US3] Compute the underfunded proposal, its order and caps in `packages/domain/src/engine/autoAssign.ts`
       Cases (`autoAssign.test.ts`): US3-AS1, 100 available against 150 underfunded assigns 100 in the Clarifications' order, the last entry partly; US3-AS2, a selection funds in full past Ready to Assign; a weekly target is one entry per remaining week; a snoozed target adds only overspending and upcoming; hidden categories are skipped (`EC:auto-assign`); SC-006 the order and partial last entry equal YNAB's in L-90
-- [ ] T028 [US3] Add `applyAutoAssign` and `undoAutoAssign` in `packages/domain/src/actions/auto-assign.ts`
+- [x] T028 [US3] Add `applyAutoAssign` and `undoAutoAssign` in `packages/domain/src/actions/auto-assign.ts`
       Cases (`auto-assign.test.ts`): FR-015, one MoneyMovementGroup with the option's source; US3-AS5, undo reverses every assignment as a new group; `autoAssign.changed` when a category changed since; `autoAssign.empty`; a replay applies nothing
 - [ ] T029 Close US3 with review
 
