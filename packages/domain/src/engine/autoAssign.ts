@@ -271,8 +271,10 @@ function underfundedProposal(
         ? reference
         : dayIn(ctx.month, 1);
     let dated: IsoDate | null = null;
+    let finishesInMonth = false;
     if (target !== undefined) {
       const finish = neededBy(target, ctx.month, from);
+      finishesInMonth = monthOf(finish) === ctx.month;
       if (finish >= dayIn(ctx.month, 1)) {
         dated = finish;
         // Weeks already funded move a weekly target's date on.
@@ -290,11 +292,14 @@ function underfundedProposal(
     };
     const needed = dated === null ? first : first === null || dated < first ? dated : first;
     entries.push({ ...base, partial: false, neededBy: needed });
-    // Each later week of the month is an entry of its own, dated by its weekday.
-    if (weekly && dated !== null && needed !== null && monthOf(dated) === ctx.month) {
+    // Each later week is an entry of its own, dated by its weekday: when the finish date, before
+    // the weeks held move it on, is in the month, one per weekday left in the first entry's
+    // month from its date (client `qK`'s `g` and `daysOfWeekInMonth`).
+    if (weekly && finishesInMonth && dated !== null && needed !== null) {
       const weekday =
         target.day ?? (target.dueDate === null ? SATURDAY : weekdayOf(target.dueDate));
-      const later = Math.max(0, weekdayCount(ctx.month, weekday, Number(needed.slice(8, 10))) - 1);
+      const count = weekdayCount(monthOf(needed), weekday, Number(needed.slice(8, 10)));
+      const later = Math.max(0, count - 1);
       const cadence = target.cadenceFrequency ?? 1;
       for (let week = 1; week <= later;) {
         const partial = (later - week + 1) % cadence > 0;

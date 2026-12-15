@@ -408,6 +408,60 @@ describe("auto-assign's underfunded proposal (T027, FR-014, research R7)", () =>
   });
 });
 
+describe("a weekly target's later weeks (T029 review F7b, client qK)", () => {
+  // Client `qK` adds the later weeks when the target's finish date, before the weeks it holds
+  // move it on, is in the month, and counts them from the first entry's date.
+  it("adds the later weeks when only the weeks held move the date past the month", () => {
+    const built = planFacts("2026-11")
+      .account("checking", "checking")
+      .categoryNamed("w")
+      .target("w", { amount: 25_000, cadence: 2, day: 1 })
+      .transaction("checking", "2026-11-01", 1_000_000, "rta")
+      .assign("w", "2026-12", 100_000)
+      .build();
+    const facts = {
+      ...built,
+      scheduledTransactions: [scheduled("sw", "w", "2026-12-20", -130_000)],
+    };
+    // December's four Mondays are held, so the date moves to 4 January; the 130 due on the 20th
+    // leaves 30 short: 25 on the first entry, 5 on the week after.
+    const proposal = autoAssignProposal(
+      facts,
+      isoDate("2026-12-12"),
+      december,
+      "underfunded",
+      month,
+    );
+    expect(proposal.changes).toEqual([{ categoryId: "w", assigned: 130_000, delta: 30_000 }]);
+    expect(proposal.underfundedLeft).toBe(0);
+  });
+  it("adds no later weeks when the finish date is after the month", () => {
+    const built = planFacts("2026-11")
+      .account("checking", "checking")
+      .categoryNamed("w")
+      .target("w", { amount: 25_000, cadence: 2, day: null, dueDate: isoDate("2027-01-09") })
+      .transaction("checking", "2026-11-01", 1_000_000, "rta")
+      .build();
+    const facts = {
+      ...built,
+      scheduledTransactions: [scheduled("sw", "w", "2026-12-13", -100_000)],
+    };
+    // Due on 9 January: one entry, dated by the 13th's outflow and capped at a week's 25,
+    // though 100 is short; a later week on the 19th would fund 25 more.
+    const proposal = autoAssignProposal(
+      facts,
+      isoDate("2026-12-12"),
+      december,
+      "underfunded",
+      month,
+    );
+    expect(proposal).toEqual({
+      changes: [{ categoryId: "w", assigned: 25_000, delta: 25_000 }],
+      underfundedLeft: 75_000,
+    });
+  });
+});
+
 describe("a weekly share on the plan's step (T029 review F2, constitution I)", () => {
   it("rounds a partly covered week's share half away from zero to the plan's step", () => {
     const facts = planFacts("2026-11")
