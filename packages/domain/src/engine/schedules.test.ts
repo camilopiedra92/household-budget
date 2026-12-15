@@ -224,6 +224,32 @@ describe("what is upcoming in a month (T019, FR-005, research R5)", () => {
     );
   });
 
+  it("counts a schedule kept on a tracking account by what its budget side moves (review F1)", () => {
+    // Recorded, its category lives on the checking side: 100 leaves checking (FR-015).
+    const brokerage = "0195c5a0-0000-7000-8000-000000000003";
+    const built = base();
+    const facts = {
+      ...withSchedules([
+        {
+          ...schedule("never", "2026-12-20"),
+          accountId: brokerage,
+          amount: money(100_000),
+          transferAccountId: checking,
+          categoryId: groceries,
+        },
+      ]),
+      accounts: [
+        ...built.accounts,
+        ...planFacts("2026-12").account(brokerage, "otherAsset").build().accounts,
+      ],
+    };
+    expect(upcoming(facts, isoDate("2026-12-14"), yearMonth("2026-12")).get(groceries)).toEqual({
+      amount: -100_000,
+      count: 1,
+      firstDate: "2026-12-20",
+    });
+  });
+
   it("leaves out a schedule with no category, such as a transfer between budget accounts", () => {
     const facts = withSchedules([schedule("monthly", "2026-12-20")]);
     expect(upcoming(facts, isoDate("2026-12-14"), yearMonth("2026-12"))).toEqual(new Map());

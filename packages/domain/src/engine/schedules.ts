@@ -1,5 +1,5 @@
-import { add, ZERO, type Money } from "../money/money.ts";
-import type { PlanFacts, RowOf } from "../ontology/objects.ts";
+import { add, neg, ZERO, type Money } from "../money/money.ts";
+import { isOnBudget, type PlanFacts, type RowOf } from "../ontology/objects.ts";
 import {
   addDays,
   addMonths,
@@ -99,13 +99,19 @@ export function upcoming(
   const first = dayIn(month, 1);
   const from = first > today ? first : addDays(today, 1);
   const to = dayIn(month, 31);
+  const onBudget = new Set(facts.accounts.filter((a) => isOnBudget(a.type)).map((a) => a.id));
   const found = new Map<string, Upcoming>();
   for (const schedule of facts.scheduledTransactions) {
     const parts = facts.scheduledSubtransactions.filter(
       (p) => p.scheduledTransactionId === schedule.id,
     );
+    // A line kept on a tracking account carries its budget side's category, and that side moves
+    // the opposite amount (FR-015): count what the category will see.
+    const budgetSide = onBudget.has(schedule.accountId);
     const lines = (parts.length > 0 ? parts : [schedule]).flatMap(({ categoryId, amount }) =>
-      categoryId === null ? [] : [{ category: categoryId, amount }],
+      categoryId === null
+        ? []
+        : [{ category: categoryId, amount: budgetSide ? amount : neg(amount) }],
     );
     for (const date of occurrences(schedule, from, to)) {
       for (const { category, amount } of lines) {
