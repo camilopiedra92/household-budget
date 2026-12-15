@@ -1,4 +1,4 @@
-import { add, neg, remainder, sub, sum, ZERO, type Money } from "../money/money.ts";
+import { add, neg, remainder, sub, sum, wholeMultiples, ZERO, type Money } from "../money/money.ts";
 import { roundHalfAwayToStep } from "../money/rounding.ts";
 import { stepOf } from "../money/precision.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
@@ -163,6 +163,8 @@ interface Context {
   readonly cells: ReadonlyMap<string, CategoryMonth>;
   readonly before: ReadonlyMap<string, CategoryMonth> | undefined;
   readonly readyToAssign: Money;
+  /** The plan's currency step in milliunits. */
+  readonly step: number;
   readonly targets: ReadonlyMap<string, RowOf<"Target">>;
   readonly goals: ReadonlyMap<string, TargetFigures>;
   readonly coming: ReturnType<typeof upcoming>;
@@ -274,7 +276,7 @@ function underfundedProposal(
       if (finish >= dayIn(ctx.month, 1)) {
         dated = finish;
         // Weeks already funded move a weekly target's date on.
-        const weeks = Math.floor((goal?.overallFunded ?? 0) / target.amount);
+        const weeks = wholeMultiples(goal?.overallFunded ?? ZERO, target.amount);
         if (weekly && weeks >= 1)
           dated = addDays(finish, 7 * (target.cadenceFrequency ?? 1) * weeks);
       }
@@ -312,10 +314,11 @@ function underfundedProposal(
       let wanted = sub(need.get(id) ?? ZERO, already);
       const target = ctx.targets.get(id);
       // A weekly entry asks one week's amount at most (a partly covered week its share of the
-      // cadence, rounded half away from zero to the milliunit), less on the first what the
-      // target holds past whole weeks.
+      // cadence), less on the first what the target holds past whole weeks. YNAB's client
+      // divides unrounded; the share is rounded half away from zero to the plan's step, so
+      // every assignment fits the currency (constitution I, register C-19).
       if (target?.cadence === WEEKLY && wanted > 0) {
-        const share = roundHalfAwayToStep(target.amount, target.cadenceFrequency ?? 1, 1);
+        const share = roundHalfAwayToStep(target.amount, target.cadenceFrequency ?? 1, ctx.step);
         let cap = entry.partial ? share : target.amount;
         const held = ctx.goals.get(id)?.overallFunded ?? ZERO;
         if (already === 0 && held > 0) cap = sub(cap, remainder(held, target.amount));
@@ -415,6 +418,7 @@ export function autoAssignProposal(
     cells: result?.categories ?? new Map(),
     before: figures.months.find((m) => m.month === addMonths(month, -1))?.categories,
     readyToAssign: result?.readyToAssign ?? ZERO,
+    step: stepOf(facts.plan.currencyDecimals),
     targets: new Map(facts.targets.map((t) => [t.categoryId, t])),
     goals: targetFigures(facts, today, month),
     coming: upcoming(facts, today, month),
@@ -422,7 +426,7 @@ export function autoAssignProposal(
   };
   const categories = inScope(facts, scope);
   if (option === "underfunded") return underfundedProposal(ctx, categories, scope);
-  const averages = categoryAverages(figures, month, stepOf(facts.plan.currencyDecimals));
+  const averages = categoryAverages(figures, month, ctx.step);
   const changes: AutoAssignChange[] = [];
   for (const category of categories) {
     const cell = ctx.cells.get(category.id);

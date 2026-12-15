@@ -408,6 +408,26 @@ describe("auto-assign's underfunded proposal (T027, FR-014, research R7)", () =>
   });
 });
 
+describe("a weekly share on the plan's step (T029 review F2, constitution I)", () => {
+  it("rounds a partly covered week's share half away from zero to the plan's step", () => {
+    const facts = planFacts("2026-11")
+      .account("checking", "checking")
+      .categoryNamed("w")
+      .categoryNamed("c")
+      .target("w", { amount: 50_010, cadence: 2, cadenceFrequency: 2, day: 1 })
+      .target("c", { amount: 40_000, day: 15, wholeAmount: true })
+      .transaction("checking", "2026-11-01", 100_000, "rta")
+      .build();
+    // Half of 50.01 is 25.005: 25.01 on a two-decimal plan, so C gets the 24.98 left.
+    expect(
+      autoAssignProposal(facts, isoDate("2026-12-12"), december, "underfunded", month).changes,
+    ).toEqual([
+      { categoryId: "w", assigned: 75_020, delta: 75_020 },
+      { categoryId: "c", assigned: 24_980, delta: 24_980 },
+    ]);
+  });
+});
+
 describe("the options auto-assign offers for a scope (T029 review F1, client VK)", () => {
   const facts = planFacts("2026-11")
     .account("card", "creditCard")
