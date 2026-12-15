@@ -5,10 +5,13 @@ import { money } from "../money/money.ts";
 import { isoDate } from "../time/time.ts";
 import { scheduleFrequencies, type PlanState, type RowOf } from "../ontology/objects.ts";
 import { migrationActor } from "./actor.ts";
+import { monthFigures } from "../engine/monthFigures.ts";
+import { applyChanges } from "./apply-changes.ts";
 import { runAction } from "./define.ts";
 import {
   createScheduledTransaction,
   deleteScheduledTransaction,
+  enterScheduledOccurrence,
   updateScheduledTransaction,
 } from "./schedules.ts";
 
@@ -367,5 +370,222 @@ describe("deleting a schedule (T017)", () => {
     expect(
       runAction(deleteScheduledTransaction, state(), { scheduledTransactionId: schedule }),
     ).toMatchObject({ ok: false, error: { code: "ref.missing" } });
+  });
+});
+
+describe("entering an occurrence (T020, FR-006, research R6)", () => {
+  const wallet = uuid(4);
+  const mortgage = uuid(8);
+  // Today is 2026-12-12; a monthly schedule on the 10th is due for 2026-12-10.
+  const due: RowOf<"ScheduledTransaction"> = {
+    ...held,
+    dateFirst: isoDate("2026-11-10"),
+    dateNext: isoDate("2026-12-10"),
+    flagColor: "blue",
+  };
+  function plan(
+    row: RowOf<"ScheduledTransaction"> = due,
+    parts: RowOf<"ScheduledSubtransaction">[] = [],
+  ) {
+    const base = state();
+    const extra = planFacts().account(wallet, "cash").account(mortgage, "mortgage").build();
+    return withSchedule(row, parts, {
+      ...base,
+      accounts: [...base.accounts, ...extra.accounts],
+      categories: base.categories.map((c) => (c.id === fun ? { ...c, hidden: true } : c)),
+    });
+  }
+  const enter = (at: PlanState, input: Record<string, unknown> = {}) =>
+    runAction(enterScheduledOccurrence, at, {
+      scheduledTransactionId: schedule,
+      occurrenceDate: "2026-12-10",
+      transactionId: uuid(40),
+      now: false,
+      ...input,
+    });
+
+  it("enters it on its date, uncleared and awaiting approval, and moves the schedule on (US2-AS4)", () => {
+    expect(enter(plan())).toMatchObject({
+      ok: true,
+      changes: [
+        {
+          op: "insert",
+          type: "Transaction",
+          row: {
+            id: uuid(40),
+            accountId: checking,
+            date: "2026-12-10",
+            amount: -80_000,
+            payeeId: grocer,
+            categoryId: food,
+            memo: "Weekly shop",
+            flagColor: "blue",
+            cleared: "uncleared",
+            approved: false,
+          },
+        },
+        { op: "update", type: "ScheduledTransaction", row: { ...due, dateNext: "2027-01-10" } },
+      ],
+    });
+  });
+
+  it("counts in every figure while it awaits approval (EC:awaiting approval, L-81)", () => {
+    const out = enter(plan());
+    if (!out.ok) throw new Error(out.error.message);
+    const after = applyChanges(plan(), out.changes);
+    const december = monthFigures(after, after.today).months.find((m) => m.month === "2026-12");
+    expect(december?.categories.get(food)?.activity).toBe(-80_000);
+  });
+
+  it("enters it cleared in a cash account, and approved in a loan account (R6)", () => {
+    expect(enter(plan({ ...due, accountId: wallet }))).toMatchObject({
+      ok: true,
+      changes: [{ row: { cleared: "cleared", approved: false } }, { type: "ScheduledTransaction" }],
+    });
+    expect(
+      enter(plan({ ...due, accountId: mortgage, categoryId: null, amount: money(50_000) })),
+    ).toMatchObject({
+      ok: true,
+      changes: [
+        { row: { cleared: "uncleared", approved: true } },
+        { type: "ScheduledTransaction" },
+      ],
+    });
+  });
+
+  it("dates it today and approves it when entered now (US2-AS5)", () => {
+    const ahead = plan({
+      ...due,
+      dateNext: isoDate("2026-12-20"),
+      dateFirst: isoDate("2026-11-20"),
+    });
+    expect(enter(ahead, { occurrenceDate: "2026-12-20", now: true })).toMatchObject({
+      ok: true,
+      changes: [
+        { row: { date: "2026-12-12", approved: true, cleared: "uncleared" } },
+        { row: { dateNext: "2027-01-20" } },
+      ],
+    });
+  });
+
+  it("refuses to enter an occurrence before its date unless entered now", () => {
+    const ahead = plan({
+      ...due,
+      dateNext: isoDate("2026-12-20"),
+      dateFirst: isoDate("2026-11-20"),
+    });
+    expect(enter(ahead, { occurrenceDate: "2026-12-20" })).toMatchObject({
+      ok: false,
+      error: { code: "date.future" },
+    });
+  });
+
+  it("ends a one-off schedule, parts and all", () => {
+    const once = { ...due, frequency: "never" as const, categoryId: null };
+    const parts = [heldPart(1, -50_000, food), heldPart(2, -30_000, food)];
+    const out = enter(plan(once, parts), {
+      subtransactions: [
+        { scheduledSubtransactionId: uuid(31), subtransactionId: uuid(41) },
+        { scheduledSubtransactionId: uuid(32), subtransactionId: uuid(42) },
+      ],
+    });
+    expect(out.ok && out.changes.filter((c) => c.op === "delete")).toEqual([
+      { op: "delete", type: "ScheduledSubtransaction", key: { id: uuid(31) } },
+      { op: "delete", type: "ScheduledSubtransaction", key: { id: uuid(32) } },
+      { op: "delete", type: "ScheduledTransaction", key: { id: schedule } },
+    ]);
+  });
+
+  it("leaves a line uncategorized when its category is hidden (FR-006)", () => {
+    expect(enter(plan({ ...due, categoryId: fun }))).toMatchObject({
+      ok: true,
+      changes: [{ row: { categoryId: null } }, { type: "ScheduledTransaction" }],
+    });
+  });
+
+  it("skips an occurrence more than 12 months overdue and moves the schedule on (FR-006)", () => {
+    const yearly = {
+      ...due,
+      frequency: "yearly" as const,
+      dateFirst: isoDate("2025-11-30"),
+      dateNext: isoDate("2025-11-30"),
+    };
+    expect(enter(plan(yearly), { occurrenceDate: "2025-11-30" })).toEqual({
+      ok: true,
+      changes: [
+        { op: "update", type: "ScheduledTransaction", row: { ...yearly, dateNext: "2026-11-30" } },
+      ],
+    });
+  });
+
+  it("refuses an occurrence in a closed account (FR-006)", () => {
+    const closed = plan();
+    const facts = {
+      ...closed,
+      accounts: closed.accounts.map((a) => (a.id === checking ? { ...a, closed: true } : a)),
+    };
+    expect(enter(facts)).toMatchObject({ ok: false, error: { code: "schedule.closedAccount" } });
+  });
+
+  it("refuses a date that is not the schedule's next one, as a second entry finds (R6)", () => {
+    expect(enter(plan(), { occurrenceDate: "2026-11-10" })).toMatchObject({
+      ok: false,
+      error: { code: "schedule.stale" },
+    });
+    const out = enter(plan());
+    if (!out.ok) throw new Error(out.error.message);
+    expect(enter(applyChanges(plan(), out.changes), { transactionId: uuid(43) })).toMatchObject({
+      ok: false,
+      error: { code: "schedule.stale" },
+    });
+  });
+
+  it("enters a transfer with its pair, as feature 001 records one (EC:scheduled transfer and split)", () => {
+    const toSavings = plan({
+      ...due,
+      transferAccountId: savings,
+      payeeId: uuid(22),
+      categoryId: null,
+    });
+    const out = enter(toSavings, { transferTransactionId: uuid(41) });
+    expect(out).toMatchObject({
+      ok: true,
+      changes: [
+        {
+          type: "Transaction",
+          row: { id: uuid(40), transferAccountId: savings, transferTransactionId: uuid(41) },
+        },
+        { type: "Transaction", row: { id: uuid(41), accountId: savings, amount: 80_000 } },
+        { type: "ScheduledTransaction" },
+      ],
+    });
+    expect(enter(toSavings)).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid", message: "a transfer needs the id of its pair" },
+    });
+  });
+
+  it("enters a split part by part, each with the id given for it (EC:scheduled transfer and split)", () => {
+    const split = plan({ ...due, categoryId: null }, [
+      heldPart(1, -50_000, food),
+      heldPart(2, -30_000, fun),
+    ]);
+    const ids = [
+      { scheduledSubtransactionId: uuid(32), subtransactionId: uuid(42) },
+      { scheduledSubtransactionId: uuid(31), subtransactionId: uuid(41) },
+    ];
+    expect(enter(split, { subtransactions: ids })).toMatchObject({
+      ok: true,
+      changes: [
+        { type: "Transaction", row: { id: uuid(40), categoryId: null, amount: -80_000 } },
+        { type: "Subtransaction", row: { id: uuid(41), amount: -50_000, categoryId: food } },
+        { type: "Subtransaction", row: { id: uuid(42), amount: -30_000, categoryId: null } },
+        { type: "ScheduledTransaction" },
+      ],
+    });
+    expect(enter(split, { subtransactions: ids.slice(1) })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
   });
 });

@@ -6,6 +6,7 @@ import {
   createPlan,
   createScheduledTransaction,
   deleteScheduledTransaction,
+  enterScheduledOccurrence,
   deleteCategory,
   deleteCategoryGroup,
   deleteTransaction,
@@ -447,5 +448,37 @@ describe("every Action through the store (T035)", () => {
     await ok(deleteScheduledTransaction, { scheduledTransactionId: uuid(901) });
     expect((await client.query("select * from scheduled_transactions")).rows).toHaveLength(0);
     expect((await client.query("select * from scheduled_subtransactions")).rows).toHaveLength(0);
+  });
+
+  it("enters a due occurrence once under a repeated operation id, and refuses it again (T020)", async () => {
+    const { run, ok, client } = await setup();
+    await ok(createScheduledTransaction, {
+      scheduledTransactionId: uuid(910),
+      accountId: checking,
+      frequency: "monthly",
+      date: "2026-12-10",
+      amount: -80_000,
+      categoryId: food,
+    });
+    const input = {
+      scheduledTransactionId: uuid(910),
+      occurrenceDate: "2026-12-10",
+      transactionId: uuid(911),
+      now: false,
+    };
+    const id = uuid(912);
+    const first = await run(enterScheduledOccurrence, input, plan, person, id);
+    const again = await run(enterScheduledOccurrence, input, plan, person, id);
+    expect(first.ok).toBe(true);
+    expect(again).toEqual(first);
+    const entered = "select date::text, approved, cleared from transactions";
+    expect((await client.query(entered)).rows).toEqual([
+      { date: "2026-12-10", approved: false, cleared: "uncleared" },
+    ]);
+    const next = "select date_next::text from scheduled_transactions";
+    expect((await client.query(next)).rows).toEqual([{ date_next: "2027-01-10" }]);
+    expect(
+      await run(enterScheduledOccurrence, { ...input, transactionId: uuid(913) }),
+    ).toMatchObject({ ok: false, error: { code: "schedule.stale" } });
   });
 });

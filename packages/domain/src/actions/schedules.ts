@@ -2,16 +2,25 @@ import * as z from "zod";
 import { f } from "../ontology/fields.ts";
 import {
   flagColors,
+  loanAccountTypes,
   scheduleFrequencies,
   type PlanState,
   type RowOf,
 } from "../ontology/objects.ts";
+import { nextDate } from "../engine/schedules.ts";
 import { addMonthsToDate, isoDate, type IsoDate } from "../time/time.ts";
 import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
-import { checkAmount, checkEntry, transferPayee } from "./transactions.ts";
+import {
+  checkAmount,
+  checkEntry,
+  checkTransaction,
+  transactionChanges,
+  transferPayee,
+  type TransactionInput,
+} from "./transactions.ts";
 
 const partInput = z.object({
   subtransactionId: f.id().schema,
@@ -251,4 +260,142 @@ export const deleteScheduledTransaction = defineAction<PlanState, DeleteInput>({
     })),
     { op: "delete", type: "ScheduledTransaction", key: { id: input.scheduledTransactionId } },
   ],
+});
+
+const enterInput = z.object({
+  scheduledTransactionId: f.id().schema,
+  /** The occurrence entered: the schedule's next date, so a second entry of it is refused. */
+  occurrenceDate: f.date().schema,
+  /** "Enter now": the same occurrence, dated today and approved (research R6, Lab L-80). */
+  now: z.boolean(),
+  transactionId: f.id().schema,
+  /** A transfer's pair, required when the schedule is a transfer (FR-015). */
+  transferTransactionId: f.id().schema.nullish(),
+  /** One id for each of a split schedule's parts, and its pair's for a part that transfers. */
+  subtransactions: z
+    .array(
+      z.object({
+        scheduledSubtransactionId: f.id().schema,
+        subtransactionId: f.id().schema,
+        transferTransactionId: f.id().schema.nullish(),
+      }),
+    )
+    .optional(),
+});
+type EnterInput = z.infer<typeof enterInput>;
+
+interface Entering {
+  readonly held: Schedule;
+  /** The transaction to record, or null for an occurrence YNAB skips. */
+  readonly transaction: TransactionInput | null;
+}
+
+/**
+ * The transaction an occurrence becomes (FR-006, research R6; Scheduled Transactions article):
+ * cleared in a cash account, else uncleared; approved in a loan account or when entered now,
+ * else awaiting approval; a line whose category is hidden stays uncategorized. One more than 12
+ * months before today is skipped.
+ */
+function entering(state: PlanState, input: EnterInput): Entering | ActionError {
+  const held = findSchedule(state, input.scheduledTransactionId);
+  if ("code" in held) return held;
+  if (input.occurrenceDate !== held.dateNext) {
+    return {
+      code: "schedule.stale",
+      message: `${input.occurrenceDate} is not the schedule's next date, ${held.dateNext}`,
+    };
+  }
+  const account = state.accounts.find((a) => a.id === held.accountId);
+  if (account === undefined)
+    return { code: "ref.missing", message: `no Account ${held.accountId}` };
+  if (account.closed) {
+    return { code: "schedule.closedAccount", message: "a closed account takes no entry" };
+  }
+  if (!input.now && held.dateNext < addMonthsToDate(state.today, -12)) {
+    return { held, transaction: null };
+  }
+  const hidden = new Set(state.categories.filter((c) => c.hidden).map((c) => c.id));
+  const visible = (categoryId: string | null) =>
+    categoryId !== null && hidden.has(categoryId) ? null : categoryId;
+  const parts = partsOf(state, held.id);
+  const given = input.subtransactions ?? [];
+  const idsOf = parts.map((part) => given.find((g) => g.scheduledSubtransactionId === part.id));
+  if (given.length !== parts.length || idsOf.some((ids) => ids === undefined)) {
+    return {
+      code: "input.invalid",
+      message: "each part of the schedule needs exactly one id, and nothing else does",
+    };
+  }
+  return {
+    held,
+    transaction: {
+      transactionId: input.transactionId,
+      accountId: held.accountId,
+      date: input.now ? state.today : held.dateNext,
+      amount: held.amount,
+      // A transfer's payee is derived from its other account, never given (FR-015).
+      payeeId: held.transferAccountId === null ? held.payeeId : null,
+      categoryId: visible(held.categoryId),
+      transferAccountId: held.transferAccountId,
+      transferTransactionId: input.transferTransactionId ?? null,
+      memo: held.memo,
+      cleared: account.type === "cash" ? "cleared" : "uncleared",
+      approved: input.now || loanAccountTypes.includes(account.type),
+      flagColor: held.flagColor,
+      ...(parts.length > 0
+        ? {
+            subtransactions: parts.map((part, i) => ({
+              subtransactionId: idsOf[i]?.subtransactionId ?? part.id,
+              amount: part.amount,
+              categoryId: visible(part.categoryId),
+              payeeId: part.transferAccountId === null ? part.payeeId : null,
+              memo: part.memo,
+              transferAccountId: part.transferAccountId,
+              transferTransactionId: idsOf[i]?.transferTransactionId ?? null,
+            })),
+          }
+        : {}),
+    },
+  };
+}
+
+/**
+ * Enters one due occurrence as a transaction, or skips it, then moves the schedule's next date
+ * one period on, or ends a one-off schedule (FR-006, research R6). The engine lists what is due
+ * (dueOccurrences); a replay of the same operation applies once, and a second entry of the same
+ * date finds the next date moved and is refused with schedule.stale.
+ */
+export const enterScheduledOccurrence = defineAction<PlanState, EnterInput>({
+  name: "enterScheduledOccurrence",
+  input: enterInput,
+  preconditions: (state, input) => {
+    const entry = entering(state, input);
+    if ("code" in entry) return entry;
+    return entry.transaction === null ? null : checkTransaction(state, entry.transaction);
+  },
+  apply: (state, input): FactChange[] => {
+    const entry = entering(state, input);
+    if ("code" in entry) throw new Error(entry.message);
+    const { held, transaction } = entry;
+    const next = nextDate(held, held.dateNext);
+    return [
+      ...(transaction === null ? [] : transactionChanges(state, transaction)),
+      ...(next === null
+        ? [
+            ...partsOf(state, held.id).map((p): FactChange => ({
+              op: "delete",
+              type: "ScheduledSubtransaction",
+              key: { id: p.id },
+            })),
+            { op: "delete", type: "ScheduledTransaction", key: { id: held.id } } as const,
+          ]
+        : [
+            {
+              op: "update",
+              type: "ScheduledTransaction",
+              row: { ...held, dateNext: next },
+            } as const,
+          ]),
+    ];
+  },
 });

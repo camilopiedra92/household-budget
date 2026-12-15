@@ -1,6 +1,14 @@
 import { add, ZERO, type Money } from "../money/money.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
-import { addDays, addMonths, dayIn, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
+import {
+  addDays,
+  addMonths,
+  addMonthsToDate,
+  dayIn,
+  monthOf,
+  type IsoDate,
+  type YearMonth,
+} from "../time/time.ts";
 
 type Schedule = RowOf<"ScheduledTransaction">;
 type Frequency = Schedule["frequency"];
@@ -111,4 +119,31 @@ export function upcoming(
     }
   }
   return found;
+}
+
+export interface Due {
+  readonly scheduledTransactionId: string;
+  readonly date: IsoDate;
+  /** More than 12 months before today: YNAB skips it and moves the schedule on (FR-006). */
+  readonly skip: boolean;
+}
+
+/**
+ * The occurrences on or before today still to enter, oldest first, in open accounts only
+ * (FR-006, research R6; Scheduled Transactions article). Each is entered, or skipped, through
+ * the Action enterScheduledOccurrence, which moves the schedule's next date on.
+ */
+export function dueOccurrences(facts: PlanFacts, today: IsoDate): Due[] {
+  const open = new Set(facts.accounts.filter((a) => !a.closed).map((a) => a.id));
+  const oldest = addMonthsToDate(today, -12);
+  return facts.scheduledTransactions
+    .filter((schedule) => open.has(schedule.accountId))
+    .flatMap((schedule) =>
+      occurrences(schedule, schedule.dateNext, today).map((date) => ({
+        scheduledTransactionId: schedule.id,
+        date,
+        skip: date < oldest,
+      })),
+    )
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }

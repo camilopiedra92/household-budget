@@ -47,7 +47,7 @@ const transactionInput = z.object({
   /** A split's parts (FR-016); the parent then carries no category and no transfer. */
   subtransactions: z.array(partInput).optional(),
 });
-type TransactionInput = z.infer<typeof transactionInput>;
+export type TransactionInput = z.infer<typeof transactionInput>;
 type Account = RowOf<"Account">;
 
 /** What one leg says, whether it is a whole transaction or one part of a split. */

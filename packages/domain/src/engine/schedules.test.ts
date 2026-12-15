@@ -5,7 +5,7 @@ import { isoDate, yearMonth } from "../time/time.ts";
 import { accountBalances } from "./accountBalances.ts";
 import { planFacts } from "./facts-builder.ts";
 import { monthFigures } from "./monthFigures.ts";
-import { nextDate, occurrences, upcoming } from "./schedules.ts";
+import { dueOccurrences, nextDate, occurrences, upcoming } from "./schedules.ts";
 
 type Frequency = RowOf<"ScheduledTransaction">["frequency"];
 
@@ -227,5 +227,56 @@ describe("what is upcoming in a month (T019, FR-005, research R5)", () => {
   it("leaves out a schedule with no category, such as a transfer between budget accounts", () => {
     const facts = withSchedules([schedule("monthly", "2026-12-20")]);
     expect(upcoming(facts, isoDate("2026-12-14"), yearMonth("2026-12"))).toEqual(new Map());
+  });
+});
+
+describe("occurrences due to be entered (T020, FR-006, research R6)", () => {
+  const open = "0195c5a0-0000-7000-8000-000000000001";
+  const closed = "0195c5a0-0000-7000-8000-000000000002";
+  const facts = (...rows: RowOf<"ScheduledTransaction">[]) => {
+    const built = planFacts("2025-01")
+      .account(open, "checking")
+      .account(closed, "checking")
+      .build();
+    return {
+      ...built,
+      accounts: built.accounts.map((a) => (a.id === closed ? { ...a, closed: true } : a)),
+      scheduledTransactions: rows,
+    };
+  };
+  const on = (id: number, frequency: Frequency, next: string, accountId = open) => ({
+    ...schedule(frequency, next),
+    id: `0195c5a0-0000-7000-8000-0000000001${String(id).padStart(2, "0")}`,
+    accountId,
+  });
+
+  it("lists every occurrence on or before today, oldest first, none after (US2-AS4)", () => {
+    const weekly = on(1, "weekly", "2026-11-30");
+    const once = on(2, "never", "2026-12-03");
+    const later = on(3, "monthly", "2026-12-15");
+    expect(dueOccurrences(facts(weekly, once, later), isoDate("2026-12-14"))).toEqual([
+      { scheduledTransactionId: weekly.id, date: "2026-11-30", skip: false },
+      { scheduledTransactionId: once.id, date: "2026-12-03", skip: false },
+      { scheduledTransactionId: weekly.id, date: "2026-12-07", skip: false },
+      { scheduledTransactionId: weekly.id, date: "2026-12-14", skip: false },
+    ]);
+  });
+
+  it("marks an occurrence more than 12 months before today as a skip (FR-006)", () => {
+    const yearly = on(1, "yearly", "2025-12-13");
+    expect(dueOccurrences(facts(yearly), isoDate("2026-12-14"))).toEqual([
+      { scheduledTransactionId: yearly.id, date: "2025-12-13", skip: true },
+      { scheduledTransactionId: yearly.id, date: "2026-12-13", skip: false },
+    ]);
+    // Exactly 12 months before today is entered.
+    expect(dueOccurrences(facts(on(1, "never", "2025-12-14")), isoDate("2026-12-14"))).toEqual([
+      { scheduledTransactionId: yearly.id, date: "2025-12-14", skip: false },
+    ]);
+  });
+
+  it("lists nothing for a schedule in a closed account (FR-006)", () => {
+    expect(
+      dueOccurrences(facts(on(1, "monthly", "2026-12-01", closed)), isoDate("2026-12-14")),
+    ).toEqual([]);
   });
 });
