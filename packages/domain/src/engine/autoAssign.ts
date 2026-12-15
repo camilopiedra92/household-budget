@@ -277,10 +277,12 @@ function underfundedProposal(
       finishesInMonth = monthOf(finish) === ctx.month;
       if (finish >= dayIn(ctx.month, 1)) {
         dated = finish;
-        // Weeks already funded move a weekly target's date on.
-        const weeks = wholeMultiples(goal?.overallFunded ?? ZERO, target.amount);
-        if (weekly && weeks >= 1)
-          dated = addDays(finish, 7 * (target.cadenceFrequency ?? 1) * weeks);
+        // Weeks already funded move a weekly target's date on; only a weekly target has weeks
+        // (client `qK`), and a card's pay-off target may have no amount to divide by.
+        if (weekly) {
+          const weeks = wholeMultiples(goal?.overallFunded ?? ZERO, target.amount);
+          if (weeks >= 1) dated = addDays(finish, 7 * (target.cadenceFrequency ?? 1) * weeks);
+        }
       }
     }
     const first = ctx.coming.get(category.id)?.firstDate ?? null;

@@ -462,6 +462,30 @@ describe("a weekly target's later weeks (T029 review F7b, client qK)", () => {
   });
 });
 
+describe("weeks held count only for a weekly target (T029 re-check R1, client qK)", () => {
+  it("proposes for a card pay-off target, whose amount is 0", () => {
+    const facts = planFacts("2026-11")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .target("pay-card", {
+        kind: "targetBalanceByDate",
+        cadence: 0,
+        amount: 0,
+        dueDate: isoDate("2027-06-01"),
+      })
+      .transaction("checking", "2026-11-01", 1_000_000, "rta")
+      .transaction("card", "2026-11-01", -100_000, "rta")
+      .build();
+    // The pay-off target's underfunded this month: 100 of debt over 7 months, 14.29.
+    expect(
+      autoAssignProposal(facts, isoDate("2026-12-12"), december, "underfunded", month),
+    ).toEqual({
+      changes: [{ categoryId: "pay-card", assigned: 14_290, delta: 14_290 }],
+      underfundedLeft: 0,
+    });
+  });
+});
+
 describe("a weekly share on the plan's step (T029 review F2, constitution I)", () => {
   it("rounds a partly covered week's share half away from zero to the plan's step", () => {
     const facts = planFacts("2026-11")
