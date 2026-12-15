@@ -338,6 +338,12 @@ export const objectTypes = {
     groupId: optional(f.ref("MoneyMovementGroup")),
     performedBy: optional(f.text()),
     source: f.enum(moneyMovementSources),
+    /**
+     * The category's assigned amount for the month once this movement applied, recorded by an
+     * auto-assign and its undo so an undo can see the category has not changed since (research
+     * R7); none on any other movement.
+     */
+    assignedAfter: optional(f.money()),
   }),
   MonthNote: objectType(
     "MonthNote",

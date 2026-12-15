@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
+import { money } from "../money/money.ts";
 import type { PlanState } from "../ontology/objects.ts";
+import { yearMonth } from "../time/time.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { applyAutoAssign, undoAutoAssign } from "./auto-assign.ts";
 import { assign } from "./assignments.ts";
@@ -230,5 +232,100 @@ describe("applyAutoAssign and undoAutoAssign (T028, FR-015, research R7)", () =>
         runAction(applyAutoAssign, state(), { ...underfunded, option, movementIds: [uuid(101)] }),
       ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
     }
+  });
+
+  describe("whether a category changed since, read from the amounts it left (review F3 to F5)", () => {
+    const undo = {
+      groupId: uuid(100),
+      newGroupId: uuid(200),
+      movementIds: [uuid(201), uuid(202)],
+      createdAt,
+    };
+    const setA = (s: PlanState, amount: number, id: string) =>
+      applied(
+        s,
+        runAction(assign, s, {
+          categoryId: a,
+          month: "2026-12",
+          amount,
+          movementId: id,
+          movedAt: createdAt,
+        }),
+      );
+
+    it("undoes an auto-assign over migrated history, whose ids carry no order (F3)", () => {
+      const migrated: PlanState = {
+        ...state(),
+        moneyMovements: [
+          {
+            // A random (version 4) id, as YNAB's export gives: it sorts above any of ours.
+            id: "f3a1f2e4-0000-4000-8000-000000000001",
+            planId: "plan",
+            month: yearMonth("2026-12"),
+            fromCategoryId: null,
+            toCategoryId: a,
+            amount: money(20_000),
+            movedAt: "2026-12-01T10:00:00.000Z",
+            note: null,
+            groupId: null,
+            performedBy: null,
+            source: "migration",
+            assignedAfter: null,
+          },
+        ],
+      };
+      const after = applied(migrated, runAction(applyAutoAssign, migrated, underfunded));
+      expect(runAction(undoAutoAssign, after, undo)).toMatchObject({ ok: true });
+    });
+
+    it("refuses once a later change sorts below it by id, a clock behind or a random id (F4)", () => {
+      const after = applied(state(), runAction(applyAutoAssign, state(), underfunded));
+      const edited = setA(after, 30_000, "0005c5a0-0000-4000-8000-000000000001");
+      expect(runAction(undoAutoAssign, edited, undo)).toMatchObject({
+        ok: false,
+        error: { code: "autoAssign.changed" },
+      });
+    });
+
+    it("undoes once a category changed and came back to what the auto-assign left", () => {
+      const after = applied(state(), runAction(applyAutoAssign, state(), underfunded));
+      const back = setA(setA(after, 30_000, uuid(150)), 100_000, uuid(151));
+      const undone = applied(back, runAction(undoAutoAssign, back, undo));
+      expect(undone.assignments).toEqual(state().assignments);
+    });
+
+    it("undoes an auto-assign that lowered an amount, money back to the category", () => {
+      const reset = { ...underfunded, option: "resetAssigned", movementIds: [uuid(101)] };
+      const after = applied(state(), runAction(applyAutoAssign, state(), reset));
+      const one = { ...undo, movementIds: [uuid(201)] };
+      const undone = applied(after, runAction(undoAutoAssign, after, one));
+      expect(undone.assignments).toEqual(state().assignments);
+    });
+
+    it("refuses to put money back in a category deleted since (F5)", () => {
+      const reset = { ...underfunded, option: "resetAssigned", movementIds: [uuid(101)] };
+      const after = applied(state(), runAction(applyAutoAssign, state(), reset));
+      const deleted: PlanState = {
+        ...after,
+        categories: after.categories.map((c) => (c.id === a ? { ...c, deleted: true } : c)),
+      };
+      const one = { ...undo, movementIds: [uuid(201)] };
+      expect(runAction(undoAutoAssign, deleted, one)).toMatchObject({
+        ok: false,
+        error: { code: "ref.missing" },
+      });
+    });
+
+    it("refuses to undo a migrated auto-assign, which records no amounts it left", () => {
+      const after = applied(state(), runAction(applyAutoAssign, state(), underfunded));
+      const migrated: PlanState = {
+        ...after,
+        moneyMovements: after.moneyMovements.map((m) => ({ ...m, assignedAfter: null })),
+      };
+      expect(runAction(undoAutoAssign, migrated, undo)).toMatchObject({
+        ok: false,
+        error: { code: "input.invalid" },
+      });
+    });
   });
 });

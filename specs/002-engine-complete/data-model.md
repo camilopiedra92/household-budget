@@ -84,6 +84,11 @@ fields.
   interest or escrow entry is one with `debtTransactionType` `interest` or `escrow` (R9). A
   reconciliation adjustment is one with the adjustment payee, `cleared = reconciled` (R10);
   on a loan it carries `debtTransactionType` `balanceAdjustment` (Lab L-89).
+- **MoneyMovement.assignedAfter** (new, optional Money): the category's assigned amount for
+  the month once the auto-assign or undo that wrote the movement applied; none on any other
+  movement, migrated ones included. It is what the action did, recorded with it, not a figure
+  the engine derives: `undoAutoAssign` refuses (`autoAssign.changed`) when a category no longer
+  holds it (research R7, review F3 to F5).
 
 ## Link Types (new)
 

@@ -80,6 +80,7 @@ export interface Movement {
   note?: string | null | undefined;
   groupId?: string | null | undefined;
   performedBy: string | null;
+  assignedAfter?: number | null | undefined;
 }
 
 export function movementRow(state: PlanState, m: Movement): FactChange {
@@ -98,6 +99,7 @@ export function movementRow(state: PlanState, m: Movement): FactChange {
       groupId: m.groupId ?? null,
       performedBy: m.performedBy,
       source: m.source,
+      assignedAfter: m.assignedAfter ?? null,
     },
   };
 }

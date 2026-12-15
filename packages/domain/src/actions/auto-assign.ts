@@ -5,7 +5,7 @@ import {
   autoAssignProposal,
   type AutoAssignOption,
 } from "../engine/autoAssign.ts";
-import { add, neg, sub, ZERO, type Money } from "../money/money.ts";
+import { add, neg, ZERO, type Money } from "../money/money.ts";
 import { f } from "../ontology/fields.ts";
 import type { PlanState, RowOf } from "../ontology/objects.ts";
 import type { YearMonth } from "../time/time.ts";
@@ -127,6 +127,7 @@ function groupChanges(
         source: move.source,
         groupId,
         performedBy: state.actor,
+        assignedAfter: assigned.get(move.categoryId) ?? null,
       }),
     );
   }
@@ -183,37 +184,21 @@ type UndoInput = z.infer<typeof undoInput>;
 const movementsOf = (state: PlanState, groupId: string) =>
   state.moneyMovements.filter((m) => m.groupId === groupId);
 
-/** A movement's effect on a category's assigned amount. */
-const deltaFor = (m: RowOf<"MoneyMovement">, categoryId: string): Money =>
-  m.toCategoryId === categoryId ? m.amount : m.fromCategoryId === categoryId ? neg(m.amount) : ZERO;
-
-/**
- * Whether a category the group assigned to has moved since: a movement in its month on one of
- * them, entered after the group's. Ids carry entry order (decision 0005), so a later id is a
- * later change; an undo is itself such a change, so a second undo is refused too.
- */
-function changedSince(state: PlanState, group: readonly RowOf<"MoneyMovement">[]): boolean {
-  const ids = new Set(group.map((m) => m.id));
-  const last =
-    group
-      .map((m) => m.id.toLowerCase())
-      .sort()
-      .at(-1) ?? "";
-  const touched = new Set(group.flatMap((m) => [m.fromCategoryId, m.toCategoryId]));
-  touched.delete(null);
-  const month = group[0]?.month;
-  return state.moneyMovements.some(
-    (m) =>
-      !ids.has(m.id) &&
-      m.month === month &&
-      m.id.toLowerCase() > last &&
-      (touched.has(m.fromCategoryId) || touched.has(m.toCategoryId)),
-  );
+/** The category an auto-assign movement moved money to or from; Ready to Assign is the other side. */
+function categoryOf(m: RowOf<"MoneyMovement">): string {
+  const categoryId = m.toCategoryId ?? m.fromCategoryId;
+  if (categoryId === null) throw new Error("an auto-assign movement names a category");
+  return categoryId;
 }
+
+/** A movement's effect on its category's assigned amount. */
+const deltaOf = (m: RowOf<"MoneyMovement">): Money =>
+  m.toCategoryId === null ? neg(m.amount) : m.amount;
 
 /**
  * Undoes an applied auto-assign (US3-AS5, FR-015): the opposite of each of its movements, as
- * one new group, unless a category it assigned has changed since (`autoAssign.changed`).
+ * one new group, unless a category it assigned no longer holds what it left
+ * (`autoAssign.changed`) or was deleted since. A second undo finds the amounts changed.
  */
 export const undoAutoAssign = defineAction<PlanState, UndoInput>({
   name: "undoAutoAssign",
@@ -233,9 +218,20 @@ export const undoAutoAssign = defineAction<PlanState, UndoInput>({
     if (input.movementIds.length < group.length) {
       return invalid(`${String(group.length)} movement ids are needed`);
     }
-    return changedSince(state, group)
-      ? { code: "autoAssign.changed", message: "a category it assigned has changed since" }
-      : null;
+    for (const m of group) {
+      // A migrated auto-assign recorded none: YNAB's own undo never syncs (research R7).
+      if (m.assignedAfter === null) return invalid("the auto-assign records no amounts it left");
+      const categoryId = categoryOf(m);
+      const refused = checkAssignable(state, categoryId);
+      if (refused) return refused;
+      // Changed since, whatever the order of ids or clocks: the category no longer holds what
+      // the auto-assign left. One that changed and came back is undone as if it had not.
+      const now = state.assignments.find((x) => x.categoryId === categoryId && x.month === m.month);
+      if ((now?.amount ?? ZERO) !== m.assignedAfter) {
+        return { code: "autoAssign.changed", message: "a category it assigned has changed since" };
+      }
+    }
+    return null;
   },
   apply: (state, input) => {
     const group = movementsOf(state, input.groupId);
@@ -246,17 +242,12 @@ export const undoAutoAssign = defineAction<PlanState, UndoInput>({
       header.month,
       input.newGroupId,
       input.createdAt,
-      group.map((m, index) => {
-        // An auto-assign movement has Ready to Assign on one side and a category on the other.
-        const categoryId = m.toCategoryId ?? m.fromCategoryId;
-        if (categoryId === null) throw new Error("an auto-assign movement names a category");
-        return {
-          categoryId,
-          delta: sub(ZERO, deltaFor(m, categoryId)),
-          id: idAt(input.movementIds, index),
-          source: m.source,
-        };
-      }),
+      group.map((m, index) => ({
+        categoryId: categoryOf(m),
+        delta: neg(deltaOf(m)),
+        id: idAt(input.movementIds, index),
+        source: m.source,
+      })),
     );
   },
 });

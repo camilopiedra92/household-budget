@@ -307,8 +307,14 @@ plans' oracle re-checks the figures the API publishes (R11).
   open for weekly targets every 2 or more weeks.
 - **Apply and undo** (kept ours, register YR-60): `applyAutoAssign` always records one
   MoneyMovementGroup, where YNAB's client groups only two or more changes; YNAB undoes through
-  its client's undo stack, which syncs nothing, while ours undoes a group as a new group, refused
-  once a movement entered after it (by id, decision 0005) touches its categories in its month.
+  its client's undo stack, which syncs nothing, while ours undoes a group as a new group. The
+  undo is refused when a category no longer holds the assigned amount the group left, recorded
+  on each of its movements (`assignedAfter`), or was deleted since. Considered and rejected
+  (review of US3, 2026-12-15): ordering movements by id, which migrated random ids and a device
+  clock behind defeat (an undo left −70 assigned); by `movedAt`, the same clocks; refusing on
+  any later movement, which needs an order the facts do not hold. A category that changed and
+  came back is undone as if it had not; a migrated auto-assign, which records no amounts, is
+  not undoable.
 - **Source** (kept ours): each option writes the source named for it in our enum. YNAB's
   client stores two swapped (underfunded writes `auto_assign_due_date`, upcoming writes
   `auto_assign_underfunded`); the public API exposes no source, so honest names cost nothing.

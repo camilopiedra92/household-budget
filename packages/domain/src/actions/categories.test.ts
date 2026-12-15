@@ -118,6 +118,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
           groupId: null,
           performedBy: null,
           source: "manual_assign" as const,
+          assignedAfter: null,
         },
       ],
     };
