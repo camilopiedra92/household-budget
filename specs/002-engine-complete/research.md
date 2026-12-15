@@ -482,23 +482,28 @@ a finding.
 - **Ready to Assign** (settled for the lines and their hiding: Lab plan, 2026-12-12; formulas
   from the client at `wrapper.pretty.js:154645-154744`):
   - additions: left over from last month (last month's Ready to Assign before future
-    assignments), this month's Ready to Assign inflows (`immediate_income`: amounts to Ready to
-    Assign on any account but a credit one; the analysis dataset agrees in 11 of 11 months), and
-    inflow from debt accounts (`additional_to_be_budgeted`: what reaches Ready to Assign through
-    a credit account, net of the debt it pays, as feature 001 already computes it, YR-8; the
-    client fills it only on credit card payment categories, `wrapper.pretty.js:140079`). An
-    earlier draft said "from a loan or tracking account": money from those lands on a budget
-    account, so it is a Ready to Assign inflow. The web app's lines are compared in C-15;
+    assignments) and this month's Ready to Assign inflows (`immediate_income`): everything the
+    month brings to Ready to Assign, income through a card included, net of the debt it pays
+    (YR-8). Lab L-101 (2026-12-14) settled C-15 here: the web app listed December's card income
+    with the inflows and showed no line for debt accounts, where the hypothesis, after the
+    analysis (docs/03 §4), had a separate inflow-from-debt-accounts line. YNAB's
+    `additional_to_be_budgeted` exists (the client reads it from the server on credit card
+    payment categories, `wrapper.pretty.js:140079`) but nothing seen fills it: not card income,
+    not +10.00 to Ready to Assign on a card or a loan in debt (L-101), not the dataset's 11
+    months. The line stays out until a fact fills it (C-16);
   - subtractions: last month's cash overspending, assigned this month, and assigned in future
     months, which counts as min(this month's total, the sum of later months' assigned) when
     both are positive, else zero;
   - the lines add up to Ready to Assign; a zero line is marked as not applying.
 - **Available** (client `:150616-150693` for the display, `calculateBalance` at
   `:140090-140098` for the sum): cash left over (the previous month's available if positive),
-  assigned this month, cash spending and credit spending, adding up to available; a card payment
-  category shows its activity in place of the two spending lines; no line is hidden. Credit
-  spending is the category's activity on credit accounts and cash spending the rest: the
-  analysis dataset agrees in 351 of 351 category months for credit and 349 of 351 for cash, the
-  other 2 holding no transaction to check (register YR-56). The web app's lines are compared
-  in C-15.
+  assigned this month, cash spending and credit spending, adding up to available; no line is
+  hidden. Credit spending is the category's activity on credit accounts and cash spending the
+  rest: the analysis dataset agrees in 351 of 351 category months for credit and 349 of 351 for
+  cash, the other 2 holding no transaction to check, and Lab L-101 agrees line by line (YR-56).
+  A card payment category shows funded spending and payments made in place of the two spending
+  lines (L-101; the hypothesis had one activity line): payments made are minus the month's
+  transfers into the card from a budget account (client `paymentsMadeThisMonth`), and funded
+  spending the rest of the activity, where YNAB reads its server's `budgeted_spending`; the
+  cases where the two could differ are open in C-16.
 - Both are views over `monthFigures`; a property test asserts each adds up to its total.

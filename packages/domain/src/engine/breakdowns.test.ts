@@ -33,8 +33,7 @@ describe("Ready to Assign broken down (T022, FR-001, research R13)", () => {
     const breakdown = readyToAssignBreakdown(figures, yearMonth("2026-12"));
     expect(breakdown).toEqual({
       leftOverFromLastMonth: line(700_000),
-      readyToAssignInflows: line(200_000),
-      inflowFromDebtAccounts: line(30_000),
+      readyToAssignInflows: line(230_000),
       cashOverspendingLastMonth: line(-50_000),
       assignedThisMonth: line(-100_000),
       assignedInFuture: line(-40_000),
@@ -48,7 +47,6 @@ describe("Ready to Assign broken down (T022, FR-001, research R13)", () => {
     expect(breakdown).toEqual({
       leftOverFromLastMonth: line(780_000),
       readyToAssignInflows: line(0),
-      inflowFromDebtAccounts: line(0),
       cashOverspendingLastMonth: line(0),
       assignedThisMonth: line(-40_000),
       assignedInFuture: line(0),
@@ -81,7 +79,9 @@ describe("Ready to Assign broken down (T022, FR-001, research R13)", () => {
     );
   });
 
-  it("files income beyond a card's debt as inflow from debt accounts (YR-8, Lab L-65)", () => {
+  // YNAB's web app lists income onto a card with every other amount filed to Ready to Assign,
+  // and showed no line for debt accounts (Lab L-101, 2026-12-14).
+  it("files income beyond a card's debt with the Ready to Assign inflows (YR-8, Lab L-101)", () => {
     // The card owes 5 from the same date's spending: 20 in pays it, and 15 is income.
     const card = planFacts("2026-12")
       .account("checking", "checking")
@@ -91,8 +91,7 @@ describe("Ready to Assign broken down (T022, FR-001, research R13)", () => {
       .transaction("card", "2026-12-12", -5_000, "x")
       .build();
     expect(readyToAssignBreakdown(monthFigures(card, today), yearMonth("2026-12"))).toMatchObject({
-      readyToAssignInflows: line(0),
-      inflowFromDebtAccounts: line(15_000),
+      readyToAssignInflows: line(15_000),
       readyToAssign: 15_000,
     });
   });
@@ -134,14 +133,41 @@ describe("a category's available broken down (T023, FR-002, research R13)", () =
     });
   });
 
-  it("shows a card payment category's activity in place of the spending lines", () => {
+  // YNAB's inspector shows a payment category's Funded Spending and Payments Made (Lab L-101,
+  // 2026-12-14); Payments Made is minus the month's on-budget transfers into the card (client
+  // `paymentsMadeThisMonth`).
+  it("shows a card payment category's funded spending and payments made (Lab L-101)", () => {
     expect(availableBreakdown(figures, yearMonth("2026-12"), "pay-card")).toEqual({
       kind: "payment",
       cashLeftOver: 0,
       assignedThisMonth: 0,
-      activity: 15_000,
+      fundedSpending: 15_000,
+      paymentsMade: 0,
       available: 15_000,
     });
+    const paid = planFacts("2026-12")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .categoryNamed("a")
+      .transaction("checking", "2026-12-01", 100_000, "rta")
+      .assign("a", "2026-12", 40_000)
+      .transaction("card", "2026-12-06", -40_000, "a")
+      .transaction("checking", "2026-12-10", -25_000, null, { transferAccountId: "card" })
+      .transaction("card", "2026-12-10", 25_000, null, { transferAccountId: "checking" })
+      // Money out of the card is no payment: only transfers into it count.
+      .transaction("card", "2026-12-12", -5_000, null, { transferAccountId: "checking" })
+      .transaction("checking", "2026-12-12", 5_000, null, { transferAccountId: "card" })
+      .build();
+    expect(availableBreakdown(monthFigures(paid, today), yearMonth("2026-12"), "pay-card")).toEqual(
+      {
+        kind: "payment",
+        cashLeftOver: 0,
+        assignedThisMonth: 0,
+        fundedSpending: 40_000,
+        paymentsMade: -25_000,
+        available: 15_000,
+      },
+    );
   });
 });
 
@@ -211,7 +237,7 @@ describe("the breakdowns add up (SC-004, research R13)", () => {
             const b = availableBreakdown(figures, month, id);
             const lines =
               b.kind === "payment"
-                ? [b.cashLeftOver, b.assignedThisMonth, b.activity]
+                ? [b.cashLeftOver, b.assignedThisMonth, b.fundedSpending, b.paymentsMade]
                 : [b.cashLeftOver, b.assignedThisMonth, b.cashSpending, b.creditSpending];
             expect(b.available, `${month} ${id}`).toBe(available);
             expect(sum(lines, "lines"), `${month} ${id}`).toBe(available);

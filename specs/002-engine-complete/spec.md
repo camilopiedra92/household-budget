@@ -245,15 +245,18 @@ Lab plan's web app where observed.
 
 1. **Given** a month with income, left over from last month, last month's cash overspending,
    assignments this month and assignments in a later month, **When** Ready to Assign is broken
-   down, **Then** it shows left over from last month, Ready to Assign inflows this month and
-   inflow from debt accounts as additions, and last month's cash overspending, assigned this
-   month and assigned in future as subtractions, and the lines add up to Ready to Assign
-   ([The Plan Header](https://support.ynab.com/en_us/the-plan-header-BkmiuJ_C9)).
+   down, **Then** it shows left over from last month and Ready to Assign inflows this month,
+   income through a card included, as additions, and last month's cash overspending, assigned
+   this month and assigned in future as subtractions, and the lines add up to Ready to Assign
+   ([The Plan Header](https://support.ynab.com/en_us/the-plan-header-BkmiuJ_C9)). (Corrected
+   2026-12-14 by Lab L-101: YNAB shows no separate line for income through a card.)
 2. **Given** a month where a line is zero, **When** the breakdown is given, **Then** that line
    is marked as not applying, as the web app hides it (Lab plan, 2026-12-12).
 3. **Given** a category with money left over, an assignment, cash spending and credit
    spending, **When** its available is broken down, **Then** it shows cash left over from last
-   month, assigned this month, cash spending and credit spending, adding up to available.
+   month, assigned this month, cash spending and credit spending, adding up to available; a
+   card payment category shows funded spending and payments made in place of the two spending
+   lines (Lab L-101, 2026-12-14).
 
 ---
 
@@ -405,12 +408,16 @@ nothing change.
 **Ready to Assign and available breakdowns**
 
 - **FR-001**: The plan MUST break each month's Ready to Assign into YNAB's lines: left over from
-  last month, Ready to Assign inflows this month and inflow from debt accounts (added); last
-  month's cash overspending, assigned this month and assigned in future months (subtracted).
+  last month and Ready to Assign inflows this month, income through a card included (added);
+  last month's cash overspending, assigned this month and assigned in future months
+  (subtracted). YNAB's line for inflow from debt accounts waits until a fact is seen to fill it
+  (corrected 2026-12-14 by Lab L-101; register C-16).
   The lines MUST add up exactly to Ready to Assign, and a zero line MUST be marked as not
   applying (the web app hides it).
 - **FR-002**: The plan MUST break each category's available into cash left over from last month,
-  assigned this month, cash spending and credit spending, adding up exactly to available.
+  assigned this month, cash spending and credit spending, adding up exactly to available; a
+  card payment category's into cash left over, assigned this month, funded spending and
+  payments made (Lab L-101, 2026-12-14).
 
 **Scheduled transactions**
 

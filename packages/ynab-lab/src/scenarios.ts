@@ -2393,4 +2393,22 @@ export const webRecipes: readonly WebRecipe[] = [
       E4: "refused by the API: account is invalid",
     },
   },
+  {
+    id: "L-101",
+    question: "R13: the web app's breakdown lines against ours, card income and payments included",
+    steps: [
+      "In the Lab plan, migrate it and compute December's Ready to Assign breakdown and the available breakdowns of L-82 K and Lab Card A's payment category",
+      "In the web app, open December's Ready to Assign breakdown and the inspectors of L-82 K and Lab Card A",
+      "Through the API, add +10.00 filed to Ready to Assign on Lab Card C (in debt) and on Lab Loan, memo 'lab: L-101 probe'; reload and read the breakdown; delete both",
+    ],
+    readings: ["R", "K", "A", "P"],
+    hypothesis:
+      "Income through a card is its own line, inflow from debt accounts; a payment category shows its activity as one line",
+    expected: {
+      R: "Ready to Assign inflows 1,050.00 (card income included), assigned -1,025.00, total 25.00; no debt-account line",
+      K: "cash left over 0.00, assigned 40.00, cash spending 0.00, credit spending -40.00",
+      A: "cash left over 0.00, assigned 0.00, funded spending 40.00, payments made 0.00",
+      P: "neither probe changes Ready to Assign or any line",
+    },
+  },
 ];
