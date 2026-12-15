@@ -296,7 +296,7 @@ interface Entering {
 }
 
 /**
- * The transaction an occurrence becomes (FR-006, research R6; Scheduled Transactions article):
+ * The transaction an occurrence becomes (FR-006, research R6; register YR-55, a hypothesis):
  * cleared in a cash account, else uncleared; approved in a loan account or when entered now,
  * else awaiting approval; a line whose category is hidden stays uncategorized. One more than 12
  * months before today is skipped.

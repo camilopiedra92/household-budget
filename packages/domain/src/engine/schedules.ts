@@ -35,8 +35,9 @@ const yearStep: Partial<Record<Frequency, number>> = { yearly: 1, everyOtherYear
 const dayOf = (date: IsoDate) => Number(date.slice(8, 10));
 
 /**
- * Twice a month (research R5): the anchor's day and 15 days later, or, for an anchor after the
- * 15th, 15 days before it and its day; the later day is clamped to the month's end.
+ * Twice a month (research R5; register YR-54, Lab L-99): the anchor's day and 15 days later, or,
+ * for an anchor after the 15th, 15 days before it and its day; the later day is clamped to the
+ * month's end. The analysis's anchor + 15 differs, and YNAB agrees with this rule.
  */
 function twiceAMonthAfter(anchor: IsoDate, date: IsoDate): IsoDate {
   const early = dayOf(anchor) > 15 ? dayOf(anchor) - 15 : dayOf(anchor);
@@ -88,7 +89,8 @@ export interface Upcoming {
 /**
  * Per category, the occurrences after today that fall in a month (FR-005, research R5): their
  * amount, count and first date, YNAB's `upcoming_transactions`, `_count` and `_first_date`
- * (analysis level A, 1,119 of 1,119). A split counts each part in its own category; a line with
+ * (register YR-23; analysis level A, 1,119 of 1,119). A one-off schedule counts (open C-13), and
+ * so do schedules in closed accounts or on hidden categories (open C-14). A split counts each part in its own category; a line with
  * no category counts nowhere. Upcoming occurrences change no other figure.
  */
 export function upcoming(
@@ -136,7 +138,7 @@ export interface Due {
 
 /**
  * The occurrences on or before today still to enter, oldest first, in open accounts only
- * (FR-006, research R6; Scheduled Transactions article). Each is entered, or skipped, through
+ * (FR-006, research R6; register YR-55). Each is entered, or skipped, through
  * the Action enterScheduledOccurrence, which moves the schedule's next date on.
  */
 export function dueOccurrences(facts: PlanFacts, today: IsoDate): Due[] {

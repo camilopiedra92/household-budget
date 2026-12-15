@@ -217,7 +217,9 @@ plans' oracle re-checks the figures the API publishes (R11).
   - **Year steps**: yearly 1, every other year 2, added to the previous date with no return to
     the anchor (client `:144512-144588`; Lab L-80, 2026-12-12; register YR-39).
   - **Twice a month**: the anchor day and 15 days later; an anchor after the 15th runs on day −
-    15 and on the day; the later date is clamped to the month's end.
+    15 and on the day; the later date is clamped to the month's end. Settled by Lab L-99
+    (2026-12-14; register YR-54): anchors on the 20th and 31st moved to the 5th and the 16th;
+    the analysis's anchor + 15 is wrong there.
   - **Never**: one occurrence.
   - **29 February on a yearly schedule**: the 28th from its first common year on, and it stays
     there in later leap years (L-80: 2029, 2030, 2031, then 2032-02-28).

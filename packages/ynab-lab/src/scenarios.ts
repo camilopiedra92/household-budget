@@ -2355,4 +2355,19 @@ export const webRecipes: readonly WebRecipe[] = [
       "amount edit": "first 2027-03-10, next 2027-05-10: the anchor kept",
     },
   },
+  {
+    id: "L-99",
+    question: "R5: the days of a twice-a-month schedule anchored after the 15th",
+    steps: [
+      "In the Lab plan, create through the API two twice-a-month 1.00 outflows on Lab Checking, dated the 20th (A) and the 31st (B) of this month, memos 'lab: L-99 probe A' and 'lab: L-99 probe B'",
+      "In the web app, Enter Now each once; read each date_next; delete both schedules and their entries",
+    ],
+    readings: ["A next", "B next"],
+    hypothesis:
+      "YNAB's client: an anchor after the 15th runs 15 days before it and on it, the later day clamped",
+    expected: {
+      "A next": "the 5th of next month (the analysis's anchor + 15 gives this month's 31st)",
+      "B next": "the 16th of next month (the analysis's gives next month's 31st)",
+    },
+  },
 ];
