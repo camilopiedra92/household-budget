@@ -2370,4 +2370,27 @@ export const webRecipes: readonly WebRecipe[] = [
       "B next": "the 16th of next month (the analysis's gives next month's 31st)",
     },
   },
+  {
+    id: "L-100",
+    question:
+      "R5, R6: upcoming for a one-off, a hidden category and a closed account; an entry's state",
+    steps: [
+      "In the Lab plan, create through the API a cash account and a checking account, and categories L-100 U, H, C and E in Lab scenarios",
+      "Create schedules: U1 one-off -1.00 next week in U, U2 monthly -2.00 next week in H, U3 monthly -3.00 next week in C on the checking account; memos 'lab: L-100 U1' and so on",
+      "In the web app, hide H; give the checking account a net-zero cleared pair and close it; read each category's upcoming in its inspector",
+      "Create monthly -1.00 schedules dated today: E1 in the cash account in E, E2 on Lab Loan, E3 in H, E4 on the closed account; reload the web app and read the entries through the API",
+    ],
+    readings: ["U1", "U2", "U3", "E1", "E2", "E3", "E4"],
+    hypothesis:
+      "Upcoming reads the schedule, so all three count; the client code gives each entry's state",
+    expected: {
+      U1: "-1.00 upcoming (C-13)",
+      U2: "-2.00 upcoming while hidden (C-14)",
+      U3: "-3.00 upcoming after the close (C-14)",
+      E1: "cleared, awaiting approval",
+      E2: "uncleared, approved",
+      E3: "uncategorized, awaiting approval",
+      E4: "refused: a closed account takes no new schedule",
+    },
+  },
 ];

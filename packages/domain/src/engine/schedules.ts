@@ -89,9 +89,10 @@ export interface Upcoming {
 /**
  * Per category, the occurrences after today that fall in a month (FR-005, research R5): their
  * amount, count and first date, YNAB's `upcoming_transactions`, `_count` and `_first_date`
- * (register YR-23; analysis level A, 1,119 of 1,119). A one-off schedule counts (open C-13), and
- * so do schedules in closed accounts or on hidden categories (open C-14). A split counts each part in its own category; a line with
- * no category counts nowhere. Upcoming occurrences change no other figure.
+ * (register YR-23; analysis level A, 1,119 of 1,119). A one-off schedule counts (C-13), and so
+ * does one on a hidden category, but not one in a closed account (C-14; both Lab L-100). A split
+ * counts each part in its own category; a line with no category counts nowhere. Upcoming
+ * occurrences change no other figure.
  */
 export function upcoming(
   facts: PlanFacts,
@@ -102,8 +103,10 @@ export function upcoming(
   const from = first > today ? first : addDays(today, 1);
   const to = dayIn(month, 31);
   const onBudget = new Set(facts.accounts.filter((a) => isOnBudget(a.type)).map((a) => a.id));
+  const closed = new Set(facts.accounts.filter((a) => a.closed).map((a) => a.id));
   const found = new Map<string, Upcoming>();
   for (const schedule of facts.scheduledTransactions) {
+    if (closed.has(schedule.accountId)) continue;
     const parts = facts.scheduledSubtransactions.filter(
       (p) => p.scheduledTransactionId === schedule.id,
     );
@@ -138,7 +141,7 @@ export interface Due {
 
 /**
  * The occurrences on or before today still to enter, oldest first, in open accounts only
- * (FR-006, research R6; register YR-55). Each is entered, or skipped, through
+ * (FR-006, research R6; Scheduled Transactions article; register YR-55). Each is entered, or skipped, through
  * the Action enterScheduledOccurrence, which moves the schedule's next date on.
  */
 export function dueOccurrences(facts: PlanFacts, today: IsoDate): Due[] {

@@ -250,6 +250,36 @@ describe("what is upcoming in a month (T019, FR-005, research R5)", () => {
     });
   });
 
+  it("leaves out a schedule in a closed account, and keeps one on a hidden category (Lab L-100)", () => {
+    const closed = "0195c5a0-0000-7000-8000-000000000002";
+    const built = base();
+    const facts = {
+      ...withSchedules([
+        groceryRun("2026-12-20"),
+        {
+          ...groceryRun("2026-12-22", "monthly"),
+          id: `${closed.slice(0, -2)}41`,
+          accountId: closed,
+        },
+        { ...groceryRun("2026-12-21", "monthly"), id: `${closed.slice(0, -2)}42`, categoryId: fun },
+      ]),
+      accounts: [
+        ...built.accounts,
+        ...planFacts("2026-12")
+          .account(closed, "checking")
+          .build()
+          .accounts.map((a) => ({ ...a, closed: true })),
+      ],
+      categories: built.categories.map((c) => (c.id === fun ? { ...c, hidden: true } : c)),
+    };
+    expect(upcoming(facts, isoDate("2026-12-14"), yearMonth("2026-12"))).toEqual(
+      new Map([
+        [groceries, { amount: -80_000, count: 1, firstDate: "2026-12-20" }],
+        [fun, { amount: -80_000, count: 1, firstDate: "2026-12-21" }],
+      ]),
+    );
+  });
+
   it("leaves out a schedule with no category, such as a transfer between budget accounts", () => {
     const facts = withSchedules([schedule("monthly", "2026-12-20")]);
     expect(upcoming(facts, isoDate("2026-12-14"), yearMonth("2026-12"))).toEqual(new Map());
