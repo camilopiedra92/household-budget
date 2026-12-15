@@ -223,4 +223,12 @@ describe("applyAutoAssign and undoAutoAssign (T028, FR-015, research R7)", () =>
     };
     expect(runAction(undoAutoAssign, later, undo)).toMatchObject({ ok: true });
   });
+
+  it("refuses an option the scope does not offer (review F1)", () => {
+    for (const option of ["paidLastMonth", "averagePaid"]) {
+      expect(
+        runAction(applyAutoAssign, state(), { ...underfunded, option, movementIds: [uuid(101)] }),
+      ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    }
+  });
 });

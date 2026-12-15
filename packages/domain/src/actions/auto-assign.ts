@@ -1,5 +1,6 @@
 import * as z from "zod";
 import {
+  autoAssignOffers,
   autoAssignOptions,
   autoAssignProposal,
   type AutoAssignOption,
@@ -143,6 +144,9 @@ export const applyAutoAssign = defineAction<PlanState, ApplyInput>({
   preconditions: (state, input) => {
     const refused = checkScope(state, input.scope);
     if (refused) return refused;
+    if (!autoAssignOffers(state, input.scope).includes(input.option)) {
+      return invalid(`${input.option} is not offered for this scope`);
+    }
     const { changes } = proposalOf(state, input);
     if (changes.length === 0) {
       return { code: "autoAssign.empty", message: "the auto-assign would change nothing" };

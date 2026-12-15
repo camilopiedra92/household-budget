@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { money } from "../money/money.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
 import { isoDate, yearMonth } from "../time/time.ts";
-import { autoAssignProposal, type AutoAssignOption, type AutoAssignScope } from "./autoAssign.ts";
+import {
+  autoAssignOffers,
+  autoAssignProposal,
+  type AutoAssignOption,
+  type AutoAssignScope,
+} from "./autoAssign.ts";
 import { planFacts } from "./facts-builder.ts";
 
 const today = isoDate("2026-12-15");
@@ -400,5 +405,31 @@ describe("auto-assign's underfunded proposal (T027, FR-014, research R7)", () =>
       { categoryId: "w", assigned: 75_000, delta: 75_000 },
       { categoryId: "c", assigned: 25_000, delta: 25_000 },
     ]);
+  });
+});
+
+describe("the options auto-assign offers for a scope (T029 review F1, client VK)", () => {
+  const facts = planFacts("2026-11")
+    .account("card", "creditCard")
+    .categoryNamed("a")
+    .categoryNamed("b")
+    .build();
+  const both = ["underfunded", "reduceOverfunding", "assignedLastMonth", "averageAssigned"];
+  const resets = ["resetAvailable", "resetAssigned"];
+
+  it("offers the spent options for several categories, a card's among them", () => {
+    expect([...autoAssignOffers(facts, month)].sort()).toEqual(
+      [...both, ...resets, "spentLastMonth", "averageSpent"].sort(),
+    );
+  });
+
+  it("offers one card payment category its payments in place of its spending", () => {
+    const card = { kind: "categories", categoryIds: ["pay-card"] } as const;
+    expect([...autoAssignOffers(facts, card)].sort()).toEqual(
+      [...both, ...resets, "paidLastMonth", "averagePaid"].sort(),
+    );
+    const one = { kind: "categories", categoryIds: ["a"] } as const;
+    expect(autoAssignOffers(facts, one)).toContain("spentLastMonth");
+    expect(autoAssignOffers(facts, one)).not.toContain("paidLastMonth");
   });
 });

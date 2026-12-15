@@ -378,6 +378,27 @@ function compareEntries(ctx: Context): (a: Entry, b: Entry) => number {
  * scope whose assigned amount it changes, the underfunded option in its funding order and the
  * others in the plan's order.
  */
+/**
+ * The options auto-assign offers for a scope (client `VK`, `wrapper.pretty.js:188664`): one card
+ * payment category is offered its payments in place of its spending; any other scope, the
+ * spending. The client's "upcoming" and "target" options for one category are not ours
+ * (research R7).
+ */
+export function autoAssignOffers(
+  facts: PlanFacts,
+  scope: AutoAssignScope,
+): readonly AutoAssignOption[] {
+  const categories = inScope(facts, scope);
+  const oneCard = categories.length === 1 && categories[0]?.kind === "creditCardPayment";
+  return autoAssignOptions.filter((option) =>
+    option === "paidLastMonth" || option === "averagePaid"
+      ? oneCard
+      : option === "spentLastMonth" || option === "averageSpent"
+        ? !oneCard
+        : true,
+  );
+}
+
 export function autoAssignProposal(
   facts: PlanFacts,
   today: IsoDate,
