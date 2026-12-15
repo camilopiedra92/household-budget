@@ -179,7 +179,12 @@ function merged(state: PlanState, held: Schedule, patch: UpdateInput): CreateInp
     frequency: keep(patch.frequency, held.frequency),
     date: keep(patch.date, held.dateNext),
     amount: keep(patch.amount, held.amount),
-    payeeId: keep(patch.payeeId, transferAccountId === null ? held.payeeId : null),
+    // A transfer's payee is derived from its other account (FR-015): kept only while neither
+    // the old schedule nor the new one is a transfer.
+    payeeId: keep(
+      patch.payeeId,
+      transferAccountId === null && held.transferAccountId === null ? held.payeeId : null,
+    ),
     categoryId: keep(patch.categoryId, held.categoryId),
     transferAccountId,
     memo: keep(patch.memo, held.memo),

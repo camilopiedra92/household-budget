@@ -296,6 +296,25 @@ describe("editing a schedule (T017, US2-AS5)", () => {
     });
   });
 
+  it("turns a transfer into an ordinary schedule, dropping the transfer's payee (review F4)", () => {
+    const transfer = withSchedule({
+      ...held,
+      transferAccountId: savings,
+      payeeId: uuid(22),
+      categoryId: null,
+    });
+    expect(
+      runAction(updateScheduledTransaction, transfer, {
+        scheduledTransactionId: schedule,
+        transferAccountId: null,
+        categoryId: food,
+      }),
+    ).toEqual({
+      ok: true,
+      changes: [{ op: "update", type: "ScheduledTransaction", row: { ...held, payeeId: null } }],
+    });
+  });
+
   it("refuses a schedule the plan does not hold", () => {
     expect(
       runAction(updateScheduledTransaction, state(), {
