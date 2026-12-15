@@ -10,6 +10,10 @@ import { CardLedger } from "./creditCards.ts";
  */
 
 export interface CategoryMonth {
+  /** A card payment category: its activity is the card's funded spending and payments (H4). */
+  readonly payment: boolean;
+  /** Last month's available carried in: only a positive one carries (H1, YR-1). */
+  readonly cashLeftOver: Money;
   readonly assigned: Money;
   readonly activity: Money;
   readonly available: Money;
@@ -17,6 +21,12 @@ export interface CategoryMonth {
   readonly cashOverspending: Money;
   /** The part that is credit overspending: unfunded card spending that became debt. */
   readonly creditOverspending: Money;
+  /**
+   * The activity on credit accounts, YNAB's `credit_outflows` (analysis dataset, 351 of 351
+   * category months; research R13); the rest of the activity is `cash_outflows`. Zero for a
+   * card payment category, whose activity is its own line.
+   */
+  readonly creditSpending: Money;
 }
 
 export interface MonthResult {
@@ -77,7 +87,15 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
     facts.accounts.filter((a) => creditAccountTypes.includes(a.type)).map((a) => a.id),
   );
   const cashIncome = new Map<YearMonth, Money>();
+  const creditActivity = new Map<string, Money>();
   for (const flow of flows) {
+    if (credit.has(flow.accountId)) {
+      const c = key(monthOf(flow.date), flow.categoryId);
+      creditActivity.set(
+        c,
+        add(creditActivity.get(c) ?? ZERO, flow.amount, `category ${flow.categoryId}`),
+      );
+    }
     const k = key(monthOf(flow.date), flow.categoryId);
     activity.set(k, add(activity.get(k) ?? ZERO, flow.amount, `category ${flow.categoryId}`));
   }
@@ -122,7 +140,7 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
         monthActivity,
         `category ${id}`,
       );
-      return { assigned: monthAssigned, activity: monthActivity, available };
+      return { cashLeftOver: carry, assigned: monthAssigned, activity: monthActivity, available };
     };
     const spending = cells.filter((c) => c.kind !== "creditCardPayment");
     const figures = new Map(spending.map((c) => [c.id, rollover(c.id, ZERO)]));
@@ -137,7 +155,13 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
       const cashOverspending =
         f.available < 0 ? sub(neg(f.available), creditOverspending, "overspending") : ZERO;
       overSpent = add(overSpent, cashOverspending, "overspending");
-      categories.set(category.id, { ...f, cashOverspending, creditOverspending });
+      categories.set(category.id, {
+        ...f,
+        cashOverspending,
+        creditOverspending,
+        payment: false,
+        creditSpending: creditActivity.get(key(month, category.id)) ?? ZERO,
+      });
       previous.set(category.id, f.available);
     }
     for (const category of cells.filter((c) => c.kind === "creditCardPayment")) {
@@ -152,6 +176,8 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
         ...f,
         cashOverspending,
         creditOverspending: ZERO,
+        payment: true,
+        creditSpending: ZERO,
       });
       previous.set(category.id, f.available);
     }

@@ -131,9 +131,9 @@ figures and entered transactions with each scenario.
 
 **Independent Test**: for generated plans, the lines add up to `monthFigures`' totals.
 
-- [ ] T022 [US4] Compute `readyToAssignBreakdown` in `packages/domain/src/engine/breakdowns.ts`
+- [x] T022 [US4] Compute `readyToAssignBreakdown` in `packages/domain/src/engine/breakdowns.ts`
       Cases (`breakdowns.test.ts`): US4-AS1 every line; US4-AS2, a zero line marked as not applying; assigned in future counts min(this month's total, later assigned) only while both are positive (R13); property, the lines add up to Ready to Assign for generated plans (SC-004)
-- [ ] T023 [US4] Compute `availableBreakdown` in `packages/domain/src/engine/breakdowns.ts`
+- [x] T023 [US4] Compute `availableBreakdown` in `packages/domain/src/engine/breakdowns.ts`
       Cases (`breakdowns.test.ts`): US4-AS3; cash left over is the previous available only if positive; a card payment category shows activity in place of the spending lines; property, the lines add up to available (SC-004)
 - [ ] T024 Close US4 with review
 

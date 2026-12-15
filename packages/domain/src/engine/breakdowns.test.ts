@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { money, sum } from "../money/money.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
 import { isoDate, yearMonth } from "../time/time.ts";
-import { readyToAssignBreakdown } from "./breakdowns.ts";
+import { availableBreakdown, readyToAssignBreakdown } from "./breakdowns.ts";
 import { planFacts } from "./facts-builder.ts";
 import { monthFigures } from "./monthFigures.ts";
 import { cardPlan, cashPlan } from "./plan-arbitraries.ts";
@@ -98,6 +98,53 @@ describe("Ready to Assign broken down (T022, FR-001, research R13)", () => {
   });
 });
 
+describe("a category's available broken down (T023, FR-002, research R13)", () => {
+  // November: a gets 100 and spends 30 (70 left over); b spends 50 unassigned (overspent).
+  // December: a gets 50, spends 20 in cash and 15 on a card the plan funds.
+  const facts = planFacts("2026-11")
+    .account("checking", "checking")
+    .account("card", "creditCard")
+    .categoryNamed("a")
+    .categoryNamed("b")
+    .transaction("checking", "2026-11-01", 1_000_000, "rta")
+    .assign("a", "2026-11", 100_000)
+    .transaction("checking", "2026-11-05", -30_000, "a")
+    .transaction("checking", "2026-11-06", -50_000, "b")
+    .assign("a", "2026-12", 50_000)
+    .transaction("checking", "2026-12-05", -20_000, "a")
+    .transaction("card", "2026-12-06", -15_000, "a")
+    .build();
+  const figures = monthFigures(facts, today);
+
+  it("gives cash left over, assigned, cash and credit spending, adding up (US4-AS3)", () => {
+    expect(availableBreakdown(figures, yearMonth("2026-12"), "a")).toEqual({
+      kind: "spending",
+      cashLeftOver: 70_000,
+      assignedThisMonth: 50_000,
+      cashSpending: -20_000,
+      creditSpending: -15_000,
+      available: 85_000,
+    });
+  });
+
+  it("carries no cash left over from an overspent month (YR-1)", () => {
+    expect(availableBreakdown(figures, yearMonth("2026-12"), "b")).toMatchObject({
+      cashLeftOver: 0,
+      available: 0,
+    });
+  });
+
+  it("shows a card payment category's activity in place of the spending lines", () => {
+    expect(availableBreakdown(figures, yearMonth("2026-12"), "pay-card")).toEqual({
+      kind: "payment",
+      cashLeftOver: 0,
+      assignedThisMonth: 0,
+      activity: 15_000,
+      available: 15_000,
+    });
+  });
+});
+
 describe("the breakdowns add up (SC-004, research R13)", () => {
   // Card plans gain income filed to Ready to Assign on the cards, so a debt-account line occurs.
   const withCardIncome = fc
@@ -149,6 +196,26 @@ describe("the breakdowns add up (SC-004, research R13)", () => {
             ),
             month,
           ).toBe(total);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("gives each category's lines summing to its available, every month", () => {
+    fc.assert(
+      fc.property(fc.oneof(cashPlan, withCardIncome), (facts) => {
+        const figures = monthFigures(facts, today);
+        for (const { month, categories } of figures.months) {
+          for (const [id, { available }] of categories) {
+            const b = availableBreakdown(figures, month, id);
+            const lines =
+              b.kind === "payment"
+                ? [b.cashLeftOver, b.assignedThisMonth, b.activity]
+                : [b.cashLeftOver, b.assignedThisMonth, b.cashSpending, b.creditSpending];
+            expect(b.available, `${month} ${id}`).toBe(available);
+            expect(sum(lines, "lines"), `${month} ${id}`).toBe(available);
+          }
         }
       }),
       { numRuns: 200 },

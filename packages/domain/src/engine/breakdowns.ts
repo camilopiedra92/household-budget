@@ -1,4 +1,4 @@
-import { neg, type Money } from "../money/money.ts";
+import { neg, sub, type Money } from "../money/money.ts";
 import type { YearMonth } from "../time/time.ts";
 import type { Figures } from "./monthFigures.ts";
 
@@ -45,4 +45,47 @@ export function readyToAssignBreakdown(figures: Figures, month: YearMonth): Read
     assignedInFuture: line(neg(m.assignedInFuture)),
     readyToAssign: m.readyToAssign,
   };
+}
+
+export type AvailableBreakdown =
+  | {
+      readonly kind: "spending";
+      readonly cashLeftOver: Money;
+      readonly assignedThisMonth: Money;
+      readonly cashSpending: Money;
+      readonly creditSpending: Money;
+      readonly available: Money;
+    }
+  | {
+      readonly kind: "payment";
+      readonly cashLeftOver: Money;
+      readonly assignedThisMonth: Money;
+      readonly activity: Money;
+      readonly available: Money;
+    };
+
+/**
+ * A category's available in its lines (Overspending in YNAB,
+ * https://support.ynab.com/en_us/overspending-in-ynab-a-guide-ryWoxEyi; client
+ * `calculateBalance` at `wrapper.pretty.js:140090-140098`, display at `:150616-150693`; research R13): cash left over from last month, assigned this
+ * month, cash spending and credit spending; a card payment category shows its activity in place
+ * of the two spending lines. No line is hidden.
+ */
+export function availableBreakdown(
+  figures: Figures,
+  month: YearMonth,
+  categoryId: string,
+): AvailableBreakdown {
+  const c = figures.months.find((r) => r.month === month)?.categories.get(categoryId);
+  if (c === undefined) throw new Error(`no figures for ${categoryId} in ${month}`);
+  const common = { cashLeftOver: c.cashLeftOver, assignedThisMonth: c.assigned };
+  return c.payment
+    ? { kind: "payment", ...common, activity: c.activity, available: c.available }
+    : {
+        kind: "spending",
+        ...common,
+        cashSpending: sub(c.activity, c.creditSpending, `category ${categoryId}`),
+        creditSpending: c.creditSpending,
+        available: c.available,
+      };
 }

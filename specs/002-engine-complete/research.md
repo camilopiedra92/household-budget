@@ -493,8 +493,12 @@ a finding.
     months, which counts as min(this month's total, the sum of later months' assigned) when
     both are positive, else zero;
   - the lines add up to Ready to Assign; a zero line is marked as not applying.
-- **Available** (hypothesis, client `:150616-150693`): cash left over (the previous month's
-  available if positive), assigned this month, cash spending and credit spending, adding up to
-  available; a card payment category shows its activity in place of the two spending lines; no
-  line is hidden.
+- **Available** (client `:150616-150693` for the display, `calculateBalance` at
+  `:140090-140098` for the sum): cash left over (the previous month's available if positive),
+  assigned this month, cash spending and credit spending, adding up to available; a card payment
+  category shows its activity in place of the two spending lines; no line is hidden. Credit
+  spending is the category's activity on credit accounts and cash spending the rest: the
+  analysis dataset agrees in 351 of 351 category months for credit and 349 of 351 for cash, the
+  other 2 holding no transaction to check (register YR-56). The web app's lines are compared
+  in C-15.
 - Both are views over `monthFigures`; a property test asserts each adds up to its total.
