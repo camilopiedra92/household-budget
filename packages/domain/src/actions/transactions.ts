@@ -119,7 +119,6 @@ function checkTransferLeg(
   leg: Leg,
   otherId: string,
 ): ActionError | null {
-  if (leg.transferTransactionId == null) return invalid("a transfer needs the id of its pair");
   if (otherId === account.id) return invalid("a transfer needs two different accounts");
   if (leg.payeeId != null)
     return invalid("a transfer's payee is the other account's transfer payee");
@@ -163,11 +162,19 @@ function checkLeg(state: PlanState, account: Account, leg: Leg): ActionError | n
   return null;
 }
 
-function checkSplit(
-  state: PlanState,
-  input: TransactionInput,
-  account: Account,
-): ActionError | null {
+/** What a transaction and a schedule share: the lines whose rules FR-014 to FR-016 set. */
+export type Entry = Pick<
+  TransactionInput,
+  | "transactionId"
+  | "amount"
+  | "categoryId"
+  | "payeeId"
+  | "transferAccountId"
+  | "transferTransactionId"
+  | "subtransactions"
+>;
+
+function checkSplit(state: PlanState, input: Entry, account: Account): ActionError | null {
   const parts = input.subtransactions ?? [];
   // YNAB's API refuses one ("subtransactions are not allowed on tracking accounts", a loan
   // account alike) and its web app offers none (lab YR-33, 2026-12-12, session 7).
@@ -221,13 +228,24 @@ export function checkTransaction(state: PlanState, input: TransactionInput): Act
   if (input.debtTransactionType != null && !loanAccountTypes.includes(account.type)) {
     return invalid("only loan accounts carry a debt type (FR-017)");
   }
-  if (input.subtransactions !== undefined) return checkSplit(state, input, account);
-  if (input.transferTransactionId === input.transactionId)
-    return invalid("a transfer's pair needs an id of its own");
-  return checkLeg(state, account, { ownId: input.transactionId, ...input });
+  // A recorded transfer, whole or in a part, names its pair's client-generated id (FR-015); a
+  // schedule's legs have none until an occurrence is entered.
+  const legs = [input, ...(input.subtransactions ?? [])];
+  if (legs.some((leg) => leg.transferAccountId != null && leg.transferTransactionId == null)) {
+    return invalid("a transfer needs the id of its pair");
+  }
+  return checkEntry(state, input, account);
 }
 
-function transferPayee(state: PlanState, accountId: string): string {
+/** The checks a transaction's or a schedule's lines must pass, on an account already found. */
+export function checkEntry(state: PlanState, entry: Entry, account: Account): ActionError | null {
+  if (entry.subtransactions !== undefined) return checkSplit(state, entry, account);
+  if (entry.transferTransactionId != null && entry.transferTransactionId === entry.transactionId)
+    return invalid("a transfer's pair needs an id of its own");
+  return checkLeg(state, account, { ownId: entry.transactionId, ...entry });
+}
+
+export function transferPayee(state: PlanState, accountId: string): string {
   const payee = state.payees.find((p) => p.transferAccountId === accountId);
   // createAccount always creates it (FR-015), so a missing one is corrupt state, not input.
   if (payee === undefined) throw new Error(`account ${accountId} has no transfer payee`);

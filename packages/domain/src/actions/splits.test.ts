@@ -190,6 +190,17 @@ describe("splits (FR-016)", () => {
     expect(runAction(recordTransaction, state(), split(toTracking))).toMatchObject({ ok: true });
   });
 
+  it("refuses a part sent to another account without its pair's id (FR-015)", () => {
+    const noPair = [
+      part(1, -200_000, { categoryId: food }),
+      part(2, -100_000, { transferAccountId: savings }),
+    ];
+    expect(runAction(recordTransaction, state(), split(noPair))).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid", message: "a transfer needs the id of its pair" },
+    });
+  });
+
   it("refuses two parts with one id, or a pair id reused", () => {
     const dup = [part(1, -200_000, { categoryId: food }), part(1, -100_000, { categoryId: fun })];
     expect(runAction(recordTransaction, state(), split(dup))).toMatchObject({
