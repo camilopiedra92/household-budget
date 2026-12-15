@@ -50,9 +50,11 @@ describe("a category's averages (T025, FR-016, research R8)", () => {
     expect(averages.get("a")).toMatchObject({ averageAssigned: 1_000 });
   });
 
-  // YNAB's server reports a card payment category's payments as negative and its assigned and
-  // spent figures as zero (analysis doc 03 §8; the analysis's dataset: 3 such rows, all so).
-  it("averages a card payment category's payments, with zero spent and assigned (R8)", () => {
+  // YNAB reports a card payment category's payments as negative and its spent figures as zero
+  // (analysis doc 03 §8; its dataset: 3 such rows, all so). Its assigned figures are what was
+  // assigned (Lab L-102, 2026-12-15: Lab Card B, 10.00 assigned in December, shows 10.00 as
+  // January's assigned last month and average assigned), not zero as the analysis has them.
+  it("averages a card payment category's payments and assignments, with zero spent (R8)", () => {
     const facts = planFacts("2026-01")
       .account("checking", "checking")
       .account("card", "creditCard")
@@ -66,8 +68,8 @@ describe("a category's averages (T025, FR-016, research R8)", () => {
       .build();
     const averages = categoryAverages(monthFigures(facts, today), yearMonth("2026-04"), 10);
     expect(averages.get("pay-card")).toEqual({
-      assignedLastMonth: 0,
-      averageAssigned: 0,
+      assignedLastMonth: 10_000,
+      averageAssigned: 5_000,
       spentLastMonth: 0,
       averageSpent: 0,
       paidLastMonth: 0,

@@ -303,7 +303,8 @@ plans' oracle re-checks the figures the API publishes (R11).
   - window: from the category's first month with an assignment or activity, the last 12 months
     before this one at most, empty months included;
   - spent = the month's outflows; card payment categories average payments instead and have
-    zero spent and assigned averages;
+    zero spent figures; their assigned figures are what was assigned, not the analysis's zero
+    (Lab L-102, 2026-12-15; register YR-58);
   - each mean rounded half away from zero to the plan's step (`roundHalfAwayToStep`,
     property-tested).
   - The public API does not publish averages; they are proven by acceptance tests and, read

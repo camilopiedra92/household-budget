@@ -35,15 +35,14 @@ export function categoryAverages(
     const first = rows.findIndex((r) => r.assigned !== 0 || r.activity !== 0);
     const window = first === -1 ? [] : rows.slice(Math.max(first, rows.length - MAX_MONTHS));
     const last = rows.at(-1);
-    // A card payment category averages its payments; YNAB reports its assigned and spent
-    // figures as zero (analysis doc 03 §8).
+    // A card payment category averages its payments, and YNAB reports its spent figures as
+    // zero (analysis doc 03 §8) but its assigned ones as assigned (Lab L-102, YR-58).
     const payment = last?.payment === true;
-    const assigned = (r: CategoryMonth) => (payment ? ZERO : r.assigned);
     const spent = (r: CategoryMonth) => (payment ? ZERO : r.activity);
     const paid = (r: CategoryMonth) => r.paymentsMade;
     result.set(id, {
-      assignedLastMonth: last ? assigned(last) : ZERO,
-      averageAssigned: mean(window, assigned, step),
+      assignedLastMonth: last?.assigned ?? ZERO,
+      averageAssigned: mean(window, (r) => r.assigned, step),
       spentLastMonth: last ? spent(last) : ZERO,
       averageSpent: mean(window, spent, step),
       paidLastMonth: last ? paid(last) : ZERO,

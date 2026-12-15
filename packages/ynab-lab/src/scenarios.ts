@@ -2411,4 +2411,26 @@ export const webRecipes: readonly WebRecipe[] = [
       P: "neither probe changes Ready to Assign or any line",
     },
   },
+  {
+    id: "L-102",
+    question:
+      "R7, R8: which auto-assign options the web app offers, and their amounts with a history, overfunding and card payment categories",
+    steps: [
+      "In the Lab plan, read December's auto-assign options for the month, for L-90 B alone and for L-90 Hold alone",
+      "Through the API, create L-102 P in Lab scenarios and assign it 30.00 in December (November is refused for it); assign L-90 Hold 60.00 in November, L-95 A 120.00 in December and Lab Card B's payment category 10.00 in December; add a -20.01 outflow on 2026-11-10 in Lab Checking to L-90 Hold and a 5.00 transfer on 2026-11-20 from Lab Checking to Lab Card A, memos 'lab: L-102 ...'",
+      "In the web app, read December's options for the month, L-95 A and Lab Card A's payment category, and January's for L-90 Hold and Lab Card B's payment category",
+    ],
+    readings: ["M", "S", "O", "A", "H", "B", "N"],
+    hypothesis:
+      "Every option in client code shows, Upcoming untested; a card payment category's assigned figures are zero; averages round half away from zero",
+    expected: {
+      M: "December, the month: Underfunded 215.00, Assigned Last Month 60.00, Spent Last Month 20.01, Average Assigned 60.00, Average Spent 20.01, Reduce Overfunding 30.00, Reset Available Amounts 0.00, Reset Assigned Amounts 0.00; before the writes the same list without Reduce Overfunding",
+      S: "L-90 B alone, with a target: Underfunded 30.00 and no Goal Target option; L-90 Hold alone, no target: no Underfunded",
+      O: "L-95 A, 120.00 assigned against a target asking 100.00: Reduce Overfunding 20.00",
+      A: "Lab Card A's payment category, December: Underfunded 30.00, Assigned Last Month 0.00, Paid Last Month 5.00, Average Assigned 0.00, Average Paid 5.00, no spent options",
+      H: "L-90 Hold, January: Assigned Last Month 385.00, Spent Last Month 0.00, Average Assigned 222.50, Average Spent 10.01 (half away from zero; Math.round would give 10.00)",
+      B: "Lab Card B's payment category, January: Assigned Last Month 10.00, Paid Last Month 0.00, Average Assigned 10.00, Average Paid 0.00, Reduce Overfunding 10.00",
+      N: "the API refuses (404) an assignment in November to a category created on 2026-12-15",
+    },
+  },
 ];
