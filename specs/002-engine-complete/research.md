@@ -280,12 +280,19 @@ plans' oracle re-checks the figures the API publishes (R11).
   - assigned last month, average assigned: set assigned to that figure;
   - spent last month, average spent: set assigned to that outflow figure, sign-flipped;
   - paid last month, average paid (card payment categories): the same with card payments;
-  - reduce overfunding: lower assigned by the surplus over the need this month and the upcoming
-    outflows, never leaving available after upcoming outflows below zero;
+  - reduce overfunding (client `calculateTotalOverFundedAmount`, `:140384`): lower assigned
+    by what exceeds the target's need this month; where the target needs nothing this month, by
+    what is funded above its amount (a balance target counts last month's available and this
+    month's spending; a card payment category without a target its available above the card's
+    debt); never leaving available after upcoming outflows below zero;
   - reset available: lower assigned by the available; reset assigned: set assigned to zero;
   - underfunded: raise assigned by the category's total underfunded: the target's underfunded
     as the apps show it (zero when snoozed) plus what brings available after upcoming outflows
     back to zero (client `:140364-140383`).
+- **Settled** (Lab L-102, 2026-12-15, register YR-59): the web app offers these options and no
+  Upcoming or Goal Target option for a category with a target, though the client code holds
+  both; it shows reduce overfunding only above zero. Every option L-102 read equals
+  `autoAssignProposal` on the Lab plan.
 - **Order and caps** (client code; Lab L-90, 2026-12-12, settles card last, date before
   category order and the partial last entry; register YR-45): as the spec's Clarifications state. The whole month covers visible,
   unhidden categories and stops when Ready to Assign is spent, funding the last entry partly;

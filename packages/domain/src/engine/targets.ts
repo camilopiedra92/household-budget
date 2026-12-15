@@ -28,6 +28,11 @@ export interface TargetFigures {
   readonly dueDate: IsoDate | null;
   /** C: months left in the period, this one included; zero or negative once it has passed. */
   readonly monthsLeft: number;
+  /**
+   * The amount the month aims at (client `goalEffectiveTargetAmount`): a card's debt for its
+   * pay-off target, a weekly target's amount per weekday, else the target's amount.
+   */
+  readonly goal: Money;
   /** What the month asks for to stay on track (not published by YNAB's API). */
   readonly needThisMonth: Money;
   /** YNAB's `goal_overall_funded`. */
@@ -178,6 +183,7 @@ function monthOfTarget(
     return {
       dueDate: due,
       monthsLeft,
+      goal,
       needThisMonth: goal,
       overallFunded: assigned,
       overallLeft: left,
@@ -214,6 +220,7 @@ function monthOfTarget(
     return {
       dueDate: due,
       monthsLeft,
+      goal,
       needThisMonth: ZERO,
       overallFunded: funded,
       overallLeft: left,
@@ -239,6 +246,7 @@ function monthOfTarget(
   return {
     dueDate: due,
     monthsLeft,
+    goal,
     needThisMonth: need,
     overallFunded: funded,
     overallLeft: left,

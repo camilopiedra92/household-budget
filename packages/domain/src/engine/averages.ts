@@ -29,7 +29,8 @@ export function categoryAverages(
 ): ReadonlyMap<string, CategoryAverages> {
   const before = figures.months.filter((m) => m.month < month);
   const result = new Map<string, CategoryAverages>();
-  for (const id of new Set(before.flatMap((m) => [...m.categories.keys()]))) {
+  // Every category gets its figures, zero where it has no history (the plan's first month).
+  for (const id of new Set(figures.months.flatMap((m) => [...m.categories.keys()]))) {
     // monthFigures gives every category a row in every month, so a row's index is its month.
     const rows = before.flatMap((m) => m.categories.get(id) ?? []);
     const first = rows.findIndex((r) => r.assigned !== 0 || r.activity !== 0);

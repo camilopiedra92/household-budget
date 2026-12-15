@@ -466,6 +466,7 @@ describe("monthly savings, card and debt targets (T013, research R3)", () => {
     expect(of(build(0), "2026-12-12", "2026-12", "pay-card")).toEqual({
       dueDate: null,
       monthsLeft: 1,
+      goal: 30_000,
       needThisMonth: 30_000,
       overallFunded: 0,
       overallLeft: 30_000,
