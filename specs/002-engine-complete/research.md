@@ -136,11 +136,15 @@ plans' oracle re-checks the figures the API publishes (R11).
     available if positive (nothing when the whole-amount flag is set), and in later months the
     previous month's funded. `goals.py` carries nothing at all for "set aside another"; Lab
     L-93 (2026-12-12) settled it for YNAB: a yearly 600 with 50 set aside in December keeps
-    funded 50 in January and asks 50.00 there, not 54.55 (register YR-51). Months past the
-    period's due date are beyond what the API serves, so a new period starting from nothing
-    stays the analysis's rule, not observed. A first period runs from creation to the first due date, however many steps that is (not observed: L-93's is one step); past the due date of a target that does not repeat,
-    the funding keeps carrying (not observed, and not the analysis's rule, which never
-    carries). In a future month the apps keep this funding too (the web app's January asks
+    funded 50 in January and asks 50.00 there, not 54.55 (register YR-51). Lab L-95
+    (2026-12-14) settled the rest with targets whose periods change within the two months the
+    API serves: a new period starts from nothing (L-95 A asks 50.00 in January after 100 set
+    aside in December), and a first period runs from creation to the first due date, however
+    many steps that is (L-95 B, every 2 months, asks 25.00 over 4 months). Past the due date
+    of a target that does not repeat it asks nothing (L-93 N in the web app's February);
+    whether funding set aside before the due date keeps counting there is not observed, and
+    cannot be from here: the web app goes one month past the current one and the API serves
+    no later month. In a future month the apps keep this funding too (the web app's January asks
     50.00), unlike a refill (US1-AS8).
 - **Left** (`goal_overall_left`): savings and debt: max(0, target − assigned);
   needed for spending: max(0, target − funded); balance kinds: max(0, target − available).

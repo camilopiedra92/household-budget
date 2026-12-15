@@ -612,6 +612,26 @@ describe("a dated 'set aside another' target carries its funding within the peri
     });
   });
 
+  it("asks nothing past the due date of a target that does not repeat (Lab L-95, February)", () => {
+    // The web app's February 2027 for L-93 N (2026-12-14): no amount needed; target 120,
+    // assigned so far 0, to go 120, 0%. The API serves no month past next month.
+    const facts = planFacts("2026-12")
+      .categoryNamed("food")
+      .target("food", {
+        amount: 120_000,
+        cadence: 0,
+        wholeAmount: true,
+        dueDate: isoDate("2027-01-01"),
+      })
+      .build();
+    expect(figures(facts, "2026-12-14", "2027-02")).toMatchObject({
+      underfunded: 0,
+      overallFunded: 0,
+      overallLeft: 120_000,
+      percentageComplete: 0,
+    });
+  });
+
   it("keeps the funding through a first period longer than one cadence step (review 66f7e05)", () => {
     const facts = planFacts("2026-06")
       .categoryNamed("food")
@@ -633,6 +653,59 @@ describe("a dated 'set aside another' target carries its funding within the peri
     expect(figures(facts, "2026-06-12", "2027-12")).toMatchObject({
       dueDate: "2028-11-09",
       overallFunded: 0,
+    });
+  });
+
+  // Lab L-95 (2026-12-14): every 2 months, set aside 100, created in December.
+  it("spreads a first period longer than one step over all its months (Lab L-95 B)", () => {
+    const facts = planFacts("2026-12")
+      .categoryNamed("food")
+      .target("food", {
+        amount: 100_000,
+        cadence: 1,
+        cadenceFrequency: 2,
+        wholeAmount: true,
+        dueDate: isoDate("2027-03-31"),
+      })
+      .build();
+    expect(figures(facts, "2026-12-14", "2026-12")).toMatchObject({
+      monthsLeft: 4,
+      underfunded: 25_000,
+      overallFunded: 0,
+      overallLeft: 100_000,
+    });
+    expect(figures(facts, "2026-12-14", "2027-01")).toMatchObject({
+      monthsLeft: 3,
+      underfunded: 33_340,
+      overallFunded: 0,
+      overallLeft: 100_000,
+    });
+  });
+
+  it("starts a new period from nothing, the last period's funding left aside (Lab L-95 A)", () => {
+    const facts = planFacts("2026-12")
+      .categoryNamed("food")
+      .assign("food", "2026-12", 100_000)
+      .target("food", {
+        amount: 100_000,
+        cadence: 1,
+        cadenceFrequency: 2,
+        wholeAmount: true,
+        dueDate: isoDate("2026-12-31"),
+      })
+      .build();
+    expect(figures(facts, "2026-12-14", "2026-12")).toMatchObject({
+      monthsLeft: 1,
+      underfunded: 0,
+      overallFunded: 100_000,
+      percentageComplete: 100,
+    });
+    expect(figures(facts, "2026-12-14", "2027-01")).toMatchObject({
+      monthsLeft: 2,
+      underfunded: 50_000,
+      overallFunded: 0,
+      overallLeft: 100_000,
+      percentageComplete: 0,
     });
   });
 

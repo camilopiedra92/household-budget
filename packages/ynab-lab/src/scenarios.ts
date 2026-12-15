@@ -2259,4 +2259,41 @@ export const webRecipes: readonly WebRecipe[] = [
       "L-93 N's no repeat": "cadence 0, frequency null, 2 months, underfunded 60.00",
     },
   },
+  {
+    id: "L-94",
+    question:
+      "R3's re-check: whether a person may enter a transfer from a budget account to a tracking account without a category (feature 001's FR-015 refused it)",
+    steps: [
+      "In the Lab plan's checking register, add a 1.00 outflow to the tracking account with the category left empty, memo 'lab: L-94 no category'",
+      "If the payee's last category fills in, clear it and save again",
+      "Read both sides through the API",
+    ],
+    readings: ["the uncategorised transfer"],
+    hypothesis: "feature 001's FR-015: the web app refuses it without a category",
+    expected: {
+      "the uncategorised transfer":
+        "saved, shown 'This needs a category', both sides stored with no category (Uncategorized)",
+    },
+  },
+  {
+    id: "L-95",
+    question:
+      "R3: whether a first period longer than one cadence step spreads over all its months, whether a new period starts from nothing, and what a target asks past its due date",
+    steps: [
+      "In the Lab plan, give L-95 A a custom 'set aside' 100 target every 2 months due the last day of this month, and assign 100 to it this month",
+      "Give L-95 B a custom 'set aside' 100 target every 2 months due the last day of the third month ahead, nothing assigned",
+      "Read both through the API for this month and the next; read L-93 N in the web app the month after its due date",
+    ],
+    readings: ["L-95 A's new period", "L-95 B's first period", "L-93 N past due"],
+    hypothesis:
+      "R3: a first period runs from creation to the first due date; a new period starts from nothing; past the due date a target asks nothing",
+    expected: {
+      "L-95 A's new period":
+        "this month: 1 month, funded 100, 100%; next month: 2 months, underfunded 50.00, funded 0, left 100.00, 0%",
+      "L-95 B's first period":
+        "this month: 4 months, underfunded 25.00; next month: 3 months, underfunded 33.34, funded 0, left 100.00",
+      "L-93 N past due":
+        "no amount needed; target 120.00, assigned so far 0, to go 120.00, 0%; the API serves no month past next month",
+    },
+  },
 ];
