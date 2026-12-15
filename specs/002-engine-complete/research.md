@@ -229,6 +229,10 @@ plans' oracle re-checks the figures the API publishes (R11).
 - **Alternatives considered**: the analysis's day-learning for twice a month. Rejected for new
   schedules: ours have no YNAB instances, and the client rule gives the same days. The
   migration keeps YNAB's `date_first` and `date_next`.
+- **The anchor on edits** (Lab L-98, 2026-12-14; register YR-53): a new schedule's date is its
+  anchor and its next date; editing the date or the frequency makes the next date the anchor
+  again; any other edit (memo and amount observed) keeps it. This matches the analysis's
+  model, where YNAB stores a single `date` per schedule.
 
 ## R6. Scheduled transactions: entering occurrences
 

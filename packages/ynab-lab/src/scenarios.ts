@@ -2334,4 +2334,25 @@ export const webRecipes: readonly WebRecipe[] = [
         "this month 20.00 to 25.00, next month −589.00 to −584.00; ours, from the migrated plan, 25.00 and −584.00",
     },
   },
+  {
+    id: "L-98",
+    question:
+      "R5: what an edit does to a schedule's anchor (`date_first`) once the schedule has advanced",
+    steps: [
+      "In the Lab plan, create through the API a monthly 1.00 outflow on Lab Checking dated the 31st of next month, memo 'lab: L-98 probe'",
+      "In the web app, Enter Now once, then edit only its memo; read date_first and date_next",
+      "Edit only its date to the 10th of the month after next; read again",
+      "Enter Now once more, then change only Repeat to Every other month; read again",
+      "Enter Now once more, then change only its outflow to 3.00; read again; delete the schedule and its entered transactions",
+    ],
+    readings: ["memo edit", "date edit", "frequency edit", "amount edit"],
+    hypothesis:
+      "the analysis's model: YNAB stores one `date`, the anchor, and every edit resends it",
+    expected: {
+      "memo edit": "first 2027-01-31, next 2027-02-28: the anchor kept",
+      "date edit": "first and next 2027-02-10: the new date becomes the anchor",
+      "frequency edit": "first 2027-02-10, next 2027-03-10 became first and next 2027-03-10",
+      "amount edit": "first 2027-03-10, next 2027-05-10: the anchor kept",
+    },
+  },
 ];

@@ -102,7 +102,8 @@ Listed with their inputs and outputs in [contracts/functions.md](contracts/funct
 
 - **ScheduledTransaction**: active → (each entry advances `dateNext` by one period) → ended
   when a `never` schedule is entered or the schedule is deleted. Editing changes only
-  `dateNext` and later.
+  `dateNext` and later. An edit of the date or the frequency makes the next date the anchor
+  (`dateFirst = dateNext`); any other edit keeps the anchor (Lab L-98, 2026-12-14).
 - **Transaction.cleared**: uncleared ⇄ cleared by edits (feature 001); cleared → reconciled by
   `reconcileAccount`; uncleared → reconciled only by `updateLoanBalance` on a loan; reconciled
   never returns through these Actions (FR-022).
