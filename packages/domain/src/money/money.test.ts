@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { add, InvalidMoney, money, MoneyOverflow, neg, sub, sum, ZERO } from "./money.ts";
+import {
+  add,
+  InvalidMoney,
+  money,
+  MoneyOverflow,
+  neg,
+  remainder,
+  sub,
+  sum,
+  ZERO,
+} from "./money.ts";
 
 describe("Money (constitution I, research R2)", () => {
   it("rejects a non-integer amount at entry", () => {
@@ -28,5 +38,12 @@ describe("Money (constitution I, research R2)", () => {
     expect(() => sum([money(Number.MAX_SAFE_INTEGER), money(1)], "account Checking")).toThrow(
       MoneyOverflow,
     );
+  });
+
+  it("gives what is left past whole multiples of a positive amount", () => {
+    expect(remainder(money(70_000), money(25_000))).toBe(20_000);
+    expect(remainder(money(50_000), money(25_000))).toBe(0);
+    expect(remainder(ZERO, money(25_000))).toBe(0);
+    expect(() => remainder(money(10), ZERO)).toThrow(RangeError);
   });
 });

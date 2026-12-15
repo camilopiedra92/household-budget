@@ -4,11 +4,13 @@ import {
   lastDayOf,
   addMonths,
   addMonthsToDate,
+  daysBetween,
   InvalidDate,
   isoDate,
   monthOf,
   monthsBetween,
   weekdayCount,
+  weekdayOf,
   yearMonth,
 } from "./time.ts";
 
@@ -65,6 +67,19 @@ describe("date helpers for schedules and targets (feature 002, research R3 and R
     // March 2027 starts on a Monday: five Mondays.
     expect(weekdayCount(yearMonth("2027-03"), 1)).toBe(5);
     expect(() => weekdayCount(yearMonth("2027-03"), 7)).toThrow(RangeError);
+  });
+
+  it("names a date's weekday, 0 = Sunday … 6 = Saturday", () => {
+    expect(weekdayOf(isoDate("2026-12-01"))).toBe(2);
+    expect(weekdayOf(isoDate("2026-12-13"))).toBe(0);
+    expect(weekdayOf(isoDate("2027-03-01"))).toBe(1);
+    expect(weekdayOf(isoDate("1969-12-31"))).toBe(3);
+  });
+
+  it("counts the days from one date to another, negative when it is earlier", () => {
+    expect(daysBetween(isoDate("2026-12-14"), isoDate("2027-01-04"))).toBe(21);
+    expect(daysBetween(isoDate("2027-03-01"), isoDate("2027-02-01"))).toBe(-28);
+    expect(daysBetween(isoDate("2026-12-14"), isoDate("2026-12-14"))).toBe(0);
   });
 
   it("gives every weekday four or five days, summing to the month's length", () => {

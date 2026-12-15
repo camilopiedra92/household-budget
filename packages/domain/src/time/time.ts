@@ -107,6 +107,22 @@ export function dayIn(month: YearMonth, day: number): IsoDate {
   return `${month}-${pad(Math.min(day, last), 2)}` as IsoDate;
 }
 
+/** Days from one date to another, negative when `to` is earlier. */
+export function daysBetween(from: IsoDate, to: IsoDate): number {
+  const days = (date: IsoDate) => {
+    const [year, month, day] = date.split("-").map(Number) as [number, number, number];
+    return daysFromCivil(year, month, day);
+  };
+  return days(to) - days(from);
+}
+
+/** A date's weekday, 0 = Sunday … 6 = Saturday, as YNAB's `goal_day` counts them. */
+export function weekdayOf(date: IsoDate): number {
+  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
+  // 1970-01-01 was a Thursday (4).
+  return (((daysFromCivil(year, month, day) + 4) % 7) + 7) % 7;
+}
+
 /**
  * How many days of a month fall on a weekday (0 = Sunday … 6 = Saturday), from `fromDay` on,
  * that day included: a weekly target needs its amount once per such day, and in its creation
@@ -118,8 +134,7 @@ export function weekdayCount(month: YearMonth, weekday: number, fromDay = 1): nu
   }
   const year = Number(month.slice(0, 4));
   const monthNumber = Number(month.slice(5, 7));
-  // 1970-01-01 was a Thursday (4).
-  const firstWeekday = (((daysFromCivil(year, monthNumber, 1) + 4) % 7) + 7) % 7;
+  const firstWeekday = weekdayOf(dayIn(month, 1));
   const offset = (weekday - firstWeekday + 7) % 7;
   const total = Math.floor((daysIn(year, monthNumber) - 1 - offset) / 7) + 1;
   const before = Math.ceil(Math.max(0, fromDay - 1 - offset) / 7);

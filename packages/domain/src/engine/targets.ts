@@ -65,7 +65,7 @@ interface Previous {
 
 // YNAB's goal_cadence values (API contract; data-model Target.cadence).
 const NONE = 0;
-const MONTHLY = 1;
+export const MONTHLY = 1;
 export const WEEKLY = 2;
 const YEARLY = 13;
 const EVERY_TWO_YEARS = 14;
@@ -90,7 +90,7 @@ function cadenceMonths(target: Target): number {
  * is the first plus whole cadence steps until it is not before the month, each step counted
  * from the first date so a month-end day is not lost to a short month.
  */
-function dueDateIn(target: Target, month: YearMonth): IsoDate | null {
+export function dueDateIn(target: Target, month: YearMonth): IsoDate | null {
   const first = target.dueDate;
   if (first === null) return null;
   const step = cadenceMonths(target);

@@ -296,7 +296,15 @@ plans' oracle re-checks the figures the API publishes (R11).
 - **Order and caps** (client code; Lab L-90, 2026-12-12, settles card last, date before
   category order and the partial last entry; register YR-45): as the spec's Clarifications state. The whole month covers visible,
   unhidden categories and stops when Ready to Assign is spent, funding the last entry partly;
-  a selection funds in full, even past Ready to Assign.
+  a selection funds in full, even past Ready to Assign. A group is a selection: the web
+  app's group checkbox selects its categories (client `qK` funds in full whenever categories are
+  selected). Each entry's date is the client's `goalFinishDate` (`engine/neededBy.ts`), moved on
+  by the whole weeks a weekly target holds, or the first upcoming outflow if earlier; a weekly
+  target adds an entry for each later weekday of the month, capped at a week's amount. A card
+  payment category whose target does not apply asks the debt its available does not cover,
+  less the month's uncategorized and unfunded card spending (client
+  `remainingUnderfundedAmount`). Lab L-102 (2026-12-15) settles the totals (YR-45); C-18 stays
+  open for weekly targets every 2 or more weeks.
 - **Source** (kept ours): each option writes the source named for it in our enum. YNAB's
   client stores two swapped (underfunded writes `auto_assign_due_date`, upcoming writes
   `auto_assign_underfunded`); the public API exposes no source, so honest names cost nothing.
