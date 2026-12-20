@@ -409,19 +409,17 @@ plans' oracle re-checks the figures the API publishes (R11).
     20.00), and once per month (a second payment left it unchanged). The hypothesis "none in
     the loan's first month" was wrong. YNAB's API `balance` includes the month's estimates as
     uncleared; `cleared_balance` does not, so the reconciliation compares a loan's balance with
-    them added. Basis and rounding (T043, 2026-12-20, the active real plan's November
-    estimate, YNAB's own figure): the balance at the start of the first payment's day, a
-    starting balance entered that day included (the one loan entry with no debt type, YR-38;
-    L-84's same-day opening), the day's charges not; the interest rounded to the currency's
-    step, a tie up, then made an outflow. This reproduces YNAB's figure to the milliunit; the
-    day's charges counted gave 0.992 of it, and milliunit rounding 3 milliunits off (the figure
-    is a whole cent). YNAB's client only copies the server's estimate (`Math.round` at
-    `wrapper.pretty.js:135878` serialises it), so it does not decide the rounding. Not
-    decided by one observation: floor against half up at the step (both match), and the
-    balance at the month's start against the payment's day (both match): a Lab loan of
-    10,000.50 at 12% (100.005 exact) and one with a charge between the 1st and the payment
-    would settle them (owner's list). The interest entries the household wrote by hand are
-    the bank's figures and follow no rule of YNAB's (C-11).
+    them added. Basis and rounding (2026-12-20): the month's opening balance, with a starting
+    balance entered this month on or before the payment (L-84: opened and paid the same day),
+    recognised by its Starting Balance payee (its debt type is `charge`, L-101); the interest
+    rounded half up to the currency's step, then made an outflow. Lab L-101 (10,000.50 from
+    15 November at 12%, a charge on 10 December, the payment on the 15th) gave 100.01: not the
+    balance before the payment (110.01), not floor (100.00), not the milliunit (100.005). The
+    active real plan's November estimate agrees to the milliunit (T043); the balance before the
+    payment with the day's charge counted gave 0.992 of it. YNAB's client only copies the
+    server's estimate (`Math.round` at `wrapper.pretty.js:135878` serialises it), so it did not
+    decide the rounding. The interest entries the household wrote by hand are the bank's
+    figures and follow no rule of YNAB's (C-11).
   - "Update Balance" (Lab L-84, L-89; register YR-49): every entry of the loan becomes
     reconciled and the month's estimate shows as reconciled interest; the adjustment has debt
     type `balanceAdjustment`, no category, the payee and memo of R10. Whether that interest

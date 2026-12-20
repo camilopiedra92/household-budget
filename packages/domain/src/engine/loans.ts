@@ -75,19 +75,20 @@ function monthEstimate(facts: PlanFacts, accountId: string, month: YearMonth): L
     .map((t) => t.date)
     .sort()[0];
   if (firstPayment === undefined) return { interest: ZERO, escrow: ZERO };
-  // The balance at the start of the first payment's day: every earlier entry, and a starting
-  // balance entered that day (the one loan entry with no debt type, YR-38), but not the day's
-  // charges (the real active plan's estimate, T043) nor the month's own interest and escrow,
-  // which this estimate is.
+  // The month's opening balance (Lab L-101: a charge before the payment is left out; the real
+  // active plan's estimate, T043), with a starting balance entered this month, the loan's first
+  // (L-84: opened and paid the same day). YNAB's Starting Balance entry carries a debt type
+  // like any other, so its payee tells it apart.
+  const starting = new Set(
+    facts.payees.filter((p) => p.kind === "startingBalance").map((p) => p.id),
+  );
+  const monthStart = dayIn(month, 1);
   const before = sum(
     entries
       .filter(
         (t) =>
-          (t.date < firstPayment || (t.date === firstPayment && t.debtTransactionType === null)) &&
-          !(
-            monthOf(t.date) === month &&
-            (t.debtTransactionType === "interest" || t.debtTransactionType === "escrow")
-          ),
+          t.date < monthStart ||
+          (t.date <= firstPayment && t.payeeId !== null && starting.has(t.payeeId)),
       )
       .map((t) => t.amount),
     `loan ${accountId}`,

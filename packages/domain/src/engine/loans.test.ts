@@ -32,6 +32,16 @@ describe("the loan terms in effect for a month (FR-018, YR-48)", () => {
   });
 });
 
+/** YNAB's Starting Balance payee, which opens every loan. */
+const startingPayee = {
+  id: "starting",
+  planId: "plan",
+  name: "Starting Balance",
+  transferAccountId: null,
+  hidden: false,
+  kind: "startingBalance" as const,
+};
+
 describe("a loan's monthly estimate of interest and escrow (FR-019, YR-47, Lab L-84)", () => {
   const terms = (rate: number, escrow?: number) => ({
     interestRates: { [isoDate("2026-11-01")]: rate },
@@ -47,13 +57,18 @@ describe("a loan's monthly estimate of interest and escrow (FR-019, YR-47, Lab L
     options: { type?: "personalLoan" | "mortgage"; escrow?: number; month?: string } = {},
   ) {
     const b = planFacts("2026-11").account("loan", options.type ?? "personalLoan");
-    b.transaction("loan", opened, -owed, null);
+    // YNAB opens a loan with an entry from its Starting Balance payee.
+    b.transaction("loan", opened, -owed, null, {
+      payeeId: "starting",
+      debtTransactionType: "charge",
+    });
     for (const [date, amount, debtTransactionType] of entries) {
       b.transaction("loan", date, amount, null, { debtTransactionType });
     }
     const facts = b.build();
     const withTerms = {
       ...facts,
+      payees: [...facts.payees, startingPayee],
       accounts: facts.accounts.map((a) => ({ ...a, loanDetails: terms(rate, options.escrow) })),
     };
     return loanInterest(withTerms, "loan", yearMonth(options.month ?? "2026-12"));
@@ -93,13 +108,16 @@ describe("a loan's monthly estimate of interest and escrow (FR-019, YR-47, Lab L
     ).toEqual({ interest: -100_000, escrow: 0 });
   });
 
-  it("counts a charge entered before the month's first payment in its basis", () => {
+  // Lab L-101 (2026-12-20): 10,000.50 owed from 15 November at 12%, a charge of 1,000 on
+  // 10 December, the first payment on the 15th: YNAB's estimate was 100.01, the month's
+  // opening balance × rate / 12 rounded half up to the cent; the charge counted would give 110.01.
+  it("is on the balance at the month's start, a charge before the payment left out (L-101)", () => {
     expect(
-      estimate(10_000_000, "2026-11-05", 12_000, [
-        ["2026-12-03", -1_000_000, "charge"],
-        ["2026-12-10", 300_000, "payment"],
+      estimate(10_000_500, "2026-11-15", 12_000, [
+        ["2026-12-10", -1_000_000, "charge"],
+        ["2026-12-15", 500_000, "payment"],
       ]),
-    ).toEqual({ interest: -110_000, escrow: 0 });
+    ).toEqual({ interest: -100_010, escrow: 0 });
   });
 
   // The real active plan's November estimate (T043, 2026-12-20): YNAB's figure is the balance
@@ -312,13 +330,14 @@ describe("a loan's payoff projection (FR-020, YR-50, Lab L-84 and L-89)", () => 
 describe("US6 review regressions", () => {
   it("counts earlier months' estimates, written or not, in a month's basis, as the balance update writes it (F3)", () => {
     const b = planFacts("2026-10").account("loan", "personalLoan");
-    b.transaction("loan", "2026-10-01", -10_000_000, null);
+    b.transaction("loan", "2026-10-01", -10_000_000, null, { payeeId: "starting" });
     for (const date of ["2026-10-20", "2026-11-20", "2026-12-10"]) {
       b.transaction("loan", date, 300_000, null, { debtTransactionType: "payment" });
     }
     const facts = b.build();
     const withTerms = {
       ...facts,
+      payees: [{ ...startingPayee }],
       accounts: facts.accounts.map((a) => ({
         ...a,
         loanDetails: {
