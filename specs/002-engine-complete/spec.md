@@ -504,7 +504,7 @@ nothing change.
 
 - **FR-017**: For each month the plan shows, the plan MUST compute Age of Money as YNAB does
   (Clarifications, as revised 2026-12-20 by YNAB's own figures): income is every inflow to a
-  budget cash account but a transfer from another; every other outflow from those accounts,
+  budget cash account but a transfer from another; every outflow from those accounts but a transfer to another,
   card payments included, spends it oldest first, a day's entries largest amount first; none
   until more than ten outflows have drawn from income, otherwise the mean age in days of the
   money spent by the last ten, rounded half up to a whole day (research R8, register YR-22).
@@ -520,7 +520,7 @@ nothing change.
   currency's step, and the month's escrow; a month without a payment has none (Lab L-84, L-103;
   YNAB's estimate on the active real plan, C-11 settled 2026-12-20; research R9). Recording a payment MUST write no transaction. Updating the loan's balance MUST
   write each month's estimate not yet written as an interest entry and, with escrow, an escrow
-  entry, dated the later of the month's first day and the starting balance's date and
+  entry, dated the later of the month's first day and the loan's opening entry's date and
   reconciled, before the adjustment (client code, matching YNAB's entries in the real plans).
   The migration carries YNAB's entries as they are.
 - **FR-020**: The plan MUST project a loan's payoff: months to payoff and date for a payment,

@@ -76,7 +76,7 @@ function monthEstimate(facts: PlanFacts, accountId: string, month: YearMonth): L
   // The month's opening balance (Lab L-103: a charge before the payment is left out; the real
   // active plan's estimate, T043), with the loan's opening entry when it falls in this month on
   // or before the payment (L-84: opened and paid the same day).
-  const opening = openingEntry(entries);
+  const opening = openingEntry(facts, entries);
   const monthStart = dayIn(month, 1);
   const before = sum(
     entries
@@ -99,16 +99,28 @@ function monthEstimate(facts: PlanFacts, accountId: string, month: YearMonth): L
 }
 
 /**
- * A loan's opening entry: its first, by date then entry order (decision 0005). YNAB opens every
- * account with its Starting Balance entry, a charge on a loan (L-103), so it is that one; an
- * opening entered in this app without that payee is found the same way (US8 review F1).
+ * A loan's opening entry: YNAB's Starting Balance entry when it has one (its debt type is a
+ * charge, L-103); otherwise its first entry that is no payment, by date then entry order
+ * (decision 0005), as a loan opened in this app (US8 review F1). A payment never opens a loan,
+ * and migrated ids carry no order, so a same-day payment is never taken for it (re-check).
  */
-function openingEntry<T extends { readonly date: IsoDate; readonly id: string }>(
-  entries: readonly T[],
-): T | undefined {
-  return [...entries].sort((a, b) =>
-    a.date < b.date ? -1 : a.date > b.date ? 1 : byId(a.id, b.id),
-  )[0];
+function openingEntry<
+  T extends {
+    readonly date: IsoDate;
+    readonly id: string;
+    readonly payeeId: string | null;
+    readonly debtTransactionType: string | null;
+  },
+>(facts: PlanFacts, entries: readonly T[]): T | undefined {
+  const starting = new Set(
+    facts.payees.filter((p) => p.kind === "startingBalance").map((p) => p.id),
+  );
+  return (
+    entries.find((t) => t.payeeId !== null && starting.has(t.payeeId)) ??
+    entries
+      .filter((t) => t.debtTransactionType !== "payment")
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : byId(a.id, b.id)))[0]
+  );
 }
 
 /** An estimate a loan's balance update writes as a reconciled entry (research R9). */
@@ -147,7 +159,7 @@ function walkEstimates(
   const entries = facts.transactions.filter((t) => t.accountId === accountId);
   const first = entries.map((t) => t.date).sort()[0];
   if (first === undefined) return { last: none, unwritten: [] };
-  const startedOn = openingEntry(entries)?.date;
+  const startedOn = openingEntry(facts, entries)?.date;
   const unwritten: UnwrittenEstimate[] = [];
   let current = facts;
   let estimate: LoanEstimate = none;

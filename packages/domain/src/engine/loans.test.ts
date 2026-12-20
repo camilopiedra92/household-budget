@@ -351,6 +351,62 @@ describe("US8 review regressions", () => {
   });
 });
 
+describe("US8 re-check regressions", () => {
+  /** A loan at 12% opened and paid on one day, its ids chosen so the payment sorts first. */
+  function sameDay(openingPayee: string | null, sameDayCharge = false) {
+    const b = planFacts("2026-12").account("loan", "personalLoan");
+    b.transaction("loan", "2026-12-12", -10_000_000, null, {
+      id: "z-opening",
+      payeeId: openingPayee,
+      debtTransactionType: "charge",
+    });
+    if (sameDayCharge) {
+      b.transaction("loan", "2026-12-12", -1_000_000, null, {
+        id: "b-charge",
+        debtTransactionType: "charge",
+      });
+    }
+    b.transaction("loan", "2026-12-12", 300_000, null, {
+      id: "a-payment",
+      debtTransactionType: "payment",
+    });
+    const facts = b.build();
+    return {
+      ...facts,
+      payees: [startingPayee],
+      accounts: facts.accounts.map((a) => ({
+        ...a,
+        loanDetails: {
+          interestRates: { [isoDate("2026-12-01")]: 12_000 },
+          minimumPayments: {},
+          escrowAmounts: {},
+        },
+      })),
+    };
+  }
+
+  it("takes YNAB's Starting Balance entry as the opening, whatever the ids' order (L-84)", () => {
+    expect(loanInterest(sameDay("starting"), "loan", yearMonth("2026-12"))).toEqual({
+      interest: -100_000,
+      escrow: 0,
+    });
+  });
+
+  it("takes the Starting Balance entry over a charge on its day that sorts first", () => {
+    expect(loanInterest(sameDay("starting", true), "loan", yearMonth("2026-12"))).toEqual({
+      interest: -100_000,
+      escrow: 0,
+    });
+  });
+
+  it("never takes a payment as the opening when no entry carries that payee", () => {
+    expect(loanInterest(sameDay(null), "loan", yearMonth("2026-12"))).toEqual({
+      interest: -100_000,
+      escrow: 0,
+    });
+  });
+});
+
 describe("US6 review regressions", () => {
   it("counts earlier months' estimates, written or not, in a month's basis, as the balance update writes it (F3)", () => {
     const b = planFacts("2026-10").account("loan", "personalLoan");
