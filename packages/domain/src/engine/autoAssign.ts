@@ -16,7 +16,7 @@ import { accountBalances } from "./accountBalances.ts";
 import { categoryFlows } from "./activity.ts";
 import { neededBy, SATURDAY } from "./neededBy.ts";
 import { categoryAverages, type CategoryAverages } from "./averages.ts";
-import { monthFigures, type CategoryMonth } from "./monthFigures.ts";
+import { monthFigures, type CategoryMonth, openedThrough } from "./monthFigures.ts";
 import { upcoming } from "./schedules.ts";
 import { targetFigures, WEEKLY, type TargetFigures } from "./targets.ts";
 
@@ -416,7 +416,8 @@ export function autoAssignProposal(
   option: AutoAssignOption,
   scope: AutoAssignScope,
 ): AutoAssignProposal {
-  const figures = monthFigures(facts, today);
+  // A month past the plan's last proposes as its figures show it (YR-36, review 6).
+  const figures = monthFigures(openedThrough(facts, month), today);
   const result = figures.months.find((m) => m.month === month);
   const ctx: Context = {
     facts,

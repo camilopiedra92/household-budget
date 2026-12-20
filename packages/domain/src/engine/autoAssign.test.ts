@@ -9,6 +9,7 @@ import {
   type AutoAssignScope,
 } from "./autoAssign.ts";
 import { planFacts } from "./facts-builder.ts";
+import { targetFigures } from "./targets.ts";
 
 const today = isoDate("2026-12-15");
 const december = yearMonth("2026-12");
@@ -529,5 +530,21 @@ describe("the options auto-assign offers for a scope (T029 review F1, client VK)
     const one = { kind: "categories", categoryIds: ["a"] } as const;
     expect(autoAssignOffers(facts, one)).toContain("spentLastMonth");
     expect(autoAssignOffers(facts, one)).not.toContain("paidLastMonth");
+  });
+});
+
+describe("a month past the plan's last (feature 002 review 6, YR-36)", () => {
+  it("proposes what targetFigures reports underfunded, as assign opens that month", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .categoryNamed("a")
+      .target("a", { amount: 100_000 })
+      .transaction("checking", "2026-12-01", 1_000_000, "rta")
+      .build();
+    const month = yearMonth("2027-03");
+    expect(targetFigures(facts, today, month).get("a")?.appsUnderfunded).toBe(100_000);
+    expect(
+      autoAssignProposal(facts, today, month, "underfunded", { kind: "month" }).changes,
+    ).toEqual([{ categoryId: "a", assigned: 100_000, delta: 100_000 }]);
   });
 });

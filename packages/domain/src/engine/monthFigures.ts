@@ -60,6 +60,16 @@ const later = (a: YearMonth, b: YearMonth): YearMonth => (a > b ? a : b);
 const earlier = (a: YearMonth, b: YearMonth): YearMonth => (a < b ? a : b);
 
 /**
+ * The facts as seen from a month past the plan's last: that month opened, as viewing or
+ * assigning in it opens it (register YR-36), so every figure reaches it.
+ */
+export function openedThrough(facts: PlanFacts, month: YearMonth): PlanFacts {
+  return month > facts.plan.lastMonth
+    ? { ...facts, plan: { ...facts.plan, lastMonth: month } }
+    : facts;
+}
+
+/**
  * Range (research R8): from the earliest of the plan's first month, first transaction and
  * first assignment, to the month after the later of today's month and the plan's last month,
  * the furthest month anyone has assigned in (register YR-36, Lab L-46 to L-48, 2026-12-12).

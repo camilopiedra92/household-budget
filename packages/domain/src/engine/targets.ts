@@ -2,7 +2,7 @@ import { add, neg, sub, sum, ZERO, type Money } from "../money/money.ts";
 import { stepOf } from "../money/precision.ts";
 import { ceilMonths, ceilToStep, floorPercent } from "../money/rounding.ts";
 import { accountBalances } from "./accountBalances.ts";
-import { monthFigures } from "./monthFigures.ts";
+import { monthFigures, openedThrough } from "./monthFigures.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
 import {
   addMonths,
@@ -301,10 +301,9 @@ export function targetFigures(
   today: IsoDate,
   month: YearMonth,
 ): Map<string, TargetFigures> {
-  // Figures reach the viewed month even past the plan's last month.
-  const extended =
-    month > facts.plan.lastMonth ? { ...facts, plan: { ...facts.plan, lastMonth: month } } : facts;
-  const months = new Map(monthFigures(extended, today).months.map((r) => [r.month, r]));
+  const months = new Map(
+    monthFigures(openedThrough(facts, month), today).months.map((r) => [r.month, r]),
+  );
   const step = stepOf(facts.plan.currencyDecimals);
   const cardOf = new Map(
     facts.categories
