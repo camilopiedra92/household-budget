@@ -148,6 +148,17 @@ describe("engine speed for feature 002 (plan.md performance goals)", { tags: ["b
     ["ageOfMoney (every month)", () => ageOfMoney(facts, today)],
   ];
 
+  it("gives every Function real work on this plan", () => {
+    expect(targetFigures(facts, today, month).size).toBe(78);
+    expect(dueOccurrences(facts, today).length).toBeGreaterThan(40);
+    expect(upcoming(facts, today, month).size).toBeGreaterThan(0);
+    expect(
+      autoAssignProposal(facts, today, month, "underfunded", { kind: "month" }).changes.length,
+    ).toBeGreaterThan(0);
+    expect(loanInterest(facts, "loan", month).interest).toBeLessThan(0);
+    expect([...ageOfMoney(facts, today).values()].some((age) => age !== null)).toBe(true);
+  });
+
   it.each(cases)("%s in under one second", (_name, run) => {
     expect(medianMs(run)).toBeLessThan(1000);
   });
