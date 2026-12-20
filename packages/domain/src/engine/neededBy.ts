@@ -22,7 +22,8 @@ const nextWeekday = (date: IsoDate, weekday: number): IsoDate =>
  * `calculateCurrentGoalPeriod`'s `goalFinishDate`, `wrapper.pretty.js:140275`), counted from
  * `from`: the month's end for monthly savings; a monthly target's day, else the month's end;
  * an undated weekly target's next weekday; a dated one's due date rolled forward, by whole
- * cadences of weeks for a weekly one; an undated one the month's first day.
+ * cadences of weeks for a weekly one; an undated one the month's first day. Register YR-19 and
+ * YR-45: auto-assign orders by it, as Lab L-90 observed (A and D before B, by date).
  */
 export function neededBy(target: RowOf<"Target">, month: YearMonth, from: IsoDate): IsoDate {
   const first = dayIn(month, 1);

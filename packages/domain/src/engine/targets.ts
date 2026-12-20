@@ -295,7 +295,13 @@ function figuresOf(
   return { ...result, appsUnderfunded: snoozed ? ZERO : apps.underfunded, snoozed };
 }
 
-/** Every target's figures for a month, keyed by category (contracts/functions.md). */
+/**
+ * Every target's figures for a month, keyed by category (contracts/functions.md; FR-008 to
+ * FR-010, research R3;
+ * [Getting started with targets](https://support.ynab.com/en_us/getting-started-with-targets-ryAEP08xC),
+ * [Snooze a target](https://support.ynab.com/en_us/snooze-a-target-HyS4E5rZT); register YR-19,
+ * YR-42 to YR-44 and YR-51).
+ */
 export function targetFigures(
   facts: PlanFacts,
   today: IsoDate,

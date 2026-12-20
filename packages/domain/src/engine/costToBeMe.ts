@@ -29,8 +29,8 @@ function isMonthlyUndated(target: RowOf<"Target">): boolean {
 }
 
 /**
- * A month's total of targets as YNAB's client computes Cost to Be Me (R4; the support article
- * gives no formula; Lab L-87 and L-90 agree on what counts): snoozes ignored, hidden categories
+ * A month's total of targets as YNAB's client computes Cost to Be Me (R4, register YR-43 and
+ * YR-52; the support article gives no formula; Lab L-87 and L-90 agree on what counts): snoozes ignored, hidden categories
  * and targets not yet valid left out; a monthly refill counts its full amount, a weekly target
  * its amount per weekday, any other its need this month.
  */
