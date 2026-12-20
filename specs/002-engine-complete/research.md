@@ -340,12 +340,25 @@ plans' oracle re-checks the figures the API publishes (R11).
     property-tested).
   - The public API does not publish averages; they are proven by acceptance tests and, read
     locally only, against the analysis's YNAB-derived values (R11).
-- **Age of Money** (level A, 11 of 11 months against YNAB, settled for the analysis's plan;
-  conflict with the support article on transfers; the real plans' `age_of_money` settles it):
-  - pool: inflows to budget cash accounts categorised to Ready to Assign; a transfer between
-    budget accounts is not income (it has no such category);
-  - outflows: every negative amount in those accounts, transfers and card payments included,
-    in order of date, then entry order (decision 0005);
+- **Age of Money** (the analysis's level-A rule, then the real plans' `age_of_money`, T043,
+  2026-12-20):
+  - pool: every inflow to a budget cash account but a transfer from another, refunds and a
+    tracking account's transfers in included;
+  - outflows: every negative amount in those accounts but a transfer to another, card payments
+    included, in order of date, a day's income first, then entry order (decision 0005);
+  - why: the analysis's plan held only Ready to Assign income and no transfer between cash
+    accounts, so its 11 of 11 could not tell these apart. On the real plans its rule matched 2
+    of 55 (archived) and 2 of 12 (active) months; this one matches 35 and 6, and keeps the
+    analysis's compared months. Variants measured and rejected: Ready to Assign income alone
+    (28 and 3), transfers between cash accounts spent (2 and 2), entry order within a day (28
+    and 6), every transfer left out (6 and 1), a tracking account's transfers in not income
+    (35 and 4), split parts as outflows (23 and 6), outflows grouped by day, ages rounded
+    first, unapproved or uncleared entries left out (no better);
+  - not explained (owner's list): the remaining months, mostly 1 to 6 days older in YNAB, and
+    figures that are not a function of the plan's entries: the archived plan, with no entry
+    after 2026-03, holds March's figure to May, drops 21 days in June, and has none from
+    August. YNAB's server computes the figure (its client only reads it), apparently when it
+    last recalculated each month;
   - each outflow draws oldest first; its age is the amount-weighted mean of the days its money
     waited, kept as an exact fraction; an outflow that draws nothing adds no age;
   - a month's figure: none until more than ten outflows have drawn from income (more than ten

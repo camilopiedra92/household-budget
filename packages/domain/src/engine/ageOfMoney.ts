@@ -9,14 +9,16 @@ const WINDOW = 10;
 /**
  * Each month's Age of Money, in days, or null where YNAB shows none (FR-017, research R8;
  * [Age of Money](https://support.ynab.com/en_us/age-of-money-H1ZS84W1s); analysis doc 03 §9,
- * level A, 11 of 11 months against YNAB; register YR-22). Income is a Ready to Assign inflow to
- * a budget cash account; every outflow from those accounts, transfers and card payments
- * included, spends the oldest income first. Its age is the days that money waited, weighted
- * by amount; an outflow that finds no income left has none. A month's figure is the mean of
- * the last ten ages up to its end, rounded half up to a whole day.
+ * level A; register YR-22). Income is every inflow to a budget cash account but a transfer from
+ * another; every outflow from those accounts but a transfer to another, card payments included,
+ * spends the oldest income first, a day's income before its outflows. Its age is the days that
+ * money waited, weighted by amount; an outflow that finds no income left has none. A month's
+ * figure is the mean of the last ten ages up to its end, rounded half up to a whole day.
  *
- * Conflict: the support article leaves transfers out; the level-A rule, which matched YNAB's
- * own figures, counts them until the real plans' `age_of_money` settles it (T043).
+ * The real plans' `age_of_money` decided what the analysis's plan could not, which held only
+ * Ready to Assign income and no transfer between cash accounts (T043, 2026-12-20): 35 of 55
+ * and 6 of 12 months agree, where the analysis's rule (Ready to Assign income, transfers
+ * spent, a day in entry order) gave 2 and 2; the analysis's 10 compared months still agree.
  */
 export function ageOfMoney(facts: PlanFacts): ReadonlyMap<YearMonth, number | null> {
   const cash = new Set(
@@ -24,12 +26,19 @@ export function ageOfMoney(facts: PlanFacts): ReadonlyMap<YearMonth, number | nu
       .filter((a) => isOnBudget(a.type) && !creditAccountTypes.includes(a.type))
       .map((a) => a.id),
   );
-  const readyToAssign = facts.categories.find((c) => c.kind === "readyToAssignInflow")?.id;
-  // A day's entries in entry order (decision 0005), so an outflow entered before the day's
-  // income finds none of it.
+  // Money moved between two cash accounts neither earns nor spends.
   const entries = facts.transactions
-    .filter((t) => cash.has(t.accountId))
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : byId(a.id, b.id)));
+    .filter(
+      (t) =>
+        cash.has(t.accountId) && (t.transferAccountId === null || !cash.has(t.transferAccountId)),
+    )
+    .sort(
+      (a, b) =>
+        (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) ||
+        // A day's income first, then its entries in entry order (decision 0005).
+        Number(b.amount > 0) - Number(a.amount > 0) ||
+        byId(a.id, b.id),
+    );
 
   const pool: { readonly date: IsoDate; left: bigint }[] = [];
   let oldest = 0;
@@ -40,9 +49,9 @@ export function ageOfMoney(facts: PlanFacts): ReadonlyMap<YearMonth, number | nu
     for (; next < entries.length; next += 1) {
       const t = entries[next];
       if (t === undefined || monthOf(t.date) > month) break;
-      if (t.amount > 0 && t.categoryId === readyToAssign) {
+      if (t.amount > 0) {
         pool.push({ date: t.date, left: BigInt(t.amount) });
-      } else if (t.amount < 0) {
+      } else {
         let need = -BigInt(t.amount);
         let drawn = 0n;
         let dayWeighted = 0n;
