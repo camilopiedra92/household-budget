@@ -226,7 +226,9 @@ function monthOfTarget(
       overallLeft: left,
       underfunded: ZERO,
       percentageComplete,
-      expectedCompletion: left > 0 && assigned > 0 ? ceilMonths(left, assigned) : monthsLeft,
+      // With no pace to project from, 0 (the analysis's level-A rule; both real plans' months
+      // to budget, 38 of 38 such cells, 2026-12-20, T043).
+      expectedCompletion: left > 0 && assigned > 0 ? ceilMonths(left, assigned) : 0,
     };
   }
   const weighted =

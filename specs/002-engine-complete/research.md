@@ -168,8 +168,11 @@ plans' oracle re-checks the figures the API publishes (R11).
 - **Percentage complete**: savings, debt and needed for spending: funded / effective target; a
   card's pay-off target: funded / (left + funded); balance kinds: available / target. Each is
   floored to a whole percent and clamped to 0..100; a zero denominator gives 0.
-- **Expected completion** (not published by the API): an undated balance target with left > 0
-  and assigned > 0: `ceil(left / assigned)` months; otherwise `C`.
+- **Expected completion**: an undated balance target with left > 0 and assigned > 0:
+  `ceil(left / assigned)` months; otherwise 0 (the analysis's level-A rule). The API publishes
+  it as `goal_months_to_budget`, which equals C for every other kind: both real plans' undated
+  balance targets give 0 in 38 of 38 cells without a pace and the pace in the one with it
+  (T043, 2026-12-20), where this research first said C.
 - **Creation-month gate**: before the creation date's month the target has no figures, and it
   does not count in that month's total of targets. YNAB's API gives every figure null there
   (Lab, 2026-12-12: L-88 R, created 2027-01-01, read in December: percentage, months to

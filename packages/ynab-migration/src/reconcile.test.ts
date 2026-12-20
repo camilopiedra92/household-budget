@@ -515,6 +515,27 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
     expect(comparePublished(ours, read(), today)).toEqual([]);
   });
 
+  it("reads months to budget as the expected completion: an undated balance target's pace", () => {
+    // 1,000 to hold, 40 held after November's 150 assigned and 110 spent: 960 left at 150 a
+    // month is 7 months, where the period's months left would be 1 (both real plans, T043).
+    const balance = {
+      goal_type: "TB",
+      goal_target: 1_000_000,
+      goal_cadence: null,
+      goal_cadence_frequency: null,
+      goal_target_month: null,
+      goal_months_to_budget: 7,
+    };
+    const withBalance = read((p) => {
+      const food = p.categories?.find((c) => c.id === id(23));
+      if (food === undefined) throw new Error("no food");
+      Object.assign(food, balance);
+      Object.assign(monthCategory(p), balance);
+    });
+    const differences = comparePublished(migrated(withBalance), withBalance, today);
+    expect(differences.filter((d) => d.figure === "monthsToBudget")).toEqual([]);
+  });
+
   it.each([
     ["goal_months_to_budget", 2, "monthsToBudget", "1"],
     ["goal_under_funded", 5_000, "underfunded", "0"],

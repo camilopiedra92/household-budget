@@ -544,7 +544,10 @@ export function comparePublished(
           stored.get(categoryId)?.dueDate,
         ],
         // Before the creation month YNAB publishes null and the engine no figures (US1-AS9).
-        ["monthsToBudget", c?.goal_months_to_budget, o?.monthsLeft],
+        // The API's months to budget is YNAB's expected completion: the months left for every
+        // kind but an undated balance target, where it is the pace, 0 without one (both real
+        // plans, 39 of 39 such cells, T043; the sync payload has no other such field).
+        ["monthsToBudget", c?.goal_months_to_budget, o?.expectedCompletion],
         ["overallFunded", c?.goal_overall_funded, o?.overallFunded],
         ["overallLeft", c?.goal_overall_left, o?.overallLeft],
         // The API's underfunded, not the apps' (R3).

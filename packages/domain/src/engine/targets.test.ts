@@ -387,7 +387,7 @@ describe("percentage complete, expected completion and the creation-month gate (
     expect(figures(facts, "2026-12-29", "2026-12")).toMatchObject({ percentageComplete: 0 });
   });
 
-  it("expects an undated balance target in ceil(left / assigned) months, otherwise in C", () => {
+  it("expects an undated balance target in ceil(left / assigned) months, otherwise in 0", () => {
     const facts = planFacts("2027-01")
       .categoryNamed("food")
       .assign("food", "2027-01", 300_000)
@@ -400,10 +400,11 @@ describe("percentage complete, expected completion and the creation-month gate (
       .build();
     // 700 left at 300 a month: three months.
     expect(figures(facts, "2027-01-05", "2027-01").expectedCompletion).toBe(3);
-    // Nothing assigned in February: C, the month itself.
-    expect(figures(facts, "2027-01-05", "2027-02").expectedCompletion).toBe(1);
+    // Nothing assigned in February: no pace to project from, so 0 (the analysis's level-A
+    // rule; both real plans' months to budget, 38 of 38 such cells, T043).
+    expect(figures(facts, "2027-01-05", "2027-02").expectedCompletion).toBe(0);
     expect(figures(balance("2027-06-30"), "2027-01-05", "2027-01").expectedCompletion).toBe(6);
-    // Money taken out this month: no pace to project from, so C.
+    // Money taken out this month: no pace to project from, so 0.
     const withdrawn = planFacts("2026-12")
       .categoryNamed("food")
       .assign("food", "2026-12", 500_000)
@@ -415,8 +416,8 @@ describe("percentage complete, expected completion and the creation-month gate (
         cadenceFrequency: null,
       })
       .build();
-    expect(figures(withdrawn, "2027-01-05", "2027-01").expectedCompletion).toBe(1);
-    // Met this month: nothing left to pace, so C.
+    expect(figures(withdrawn, "2027-01-05", "2027-01").expectedCompletion).toBe(0);
+    // Met this month: nothing left to pace, so 0.
     const met = planFacts("2027-01")
       .categoryNamed("food")
       .assign("food", "2027-01", 1_000_000)
@@ -427,7 +428,7 @@ describe("percentage complete, expected completion and the creation-month gate (
         cadenceFrequency: null,
       })
       .build();
-    expect(figures(met, "2027-01-05", "2027-01").expectedCompletion).toBe(1);
+    expect(figures(met, "2027-01-05", "2027-01").expectedCompletion).toBe(0);
   });
 
   it("publishes no figures before the creation month, as YNAB's API gives null there (US1-AS9)", () => {
