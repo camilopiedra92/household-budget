@@ -1,6 +1,7 @@
+import { monthRange } from "./monthFigures.ts";
 import { addR, rational, roundHalfUpDays, type Rational } from "../money/rounding.ts";
 import { creditAccountTypes, isOnBudget, type PlanFacts } from "../ontology/objects.ts";
-import { addMonths, daysBetween, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
+import { daysBetween, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
 import { byId } from "./entryOrder.ts";
 
 /** YNAB averages the last ten ages, and shows none until more than ten (analysis doc 03 §9). */
@@ -17,12 +18,15 @@ const WINDOW = 10;
  * figure is the mean of the last ten ages up to its end, rounded half up to a whole day.
  *
  * The real plans' `age_of_money` decided what the analysis's plan could not, which held only
- * Ready to Assign income and no transfer between cash accounts (T043, 2026-12-20): 48 of 55
- * and 12 of 12 months agree, where the analysis's rule (Ready to Assign income, transfers
+ * Ready to Assign income and no transfer between cash accounts (T043, 2026-12-20): 48 of 56
+ * and 13 of 13 months agree, where the analysis's rule (Ready to Assign income, transfers
  * spent, a day in entry order) gave 2 and 2; the analysis's 10 compared months still agree.
- * The archived plan's other 7 are no function of its entries (research R8).
+ * The archived plan's other 8 are no function of its entries (research R8).
  */
-export function ageOfMoney(facts: PlanFacts): ReadonlyMap<YearMonth, number | null> {
+export function ageOfMoney(
+  facts: PlanFacts,
+  today: IsoDate,
+): ReadonlyMap<YearMonth, number | null> {
   const cash = new Set(
     facts.accounts
       .filter((a) => isOnBudget(a.type) && !creditAccountTypes.includes(a.type))
@@ -48,7 +52,8 @@ export function ageOfMoney(facts: PlanFacts): ReadonlyMap<YearMonth, number | nu
   const ages: Rational[] = [];
   const result = new Map<YearMonth, number | null>();
   let next = 0;
-  for (let month = facts.plan.firstMonth; month <= facts.plan.lastMonth;) {
+  // Every month the plan shows, as every other figure (YR-36).
+  for (const month of monthRange(facts, today)) {
     for (; next < entries.length; next += 1) {
       const t = entries[next];
       if (t === undefined || monthOf(t.date) > month) break;
@@ -75,7 +80,6 @@ export function ageOfMoney(facts: PlanFacts): ReadonlyMap<YearMonth, number | nu
     } else {
       result.set(month, null);
     }
-    month = addMonths(month, 1);
   }
   return result;
 }

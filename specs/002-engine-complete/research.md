@@ -349,15 +349,16 @@ plans' oracle re-checks the figures the API publishes (R11).
     smallest outflow), equal amounts in entry order (decision 0005);
   - why: the analysis's plan held only Ready to Assign income and no transfer between cash
     accounts, so its 11 of 11 could not tell these apart. On the real plans its rule matched 2
-    of 55 (archived) and 2 of 12 (active) months; this one matches 48 and 12, and keeps the
-    analysis's compared months. Variants measured and rejected (archived, active): Ready to
+    of 55 (archived) and 2 of 12 (active) months; this one matches 48 of 56 and 13 of 13, and keeps the
+    analysis's compared months. A month's figure exists for every month the plan shows, to the
+    month after the later of today's and its last, as every figure (YR-36). Variants measured and rejected (archived, active): Ready to
     Assign income alone (28, 3), transfers between cash accounts spent (2, 2), a day in entry
     order (28, 6), a day's outflows largest first (26, 5), every transfer left out (6, 1), a
     tracking account's transfers in not income (35, 4), starting balances not income, as the
     support article says (16, 2), split parts as outflows (23, 6), outflows grouped by day,
     ages rounded first, unapproved or uncleared entries left out (no better);
   - not a function of the entries (open conflict C-21, owner's list): the archived plan's
-    other 7 months. With no entry after 2026-03, YNAB holds March's figure to May, drops 21
+    other months, June 2026 on (8 once the month after the last is compared). With no entry after 2026-03, YNAB holds March's figure to May, drops 21
     days in June, keeps it in July, and has none from August. YNAB's server computes the
     figure (its client only reads it), apparently whenever it last recalculated each month;
   - each outflow draws oldest first; its age is the amount-weighted mean of the days its money
@@ -408,22 +409,19 @@ plans' oracle re-checks the figures the API publishes (R11).
     20.00), and once per month (a second payment left it unchanged). The hypothesis "none in
     the loan's first month" was wrong. YNAB's API `balance` includes the month's estimates as
     uncleared; `cleared_balance` does not, so the reconciliation compares a loan's balance with
-    them added. Rounding (US6 review F2, 2026-12-20): the interest's size is rounded to the
-    milliunit, a tie up, then made an outflow (2.5 → −3), as the client's `Math.round` on the
-    positive `debtEstimatedInterestPaid` (`wrapper.pretty.js:135878`) written negated
-    (:211757); exact in `BigInt`; the Lab amounts were whole, so the tie is untested. Each
-    month's basis counts the earlier months' estimates, written or not (review F3), so the
-    month's figure equals the entry a balance update writes. The entries are written at their months' terms
-    before the adjustment is measured, so the balance ends at the lender's figure (kept ours
-    where YNAB re-estimated after measuring, L-89). Open conflict C-11, still open after T034
-    (2026-12-20): the real auto loan's four interest entries, compared locally and as ratios
-    only, are 0.91 to 1.00 times this figure; no other basis tested reproduces
-    them (the balance after the first payment or at month end: 2.49 to 0.99; daily accrual over
-    the month or the month before, 365 or 360 days: 0.43 to 4.59; leaving the loan's monthly
-    charges out: 0.91 to 1.06), and none is exact to the milliunit. The entries carry
-    sub-unit milliunits, so YNAB rounds to the milliunit, as built. The Lab's exact rule
-    stands; the migration carries YNAB's real entries as facts, so the plans' figures do not
-    depend on it.
+    them added. Basis and rounding (T043, 2026-12-20, the active real plan's November
+    estimate, YNAB's own figure): the balance at the start of the first payment's day, a
+    starting balance entered that day included (the one loan entry with no debt type, YR-38;
+    L-84's same-day opening), the day's charges not; the interest rounded to the currency's
+    step, a tie up, then made an outflow. This reproduces YNAB's figure to the milliunit; the
+    day's charges counted gave 0.992 of it, and milliunit rounding 3 milliunits off (the figure
+    is a whole cent). YNAB's client only copies the server's estimate (`Math.round` at
+    `wrapper.pretty.js:135878` serialises it), so it does not decide the rounding. Not
+    decided by one observation: floor against half up at the step (both match), and the
+    balance at the month's start against the payment's day (both match): a Lab loan of
+    10,000.50 at 12% (100.005 exact) and one with a charge between the 1st and the payment
+    would settle them (owner's list). The interest entries the household wrote by hand are
+    the bank's figures and follow no rule of YNAB's (C-11).
   - "Update Balance" (Lab L-84, L-89; register YR-49): every entry of the loan becomes
     reconciled and the month's estimate shows as reconciled interest; the adjustment has debt
     type `balanceAdjustment`, no category, the payee and memo of R10. Whether that interest

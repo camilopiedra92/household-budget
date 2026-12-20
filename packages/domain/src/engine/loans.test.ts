@@ -102,6 +102,17 @@ describe("a loan's monthly estimate of interest and escrow (FR-019, YR-47, Lab L
     ).toEqual({ interest: -110_000, escrow: 0 });
   });
 
+  // The real active plan's November estimate (T043, 2026-12-20): YNAB's figure is the balance
+  // before the payment's day × rate / 12 exactly, leaving out the charge entered that day.
+  it("leaves out a charge entered on the first payment's day", () => {
+    expect(
+      estimate(10_000_000, "2026-11-05", 12_000, [
+        ["2026-12-10", -1_000_000, "charge"],
+        ["2026-12-10", 300_000, "payment"],
+      ]),
+    ).toEqual({ interest: -100_000, escrow: 0 });
+  });
+
   it("adds a mortgage's escrow beside its interest (L-84: 1,000 at 6% with escrow 20)", () => {
     expect(
       estimate(1_000_000, "2026-11-05", 6_000, [["2026-12-12", 100_000, "payment"]], {
@@ -111,11 +122,19 @@ describe("a loan's monthly estimate of interest and escrow (FR-019, YR-47, Lab L
     ).toEqual({ interest: -5_000, escrow: -20_000 });
   });
 
-  it("rounds the interest's size to the milliunit, a tie up, then makes it an outflow (review F2)", () => {
-    // 250 milliunits owed at 12%: 2.5, rounded to 3 as the client's Math.round on the positive
-    // estimate (wrapper.pretty.js:135878), written as −3 (:211757).
-    expect(estimate(250, "2026-11-05", 12_000, [["2026-12-10", 100, "payment"]])).toEqual({
-      interest: -3,
+  // The real active plan's November estimate (T043, 2026-12-20) is a whole cent of its COP,
+  // as the exact figure rounded to the currency's step; to the milliunit it is 3 off.
+  it("rounds the interest to the currency's step", () => {
+    expect(
+      estimate(10_000_200, "2026-11-05", 12_000, [["2026-12-10", 300_000, "payment"]]),
+    ).toEqual({ interest: -100_000, escrow: 0 });
+  });
+
+  it("rounds the interest's size to the step, a tie up, then makes it an outflow (review F2)", () => {
+    // 500 milliunits owed at 12%: 5, half the cent's step, rounded up to 10 on the positive
+    // estimate, written as −10 (:211757).
+    expect(estimate(500, "2026-11-05", 12_000, [["2026-12-10", 100, "payment"]])).toEqual({
+      interest: -10,
       escrow: 0,
     });
   });

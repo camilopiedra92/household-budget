@@ -524,7 +524,7 @@ export function comparePublished(
   }
 
   const stored = new Map(facts.targets.map((t) => [t.categoryId, t]));
-  const ages = ageOfMoney(facts);
+  const ages = ageOfMoney(facts, today);
   for (const m of (ynabPlan.months ?? []).filter((x) => !x.deleted)) {
     const month = yearMonth(m.month.slice(0, 7));
     const figures = targetFigures(facts, today, month);

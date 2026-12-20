@@ -1,3 +1,4 @@
+import { stepOf } from "../money/precision.ts";
 import { money, neg, sum, ZERO, type Money } from "../money/money.ts";
 import { ceilRationalToStep, rational, roundHalfUpToStep } from "../money/rounding.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
@@ -74,14 +75,15 @@ function monthEstimate(facts: PlanFacts, accountId: string, month: YearMonth): L
     .map((t) => t.date)
     .sort()[0];
   if (firstPayment === undefined) return { interest: ZERO, escrow: ZERO };
-  // The balance before the first payment: every earlier entry, and that day's other entries,
-  // but not the month's own interest and escrow, which this estimate is.
+  // The balance at the start of the first payment's day: every earlier entry, and a starting
+  // balance entered that day (the one loan entry with no debt type, YR-38), but not the day's
+  // charges (the real active plan's estimate, T043) nor the month's own interest and escrow,
+  // which this estimate is.
   const before = sum(
     entries
       .filter(
         (t) =>
-          (t.date < firstPayment ||
-            (t.date === firstPayment && t.debtTransactionType !== "payment")) &&
+          (t.date < firstPayment || (t.date === firstPayment && t.debtTransactionType === null)) &&
           !(
             monthOf(t.date) === month &&
             (t.debtTransactionType === "interest" || t.debtTransactionType === "escrow")
@@ -94,7 +96,13 @@ function monthEstimate(facts: PlanFacts, accountId: string, month: YearMonth): L
   const interest =
     terms.interestRate === null
       ? ZERO
-      : neg(roundHalfUpToStep(rational(-BigInt(before) * BigInt(terms.interestRate), MONTHLY), 1));
+      : // To the currency's step, as YNAB's figure for the real active plan (T043); a tie up.
+        neg(
+          roundHalfUpToStep(
+            rational(-BigInt(before) * BigInt(terms.interestRate), MONTHLY),
+            stepOf(facts.plan.currencyDecimals),
+          ),
+        );
   return { interest, escrow: neg(terms.escrowAmount ?? ZERO) };
 }
 
