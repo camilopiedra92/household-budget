@@ -1,7 +1,14 @@
-import { neg, sum, ZERO, type Money } from "../money/money.ts";
-import { rational, roundHalfUpToStep } from "../money/rounding.ts";
+import { money, neg, sum, ZERO, type Money } from "../money/money.ts";
+import { ceilRationalToStep, rational, roundHalfUpToStep } from "../money/rounding.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
-import { addMonths, dayIn, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
+import {
+  addMonths,
+  dayIn,
+  monthOf,
+  monthsBetween,
+  type IsoDate,
+  type YearMonth,
+} from "../time/time.ts";
 
 export type LoanDetails = NonNullable<RowOf<"Account">["loanDetails"]>;
 
@@ -159,5 +166,185 @@ function entryRow(accountId: string, planId: string, e: UnwrittenEstimate) {
     approved: true,
     debtTransactionType: e.debtTransactionType,
     flagColor: null,
+  };
+}
+
+// Payoff (FR-020; research R9; register YR-50, Lab L-84 and L-89) mirrors YNAB's client
+// amortisation (`fy`, `gy` and the payment-for-count closed form, `wrapper.pretty.js:142489-142610`)
+// without its floats: r = rate / 1,200,000 a month, exact as a fraction; the payment count is
+// c = ln(P / (P − B·r)) / ln(1 + r), taken to 60 digits in fixed point, so every device gives
+// the same months and interest. Months are ⌈c⌉; interest is c·P − B rounded half toward +∞.
+
+const MONTHLY = 1_200_000n;
+const SCALE = 10n ** 60n;
+
+/** ln(num / den)·SCALE for num ≥ den > 0, truncated: atanh's series after halving into [1, 2). */
+function lnScaled(num: bigint, den: bigint): bigint {
+  let twos = 0n;
+  let d = den;
+  while (num >= 2n * d) {
+    d *= 2n;
+    twos += 1n;
+  }
+  return 2n * atanhScaled(num - d, num + d) + (twos === 0n ? 0n : twos * LN2);
+}
+
+/** atanh(p / q)·SCALE for 0 ≤ p / q ≤ 1/3: Σ y^(2k+1) / (2k+1), each term a digit smaller. */
+function atanhScaled(p: bigint, q: bigint): bigint {
+  const y = (p * SCALE) / q;
+  const y2 = (y * y) / SCALE;
+  let total = 0n;
+  let power = y;
+  for (let k = 1n; power !== 0n; k += 2n) {
+    total += power / k;
+    power = (power * y2) / SCALE;
+  }
+  return total;
+}
+
+const LN2 = 2n * atanhScaled(1n, 3n);
+
+/** The month's interest on a balance, as the client's `gy`: rounded half toward +∞. */
+function monthInterest(balance: bigint, rate: number): bigint {
+  return BigInt(roundHalfUpToStep(rational(balance * BigInt(rate), MONTHLY), 1));
+}
+
+type Amortisation =
+  | { readonly kind: "paidOff"; readonly payments: number; readonly interest: bigint }
+  | { readonly kind: "never"; readonly reason: "constant" | "infinite" };
+
+/** Payments of `payment` a month until `balance` is paid off: the client's `fy` (F = 0). */
+function amortise(balance: bigint, rate: number, payment: bigint): Amortisation {
+  if (balance <= 0n) return { kind: "paidOff", payments: 0, interest: 0n };
+  const first = monthInterest(balance, rate);
+  if (payment >= balance + first) return { kind: "paidOff", payments: 1, interest: first };
+  if (rate === 0) {
+    if (payment <= 0n) return { kind: "never", reason: "infinite" };
+    return { kind: "paidOff", payments: Number((balance + payment - 1n) / payment), interest: 0n };
+  }
+  // P − B·r, scaled by 1,200,000: 0 is the client's Constant, below it Infinite.
+  const left = payment * MONTHLY - balance * BigInt(rate);
+  if (left === 0n) return { kind: "never", reason: "constant" };
+  if (left < 0n) return { kind: "never", reason: "infinite" };
+  const growth = MONTHLY + BigInt(rate);
+  const scaled = (lnScaled(payment * MONTHLY, left) * SCALE) / lnScaled(growth, MONTHLY);
+  // c can be a whole number exactly (P / (P − B·r) a power of 1 + r): the fixed point may then
+  // land a hair above it, so near a whole number it is checked exactly. Not exact, it is
+  // taken as computed: wrong only when c lies within 10^-45 of a whole number without being it.
+  const whole = (scaled + SCALE / 2n) / SCALE;
+  const gap = scaled - whole * SCALE;
+  if (
+    gap < SCALE / 10n ** 30n &&
+    gap > -SCALE / 10n ** 30n &&
+    growth ** whole * left === MONTHLY ** whole * payment * MONTHLY
+  ) {
+    return { kind: "paidOff", payments: Number(whole), interest: whole * payment - balance };
+  }
+  const payments = scaled / SCALE + 1n;
+  return {
+    kind: "paidOff",
+    payments: Number(payments),
+    interest: interestOf(scaled, payment, balance),
+  };
+}
+
+/** c·P − B rounded half toward +∞, c given scaled: ⌊(2·(c·P − B)·SCALE + SCALE) / (2·SCALE)⌋. */
+function interestOf(scaledCount: bigint, payment: bigint, balance: bigint): bigint {
+  const twice = 2n * (scaledCount * payment - balance * SCALE) + SCALE;
+  const unit = 2n * SCALE;
+  return twice >= 0n ? twice / unit : -((-twice + unit - 1n) / unit);
+}
+
+/** A loan's terms and plan for a payoff projection; amounts in milliunits, owed as positive. */
+export interface PayoffInput {
+  readonly balance: Money;
+  /** Thousandths of a percent a year, as `loanDetails.interestRates`. */
+  readonly interestRate: number;
+  readonly escrow: Money;
+  /** The monthly payment, escrow included. */
+  readonly payment: Money;
+  /** A one-time extra payment made now. */
+  readonly extra?: Money;
+  /** The month of the first payment still to make. */
+  readonly firstMonth: YearMonth;
+}
+
+export type LoanPayoff =
+  | {
+      readonly kind: "paidOff";
+      readonly payments: number;
+      readonly payoffMonth: YearMonth;
+      readonly interest: Money;
+    }
+  | { readonly kind: "never"; readonly reason: "constant" | "infinite" };
+
+/**
+ * When a loan is paid off at a payment net of escrow, after a one-time extra lowers the balance
+ * (the client's `toAmortizationParams`): the number of payments from `firstMonth`, the month of
+ * the last, and the interest paid until then; or never.
+ */
+export function loanPayoff(input: PayoffInput): LoanPayoff {
+  const result = amortise(
+    BigInt(input.balance) - BigInt(input.extra ?? 0),
+    input.interestRate,
+    BigInt(input.payment) - BigInt(input.escrow),
+  );
+  if (result.kind === "never") return result;
+  return {
+    kind: "paidOff",
+    payments: result.payments,
+    payoffMonth: addMonths(input.firstMonth, Math.max(result.payments, 1) - 1),
+    interest: money(Number(result.interest)),
+  };
+}
+
+export interface PaymentForPayoffInput {
+  readonly balance: Money;
+  readonly interestRate: number;
+  readonly escrow: Money;
+  readonly firstMonth: YearMonth;
+  readonly payoffMonth: YearMonth;
+  /** The plan's currency step in milliunits. */
+  readonly step: number;
+}
+
+export type PaymentForPayoff =
+  | { readonly kind: "payment"; readonly payment: Money; readonly interest: Money }
+  | { readonly kind: "never"; readonly reason: "constant" | "infinite" };
+
+/**
+ * The payment, escrow included, that pays a loan off by `payoffMonth` with one payment a month
+ * from `firstMonth`: the client's closed form B·r·(1+r)^n / ((1+r)^n − 1), exact, rounded up to
+ * the milliunit and then to the step; never when that is the first month's interest (Constant)
+ * or when, rounded, it pays off more than a month before the date (Infinite).
+ */
+export function paymentForPayoffDate(input: PaymentForPayoffInput): PaymentForPayoff {
+  const count = monthsBetween(input.firstMonth, input.payoffMonth) + 1;
+  if (count < 1) throw new RangeError("the payoff month must not be before the first month");
+  const balance = BigInt(input.balance);
+  const rate = BigInt(input.interestRate);
+  let exact: bigint;
+  if (rate === 0n) {
+    exact = (balance + BigInt(count) - 1n) / BigInt(count);
+  } else {
+    const grown = (MONTHLY + rate) ** BigInt(count);
+    exact = BigInt(
+      ceilRationalToStep(
+        rational(balance * rate * grown, MONTHLY * (grown - MONTHLY ** BigInt(count))),
+        1,
+      ),
+    );
+    if (exact === monthInterest(balance, input.interestRate)) {
+      return { kind: "never", reason: "constant" };
+    }
+  }
+  const payment = BigInt(ceilRationalToStep(rational(exact), input.step));
+  const result = amortise(balance, input.interestRate, payment);
+  if (result.kind === "never") return result;
+  if (Math.abs(count - result.payments) > 1) return { kind: "never", reason: "infinite" };
+  return {
+    kind: "payment",
+    payment: ceilRationalToStep(rational(payment + BigInt(input.escrow)), input.step),
+    interest: money(Number(result.interest)),
   };
 }

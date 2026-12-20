@@ -1,8 +1,9 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { money } from "../money/money.ts";
-import { isoDate, yearMonth } from "../time/time.ts";
+import { addMonths, isoDate, yearMonth } from "../time/time.ts";
 import { planFacts } from "./facts-builder.ts";
-import { loanInterest, loanTermsOn } from "./loans.ts";
+import { loanInterest, loanPayoff, loanTermsOn, paymentForPayoffDate } from "./loans.ts";
 
 /** Loan terms (FR-018; research R9; register YR-48, Lab L-84, L-89). */
 describe("the loan terms in effect for a month (FR-018, YR-48)", () => {
@@ -116,5 +117,174 @@ describe("a loan's monthly estimate of interest and escrow (FR-019, YR-47, Lab L
       interest: -2,
       escrow: 0,
     });
+  });
+});
+
+describe("a loan's payoff projection (FR-020, YR-50, Lab L-84 and L-89)", () => {
+  const december = yearMonth("2026-12");
+  const project = (
+    balance: number,
+    interestRate: number,
+    payment: number,
+    escrow = 0,
+    extra?: number,
+  ) =>
+    loanPayoff({
+      balance: money(balance),
+      interestRate,
+      escrow: money(escrow),
+      payment: money(payment),
+      ...(extra === undefined ? {} : { extra: money(extra) }),
+      firstMonth: december,
+    });
+
+  it("gives the months YNAB showed, net of escrow, and the closed form's interest (US6-AS3)", () => {
+    expect(project(9_800_000, 12_000, 300_000)).toEqual({
+      kind: "paidOff",
+      payments: 40,
+      payoffMonth: "2030-03",
+      interest: 2_124_672,
+    });
+    expect(project(9_600_000, 12_000, 300_000)).toMatchObject({
+      payments: 39,
+      interest: 2_027_628,
+    });
+    expect(project(9_550_000, 24_000, 300_000)).toMatchObject({
+      payments: 52,
+      interest: 5_787_883,
+    });
+    expect(project(1_000_000, 6_000, 100_000, 20_000)).toMatchObject({
+      payments: 13,
+      payoffMonth: "2027-12",
+      interest: 35_196,
+    });
+  });
+
+  it("gives an earlier date and less interest for a larger payment or a one-time extra (US6-AS3)", () => {
+    expect(project(9_800_000, 12_000, 400_000)).toMatchObject({
+      payments: 29,
+      payoffMonth: "2029-04",
+      interest: 1_497_615,
+    });
+    expect(project(9_800_000, 12_000, 300_000, 0, 1_000_000)).toMatchObject({
+      payments: 35,
+      interest: 1_667_879,
+    });
+  });
+
+  it("is never when the payment equals the first month's interest or falls below it (FR-020)", () => {
+    expect(project(9_800_000, 12_000, 98_000)).toEqual({ kind: "never", reason: "constant" });
+    expect(project(9_800_000, 12_000, 97_000)).toEqual({ kind: "never", reason: "infinite" });
+    expect(project(1_000_000, 6_000, 20_000, 20_000)).toEqual({
+      kind: "never",
+      reason: "infinite",
+    });
+    expect(project(1_000_000, 0, 20_000, 20_000)).toEqual({ kind: "never", reason: "infinite" });
+  });
+
+  it("is one payment when it covers the balance and the month's interest, rounded half toward +∞", () => {
+    // 250 milliunits at 12%: 2.5 of interest, rounded to 3, as the client's gy.
+    expect(project(250, 12_000, 253)).toMatchObject({ payments: 1, interest: 3 });
+    expect(project(250, 12_000, 300)).toEqual({
+      kind: "paidOff",
+      payments: 1,
+      payoffMonth: "2026-12",
+      interest: 3,
+    });
+  });
+
+  it("is exact when the payment pays off in a whole number of months", () => {
+    // (1.01)^2 = 10,201 / 10,000 exactly, so 10,201 pays 20,100 off in exactly two months.
+    expect(project(20_100, 12_000, 10_201)).toMatchObject({ payments: 2, interest: 302 });
+  });
+
+  it("divides without interest at a rate of 0, and is nothing for a balance already paid", () => {
+    expect(project(1_000_000, 0, 300_000)).toMatchObject({ payments: 4, interest: 0 });
+    expect(project(1_000_000, 12_000, 300_000, 0, 1_000_000)).toMatchObject({
+      payments: 0,
+      interest: 0,
+    });
+  });
+
+  const forDate = (balance: number, interestRate: number, payoffMonth: string, escrow = 0) =>
+    paymentForPayoffDate({
+      balance: money(balance),
+      interestRate,
+      escrow: money(escrow),
+      firstMonth: december,
+      payoffMonth: yearMonth(payoffMonth),
+      step: 1000,
+    });
+
+  it("gives the closed form's payment rounded up to the step, escrow added, which pays off by the date (FR-020)", () => {
+    // 9,800 at 12% in 40 payments: 298.465 exactly, rounded up to 299.
+    const result = forDate(9_800_000, 12_000, "2030-03");
+    expect(result).toMatchObject({ kind: "payment", payment: 299_000 });
+    expect(project(9_800_000, 12_000, 299_000)).toMatchObject({ payments: 40 });
+    if (result.kind === "payment") {
+      expect(result.interest).toBe(
+        (project(9_800_000, 12_000, 299_000) as { interest: number }).interest,
+      );
+    }
+    expect(forDate(1_000_000, 6_000, "2027-11", 20_000)).toMatchObject({ payment: 107_000 });
+  });
+
+  it("is never when the step's rounding leaves the date more than a month away, as YNAB's client", () => {
+    // 10 owed over 24 months needs 0.471 a month; rounded up to 1, it pays off in 11.
+    expect(forDate(10_000, 12_000, "2028-11")).toEqual({ kind: "never", reason: "infinite" });
+  });
+
+  it("is never when the payment for the date rounds to the first month's interest (Constant)", () => {
+    // 260 milliunits at 12% over 600 months: 2.6067 a month, rounded up to 3 = round(2.6).
+    expect(forDate(260, 12_000, "2076-11")).toEqual({ kind: "never", reason: "constant" });
+  });
+
+  // Exact checks, independent of the logarithm's precision: with s = P / (P − B·r), the count
+  // n is the least with (1 + r)^n ≥ s, i.e. growth^n · (P − B·r) ≥ 1,200,000^n · P (scaled).
+  const loans = fc.record({
+    balance: fc.integer({ min: 1_000, max: 50_000_000 }),
+    rate: fc.integer({ min: 1, max: 30_000 }),
+    months: fc.integer({ min: 2, max: 120 }),
+  });
+  const reaches = (balance: number, rate: number, payment: number, n: number) => {
+    const m = 1_200_000n;
+    const left = BigInt(payment) * m - BigInt(balance) * BigInt(rate);
+    return (m + BigInt(rate)) ** BigInt(n) * left >= m ** BigInt(n) * BigInt(payment) * m;
+  };
+
+  it("counts the least number of payments that pays the loan off, exactly", () => {
+    fc.assert(
+      fc.property(loans, fc.integer({ min: 1, max: 4_000_000 }), ({ balance, rate }, payment) => {
+        const result = project(balance, rate, payment);
+        if (result.kind === "never" || result.payments <= 1) return;
+        expect(reaches(balance, rate, payment, result.payments)).toBe(true);
+        expect(reaches(balance, rate, payment, result.payments - 1)).toBe(false);
+      }),
+    );
+  });
+
+  it("gives, for a date, the least payment on the step that pays off by it", () => {
+    fc.assert(
+      fc.property(loans, ({ balance, rate, months }) => {
+        const result = paymentForPayoffDate({
+          balance: money(balance),
+          interestRate: rate,
+          escrow: money(0),
+          firstMonth: december,
+          payoffMonth: addMonths(december, months - 1),
+          step: 1000,
+        });
+        if (result.kind === "never") return;
+        expect(result.payment % 1000).toBe(0);
+        expect(reaches(balance, rate, result.payment, months)).toBe(true);
+        expect(reaches(balance, rate, result.payment - 1000, months)).toBe(false);
+      }),
+    );
+  });
+
+  it("divides the balance at a rate of 0", () => {
+    expect(forDate(1_000_000, 0, "2027-02")).toMatchObject({ payment: 334_000, interest: 0 });
+    // 3,000.001 in three payments: 1,000.000333 rounds up to 1,000.001, then to the step.
+    expect(forDate(3_000_001, 0, "2027-02")).toMatchObject({ payment: 1_001_000 });
   });
 });

@@ -406,16 +406,30 @@ plans' oracle re-checks the figures the API publishes (R11).
     ours writes the month's unwritten estimate at the month's terms first and then measures the
     adjustment, so the balance lands on the lender's figure.
   - Escrow on a personal loan: YNAB's form offers none; escrow is a mortgage's (L-84).
-- **Payoff** (with today's terms):
-  - months to payoff and total interest: a month-by-month integer simulation, as the client's
-    `fy`, on the payment net of escrow (Lab L-84 and L-89: 40, 39, 52 and 13 months, each
-    `ceil(−ln(1 − r·B/(P − escrow)) / ln(1 + r))`; register YR-50);
-  - payment for a payoff date: the client's closed form `P·r / (1 − (1+r)^−n)` evaluated as an
-    exact rational in `BigInt`, rounded up to the step;
-  - "never": a payment equal to the first month's interest (the client's Constant state, the
-    balance never falls) or below it (Infinite).
-  - Kept ours: the exact rational can differ from YNAB's float closed form by one step where
-    the float's error crosses a step boundary; recorded in the register.
+- **Payoff** (with today's terms; T035, 2026-12-20, read from the client's amortisation
+  `fy`, `gy` and the payment-for-count closed form, `wrapper.pretty.js:142489-142610`):
+  - The client uses closed forms, not a month-by-month simulation (this entry's first wording
+    was wrong): with B the balance less a one-time extra, P the payment less escrow and
+    r = rate / 1,200,000 a month, the count is c = ln(P / (P − B·r)) / ln(1 + r), the months
+    are ⌈c⌉ (Lab L-84 and L-89: 40, 39, 52 and 13), the interest is c·P − B rounded half
+    toward +∞; one payment, with the month's interest `gy`, when P ≥ B + round(B·r); B / P
+    payments and no interest at a rate of 0.
+  - Ours computes c in 60-digit fixed point from exact fractions (atanh's series in `BigInt`)
+    and checks a whole c exactly, so every device gives the same months and interest; a
+    float logarithm could differ between JavaScript engines (constitution IV).
+  - Payment for a payoff month, n payments from the first month: B·r·(1+r)^n / ((1+r)^n − 1)
+    exact, rounded up to the milliunit and then to the step, escrow added; never when that
+    equals the first month's interest (Constant), or when, rounded, it pays off more than a
+    month before the date (Infinite, as the client's `|n − c| > 1`).
+  - "Never": P − B·r = 0 (Constant, the balance never falls) or below it (Infinite).
+  - The interest saved by a larger payment or a one-time extra is the difference between two
+    projections' interest, as the client's `budgetPlanSavings`.
+  - Left to the loan screen (owner's list): which month is the first payment's (the client's
+    planner starts next month once this month's payment is made, and skips this month for a
+    loan opened this month whose category has nothing available), and how a one-time extra
+    merges with this month's payment; the functions take the first month as input.
+  - Kept ours: the exact result can differ from YNAB's float by one month or one milliunit
+    where the float's error crosses a boundary; recorded in the register.
 - **Alternatives considered**: a float in the exponential, then rounding (constitution I
   forbids a float on money); searching for the least sufficient payment (can differ from the
   closed form YNAB shows).
