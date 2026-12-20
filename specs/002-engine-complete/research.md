@@ -345,20 +345,21 @@ plans' oracle re-checks the figures the API publishes (R11).
   - pool: every inflow to a budget cash account but a transfer from another, refunds and a
     tracking account's transfers in included;
   - outflows: every negative amount in those accounts but a transfer to another, card payments
-    included, in order of date, a day's income first, then entry order (decision 0005);
+    included, in order of date, a day's entries largest amount first (its income, then its
+    smallest outflow), equal amounts in entry order (decision 0005);
   - why: the analysis's plan held only Ready to Assign income and no transfer between cash
     accounts, so its 11 of 11 could not tell these apart. On the real plans its rule matched 2
-    of 55 (archived) and 2 of 12 (active) months; this one matches 35 and 6, and keeps the
-    analysis's compared months. Variants measured and rejected: Ready to Assign income alone
-    (28 and 3), transfers between cash accounts spent (2 and 2), entry order within a day (28
-    and 6), every transfer left out (6 and 1), a tracking account's transfers in not income
-    (35 and 4), split parts as outflows (23 and 6), outflows grouped by day, ages rounded
-    first, unapproved or uncleared entries left out (no better);
-  - not explained (owner's list): the remaining months, mostly 1 to 6 days older in YNAB, and
-    figures that are not a function of the plan's entries: the archived plan, with no entry
-    after 2026-03, holds March's figure to May, drops 21 days in June, and has none from
-    August. YNAB's server computes the figure (its client only reads it), apparently when it
-    last recalculated each month;
+    of 55 (archived) and 2 of 12 (active) months; this one matches 48 and 12, and keeps the
+    analysis's compared months. Variants measured and rejected (archived, active): Ready to
+    Assign income alone (28, 3), transfers between cash accounts spent (2, 2), a day in entry
+    order (28, 6), a day's outflows largest first (26, 5), every transfer left out (6, 1), a
+    tracking account's transfers in not income (35, 4), starting balances not income, as the
+    support article says (16, 2), split parts as outflows (23, 6), outflows grouped by day,
+    ages rounded first, unapproved or uncleared entries left out (no better);
+  - not a function of the entries (open conflict C-21, owner's list): the archived plan's
+    other 7 months. With no entry after 2026-03, YNAB holds March's figure to May, drops 21
+    days in June, keeps it in July, and has none from August. YNAB's server computes the
+    figure (its client only reads it), apparently whenever it last recalculated each month;
   - each outflow draws oldest first; its age is the amount-weighted mean of the days its money
     waited, kept as an exact fraction; an outflow that draws nothing adds no age;
   - a month's figure: none until more than ten outflows have drawn from income (more than ten

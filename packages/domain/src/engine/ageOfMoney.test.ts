@@ -120,6 +120,22 @@ describe("Age of Money (FR-017, YR-22)", () => {
     expect(ageOfMoney(earnedFirst.build()).get(january)).toBe(9);
   });
 
+  // Both real plans' figures (T043): 48 of 55 and 12 of 12 months match with a day's outflows
+  // smallest first, 35 and 6 in entry order, 26 and 5 largest first; the 7 left are not a
+  // function of the entries (research R8).
+  it("spends a day's outflows smallest first, whatever their entry order", () => {
+    const facts = plan()
+      .transaction("checking", "2026-01-01", 1_000, "rta")
+      .transaction("checking", "2026-01-15", 1_000, "rta");
+    outflows(facts, "2026-01-11", 10, -50); // ten ages of 10; 500 of the first income left
+    facts
+      .transaction("checking", "2026-01-21", -450, "groceries", { id: "tie-1" })
+      .transaction("checking", "2026-01-21", -100, "groceries", { id: "tie-2" });
+    // The 100 first, at 20 days; then the 450: 400 at 20 and 50 at 6, 18.44. The last ten,
+    // 10 ×8, 20 and 18.44, average 11.84: 12. Largest first would give 20 and 13: 11.
+    expect(ageOfMoney(facts.build()).get(january)).toBe(12);
+  });
+
   it("EC: ages an outflow larger than the pool by the money it drew", () => {
     const facts = plan().transaction("checking", "2026-01-01", 10_000, "rta");
     outflows(facts, "2026-01-11", 10, -100); // ten ages of 10; 9,000 left

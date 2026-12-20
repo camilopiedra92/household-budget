@@ -11,14 +11,16 @@ const WINDOW = 10;
  * [Age of Money](https://support.ynab.com/en_us/age-of-money-H1ZS84W1s); analysis doc 03 §9,
  * level A; register YR-22). Income is every inflow to a budget cash account but a transfer from
  * another; every outflow from those accounts but a transfer to another, card payments included,
- * spends the oldest income first, a day's income before its outflows. Its age is the days that
+ * spends the oldest income first; a day's entries go by amount, largest first, so its income
+ * comes before its outflows and its smallest outflow first. Its age is the days that
  * money waited, weighted by amount; an outflow that finds no income left has none. A month's
  * figure is the mean of the last ten ages up to its end, rounded half up to a whole day.
  *
  * The real plans' `age_of_money` decided what the analysis's plan could not, which held only
- * Ready to Assign income and no transfer between cash accounts (T043, 2026-12-20): 35 of 55
- * and 6 of 12 months agree, where the analysis's rule (Ready to Assign income, transfers
+ * Ready to Assign income and no transfer between cash accounts (T043, 2026-12-20): 48 of 55
+ * and 12 of 12 months agree, where the analysis's rule (Ready to Assign income, transfers
  * spent, a day in entry order) gave 2 and 2; the analysis's 10 compared months still agree.
+ * The archived plan's other 7 are no function of its entries (research R8).
  */
 export function ageOfMoney(facts: PlanFacts): ReadonlyMap<YearMonth, number | null> {
   const cash = new Set(
@@ -35,8 +37,9 @@ export function ageOfMoney(facts: PlanFacts): ReadonlyMap<YearMonth, number | nu
     .sort(
       (a, b) =>
         (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) ||
-        // A day's income first, then its entries in entry order (decision 0005).
-        Number(b.amount > 0) - Number(a.amount > 0) ||
+        // A day's entries largest amount first: its income, then its outflows smallest first;
+        // equal amounts in entry order (decision 0005).
+        b.amount - a.amount ||
         byId(a.id, b.id),
     );
 
