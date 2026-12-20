@@ -81,6 +81,7 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
           name: "Transfer : card",
           transferAccountId: card,
           hidden: false,
+          kind: "standard" as const,
         },
       ],
       moneyMovements: [
@@ -182,6 +183,7 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
       name: "Transfer : Old",
       transferAccountId: account,
       hidden: false,
+      kind: "standard" as const,
     };
     const state = stateOf({ ...facts, payees: [payee] });
     const result = runAction(updateAccount, state, { accountId: account, name: "Brokerage" });

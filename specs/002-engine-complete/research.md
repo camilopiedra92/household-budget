@@ -433,6 +433,11 @@ plans' oracle re-checks the figures the API publishes (R11).
   raised Ready to Assign by 5 this month and next; our engine's Ready to Assign over the migrated
   Lab plan, adjustment included, gave the same 25.00 and −584.00 (the reconcile action itself
   is T030's). No special case in the engine.
+- **Finding YNAB's own payees** (2026-12-20): by a role on the payee (`Payee.kind`), as the
+  client does by internal name, and as our categories carry theirs. Rejected: matching the
+  name at each use, which a rename breaks and which a person's payee of the same name would
+  fool. The migration assigns the role by YNAB's English names, the API marking none; the
+  reconcile creates the reconciliation payee when the plan has none.
 - **Payee name** (client code's payee label; Lab L-82 and L-83 observed it): YNAB stores the
   English name; ours too, so the migration and the Lab compare
   equal. Showing it in the plan's language is feature 003's display concern (kept ours if it

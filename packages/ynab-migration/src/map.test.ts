@@ -83,6 +83,7 @@ describe("mapping a YNAB plan to Actions, structure (T041 slice 1, FR-022)", () 
       payeeId: id(40),
       name: names.shop,
       hidden: false,
+      kind: "standard",
     });
   });
 
@@ -1078,5 +1079,58 @@ describe("the months YNAB has open (YR-36)", () => {
     const rerun = planToSteps(read(plan({ last_month: "2027-03-01" })), options, first);
     expect(rerun.map((s) => s.action.name)).toEqual(["recordMigrationRun"]);
     expect(migrate("2027-05-01", first).plan.lastMonth).toBe("2027-05");
+  });
+});
+
+describe("YNAB's own payees (research R10, Payee.kind)", () => {
+  const own = (n: number, name: string) => ({
+    id: id(n),
+    name,
+    transfer_account_id: null,
+    hidden: false,
+    deleted: false,
+  });
+  const withOwn = () => {
+    const p = plan();
+    return {
+      ...p,
+      payees: [
+        ...(p.payees ?? []),
+        own(141, "Starting Balance"),
+        own(142, "Starting Balance"),
+        own(143, "Reconciliation Balance Adjustment"),
+      ],
+    } as PlanDetail;
+  };
+  const kinds = (steps: ReturnType<typeof planToSteps>) =>
+    new Map(
+      steps
+        .filter((s) => s.action.name === "upsertPayee")
+        .map((s) => {
+          const input = s.input as { payeeId: string; kind: string };
+          return [input.payeeId, input.kind];
+        }),
+    );
+
+  it("gives YNAB's Starting Balance and Reconciliation Balance Adjustment payees their role, the first of a name by id", () => {
+    const mapped = kinds(planToSteps(read(withOwn()), options));
+    expect(mapped.get(id(141))).toBe("startingBalance");
+    expect(mapped.get(id(142))).toBe("standard");
+    expect(mapped.get(id(143))).toBe("reconciliationAdjustment");
+    expect(mapped.get(id(40))).toBe("standard");
+  });
+
+  it("sets the role on a re-run over a plan stored before roles existed", () => {
+    const first = planToSteps(read(withOwn()), options);
+    const stored = applySteps(first, `migration:ynab:${owner}`, "2026-12-12");
+    const before = {
+      ...stored,
+      payees: stored.payees.map((p) => ({ ...p, kind: "standard" as const })),
+    };
+    const again = kinds(planToSteps(read(withOwn()), options, before));
+    expect([...again]).toEqual([
+      [id(141), "startingBalance"],
+      [id(143), "reconciliationAdjustment"],
+    ]);
   });
 });

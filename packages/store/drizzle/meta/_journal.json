@@ -78,6 +78,13 @@
       "when": 1797339231208,
       "tag": "0010_money_movement_assigned_after",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797774953144,
+      "tag": "0011_payee_kind",
+      "breakpoints": true
     }
   ]
 }

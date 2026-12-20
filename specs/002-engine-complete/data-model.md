@@ -84,6 +84,12 @@ fields.
   interest or escrow entry is one with `debtTransactionType` `interest` or `escrow` (R9). A
   reconciliation adjustment is one with the adjustment payee, `cleared = reconciled` (R10);
   on a loan it carries `debtTransactionType` `balanceAdjustment` (Lab L-89).
+- **Payee.kind** (new, `standard`, `startingBalance` or `reconciliationAdjustment`): the role
+  of one of YNAB's own payees, which its client finds by an internal name; one of each per plan.
+  A reconciliation amends a lone zero starting balance and writes its adjustment with the
+  reconciliation payee (R10). Only a migration carries a role other than standard, found by
+  YNAB's English names since the API marks none; migration 0011 backfills stored plans the
+  same way.
 - **MoneyMovement.assignedAfter** (new, optional Money): the category's assigned amount for
   the month once the auto-assign or undo that wrote the movement applied; none on any other
   movement, migrated ones included. It is what the action did, recorded with it, not a figure

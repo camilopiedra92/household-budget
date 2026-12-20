@@ -29,6 +29,7 @@ function state() {
     name: `Transfer : ${account}`,
     transferAccountId: account,
     hidden: false,
+    kind: "standard" as const,
   });
   return stateOf(
     {

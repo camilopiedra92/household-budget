@@ -35,6 +35,7 @@ function initial(actor = "person-1"): PlanState {
     name: `Transfer : ${account}`,
     transferAccountId: account,
     hidden: false,
+    kind: "standard" as const,
   });
   return stateOf(
     {
@@ -202,6 +203,7 @@ describe.each([
       name: `Transfer : ${account}`,
       transferAccountId: account,
       hidden: false,
+      kind: "standard" as const,
     });
     return stateOf({ ...facts, payees: [payee(21, checking), payee(27, other)] }, "2026-12-12");
   };

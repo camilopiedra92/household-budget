@@ -28,6 +28,7 @@ import {
   yearMonth,
   type Action,
   type IsoDate,
+  type PayeeKind,
   type PlanState,
 } from "@ynab-v2/domain";
 import { createHash } from "node:crypto";
@@ -108,6 +109,29 @@ function one<T>(rows: readonly T[], what: string): T {
   return only;
 }
 
+/**
+ * YNAB's own payees by their role (research R10). The API marks none, so they are found by the
+ * English names YNAB gives them, the first by id where a plan has two of a name: the plan holds
+ * one of each.
+ */
+function ownPayees(
+  payees: readonly { readonly id: string; readonly name: string }[],
+): ReadonlyMap<string, PayeeKind> {
+  const names: readonly (readonly [string, PayeeKind])[] = [
+    ["Starting Balance", "startingBalance"],
+    ["Reconciliation Balance Adjustment", "reconciliationAdjustment"],
+  ];
+  const roles = new Map<string, PayeeKind>();
+  for (const [name, kind] of names) {
+    const first = payees
+      .filter((p) => p.name === name)
+      .map((p) => p.id)
+      .sort()[0];
+    if (first !== undefined) roles.set(first, kind);
+  }
+  return roles;
+}
+
 /** What a run compares YNAB with: the stored plan, or nothing on a first migration. */
 function knownOf(stored: PlanState | null) {
   const byId = <T extends { id: string }>(rows: readonly T[] | undefined) =>
@@ -171,6 +195,7 @@ export function planToSteps(
   );
   const accounts = plan.accounts ?? [];
   const payees = (plan.payees ?? []).filter((p) => p.transfer_account_id == null);
+  const payeeKinds = ownPayees(live(payees));
   const transactions = transactionSteps(
     plan.transactions ?? [],
     plan.subtransactions ?? [],
@@ -220,11 +245,14 @@ export function planToSteps(
       return patch === null ? [] : [step(updateCategory, { categoryId: paymentId, ...patch })];
     }),
     ...live(payees)
-      .filter((p) => {
+      .map((p) => ({ p, kind: payeeKinds.get(p.id) ?? "standard" }))
+      .filter(({ p, kind }) => {
         const k = known.payees.get(p.id);
-        return k?.name !== p.name || k.hidden !== p.hidden;
+        return k?.name !== p.name || k.hidden !== p.hidden || k.kind !== kind;
       })
-      .map((p) => step(upsertPayee, { payeeId: p.id, name: p.name, hidden: p.hidden })),
+      .map(({ p, kind }) =>
+        step(upsertPayee, { payeeId: p.id, name: p.name, hidden: p.hidden, kind }),
+      ),
     ...transactions.writes,
     ...assignSteps(plan, known, options.now),
     ...lastMonthSteps(plan, stored),

@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { f } from "../ontology/fields.ts";
-import type { PlanState } from "../ontology/objects.ts";
+import { payeeKinds, type PlanState } from "../ontology/objects.ts";
+import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import { checkRef } from "./refs.ts";
 
@@ -8,6 +9,8 @@ const upsertInput = z.object({
   payeeId: f.id().schema,
   name: f.text().schema,
   hidden: z.boolean().default(false),
+  /** One of YNAB's own payees, which only a migration carries over; a new payee is standard. */
+  kind: z.enum(payeeKinds).optional(),
 });
 
 /** Creates a payee or renames and hides an existing one. */
@@ -15,6 +18,9 @@ export const upsertPayee = defineAction<PlanState, z.infer<typeof upsertInput>>(
   name: "upsertPayee",
   input: upsertInput,
   preconditions: (state, input) => {
+    if (input.kind !== undefined && input.kind !== "standard" && !isMigration(state.actor)) {
+      return migrationOnly("carries one of YNAB's own payees");
+    }
     const existing = state.payees.find((p) => p.id === input.payeeId);
     return existing !== undefined && existing.planId !== state.plan.id
       ? // Answered as a missing payee: another plan's ids are never confirmed (YA-15).
@@ -34,6 +40,7 @@ export const upsertPayee = defineAction<PlanState, z.infer<typeof upsertInput>>(
               name: input.name,
               transferAccountId: null,
               hidden: input.hidden,
+              kind: input.kind ?? "standard",
             },
           },
         ]
@@ -41,7 +48,12 @@ export const upsertPayee = defineAction<PlanState, z.infer<typeof upsertInput>>(
           {
             op: "update",
             type: "Payee",
-            row: { ...existing, name: input.name, hidden: input.hidden },
+            row: {
+              ...existing,
+              name: input.name,
+              hidden: input.hidden,
+              kind: input.kind ?? existing.kind,
+            },
           },
         ];
   },

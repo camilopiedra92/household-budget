@@ -39,6 +39,7 @@ function state(today = "2026-12-12") {
     name,
     transferAccountId: account,
     hidden: false,
+    kind: "standard" as const,
   });
   return stateOf(
     {

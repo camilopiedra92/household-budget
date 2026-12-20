@@ -52,6 +52,7 @@ function state(actor = "person-1") {
     name: `Transfer : ${account}`,
     transferAccountId: account,
     hidden: false,
+    kind: "standard" as const,
   });
   let facts: PlanFacts = {
     ...base,

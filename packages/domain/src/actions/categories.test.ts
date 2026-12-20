@@ -287,7 +287,14 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     const withPayee = {
       ...base(),
       payees: [
-        { id: payee, planId: "plan", name: "Netflix", transferAccountId: null, hidden: false },
+        {
+          id: payee,
+          planId: "plan",
+          name: "Netflix",
+          transferAccountId: null,
+          hidden: false,
+          kind: "standard" as const,
+        },
       ],
     };
     expect(

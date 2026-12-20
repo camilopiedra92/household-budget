@@ -97,6 +97,7 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
           name: transferPayeeName(input.name),
           transferAccountId: input.accountId,
           hidden: false,
+          kind: "standard",
         },
       },
     ];

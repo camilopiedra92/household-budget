@@ -104,6 +104,10 @@ export const scheduleFrequencies = [
   "everyOtherYear",
 ] as const;
 
+/** A payee's role: YNAB's own Starting Balance and Reconciliation Balance Adjustment payees. */
+export const payeeKinds = ["standard", "startingBalance", "reconciliationAdjustment"] as const;
+export type PayeeKind = (typeof payeeKinds)[number];
+
 /** YNAB's goal_type NEED, TB, TBD, MF and DEBT (data-model Target, research R2). */
 export const targetKinds = [
   "neededForSpending",
@@ -244,13 +248,31 @@ export const objectTypes = {
     { planId: f.ref("Plan"), month: f.month(), amount: f.nonNegativeMoney() },
     { key: ["planId", "month"] },
   ),
-  Payee: objectType("Payee", {
-    id: f.id(),
-    planId: f.ref("Plan"),
-    name: f.text(),
-    transferAccountId: optional(f.ref("Account")),
-    hidden: f.bool(),
-  }),
+  Payee: objectType(
+    "Payee",
+    {
+      id: f.id(),
+      planId: f.ref("Plan"),
+      name: f.text(),
+      transferAccountId: optional(f.ref("Account")),
+      hidden: f.bool(),
+      /**
+       * The role of one of YNAB's own payees, which its client finds by an internal name
+       * (`getPayeeByInternalName`, research R10): the starting balance a reconciliation amends,
+       * and the reconciliation adjustment's payee. Any other payee is standard.
+       */
+      kind: f.enum(payeeKinds),
+    },
+    {
+      // One of each of YNAB's own payees per plan.
+      unique: [
+        {
+          fields: ["planId", "kind"],
+          when: { kind: ["startingBalance", "reconciliationAdjustment"] },
+        },
+      ],
+    },
+  ),
   Transaction: objectType("Transaction", {
     id: f.id(),
     planId: f.ref("Plan"),
