@@ -327,6 +327,30 @@ describe("a loan's payoff projection (FR-020, YR-50, Lab L-84 and L-89)", () => 
   });
 });
 
+describe("US8 review regressions", () => {
+  it("counts a loan's opening entry in its first month without YNAB's Starting Balance payee (F1)", () => {
+    const b = planFacts("2026-12").account("loan", "personalLoan");
+    b.transaction("loan", "2026-12-01", -10_000_000, null, { debtTransactionType: "charge" });
+    b.transaction("loan", "2026-12-10", 300_000, null, { debtTransactionType: "payment" });
+    const facts = b.build();
+    const withTerms = {
+      ...facts,
+      accounts: facts.accounts.map((a) => ({
+        ...a,
+        loanDetails: {
+          interestRates: { [isoDate("2026-12-01")]: 12_000 },
+          minimumPayments: {},
+          escrowAmounts: {},
+        },
+      })),
+    };
+    expect(loanInterest(withTerms, "loan", yearMonth("2026-12"))).toEqual({
+      interest: -100_000,
+      escrow: 0,
+    });
+  });
+});
+
 describe("US6 review regressions", () => {
   it("counts earlier months' estimates, written or not, in a month's basis, as the balance update writes it (F3)", () => {
     const b = planFacts("2026-10").account("loan", "personalLoan");

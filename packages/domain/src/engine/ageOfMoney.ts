@@ -43,7 +43,7 @@ export function ageOfMoney(
         (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) ||
         // A day's entries largest amount first: its income, then its outflows smallest first;
         // equal amounts in entry order (decision 0005).
-        b.amount - a.amount ||
+        (a.amount > b.amount ? -1 : a.amount < b.amount ? 1 : 0) ||
         byId(a.id, b.id),
     );
 
