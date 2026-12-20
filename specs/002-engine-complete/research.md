@@ -201,6 +201,8 @@ plans' oracle re-checks the figures the API publishes (R11).
   out):
   - always the current calendar month, ignoring snooze, skipping hidden categories and
     categories whose creation month is later;
+  - a visible category in a hidden group counts here, while auto-assign skips it (YR-59).
+    Pending in the Lab (owner's list, feature 002 review): whether YNAB's total counts it;
   - a monthly "refill up to" counts its full amount;
   - a weekly target counts amount × the number of its weekday in the whole month, its
     creation day ignored, unlike its need (Lab L-96, 2026-12-14: YNAB's 745.00);
