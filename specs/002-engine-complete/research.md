@@ -384,9 +384,18 @@ plans' oracle re-checks the figures the API publishes (R11).
     uncleared; `cleared_balance` does not, so the reconciliation compares a loan's balance with
     them added. Rounding: half toward +∞ as the client's `gy` (`Math.round`; loan balances are
     negative, so −2.5 rounds to −2), exact in `BigInt`; the Lab amounts were whole, so the
-    rounding is untested. Open conflict C-11: YNAB's four real entries are 0.90 to 1.00 times
-    the balance before the month × rate / 12; the real plans' reconciliation settles the basis
-    and rounding before T034 is built.
+    rounding is untested. Each month counts the estimates written for the months before it,
+    as the balance will once they are written. The entries are written at their months' terms
+    before the adjustment is measured, so the balance ends at the lender's figure (kept ours
+    where YNAB re-estimated after measuring, L-89). Open conflict C-11, still open after T034
+    (2026-12-20): the real auto loan's four interest entries, compared locally and as ratios
+    only, are 0.91 to 1.00 times this figure; no other basis tested reproduces
+    them (the balance after the first payment or at month end: 2.49 to 0.99; daily accrual over
+    the month or the month before, 365 or 360 days: 0.43 to 4.59; leaving the loan's monthly
+    charges out: 0.91 to 1.06), and none is exact to the milliunit. The entries carry
+    sub-unit milliunits, so YNAB rounds to the milliunit, as built. The Lab's exact rule
+    stands; the migration carries YNAB's real entries as facts, so the plans' figures do not
+    depend on it.
   - "Update Balance" (Lab L-84, L-89; register YR-49): every entry of the loan becomes
     reconciled and the month's estimate shows as reconciled interest; the adjustment has debt
     type `balanceAdjustment`, no category, the payee and memo of R10. Whether that interest

@@ -1,8 +1,9 @@
 import * as z from "zod";
+import { unwrittenLoanEstimates } from "../engine/loans.ts";
 import { reconciliationAdjustment } from "../engine/reconciliation.ts";
 import type { Money } from "../money/money.ts";
 import { f } from "../ontology/fields.ts";
-import { loanAccountTypes, type PlanState } from "../ontology/objects.ts";
+import { loanAccountTypes, type PlanState, type RowOf } from "../ontology/objects.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
@@ -16,7 +17,12 @@ const ids = {
   reconciledAt: f.timestamp().schema,
 };
 const reconcileInput = z.object({ ...ids, bankBalance: f.money().schema });
-const updateLoanInput = z.object({ ...ids, balance: f.money().schema });
+const updateLoanInput = z.object({
+  ...ids,
+  balance: f.money().schema,
+  /** One per estimate the update writes, in the engine's order (`unwrittenLoanEstimates`). */
+  estimateTransactionIds: z.array(f.id().schema),
+});
 type Ids = Omit<z.infer<typeof reconcileInput>, "bankBalance">;
 
 /** The name YNAB gives its reconciliation adjustment payee (research R10, register YR-46). */
@@ -121,10 +127,50 @@ export const reconcileAccount = defineAction<PlanState, z.infer<typeof reconcile
   apply: (state, input) => reconcileChanges(state, input, input.bankBalance, false),
 });
 
-/** Brings a loan to the lender's balance and locks every entry (FR-021; register YR-49). */
+/**
+ * Brings a loan to the lender's balance: first each month's unwritten estimate as a reconciled
+ * interest or escrow entry, then the adjustment, measured with them, then every entry locked
+ * (FR-019, FR-021; research R9; register YR-49). Writing the estimates at their months' terms
+ * before measuring leaves the balance at the lender's figure even when the rate changed this
+ * month (kept ours: YNAB re-estimated at the new rate after measuring, Lab L-89).
+ */
 export const updateLoanBalance = defineAction<PlanState, z.infer<typeof updateLoanInput>>({
   name: "updateLoanBalance",
   input: updateLoanInput,
-  preconditions: (state, input) => checkAccount(state, input.accountId, input.balance, true),
-  apply: (state, input) => reconcileChanges(state, input, input.balance, true),
+  preconditions: (state, input) => {
+    const bad = checkAccount(state, input.accountId, input.balance, true);
+    if (bad) return bad;
+    const needed = unwrittenLoanEstimates(state, input.accountId, state.today).length;
+    return input.estimateTransactionIds.length < needed
+      ? {
+          code: "input.invalid",
+          message: `the update writes ${String(needed)} estimates and needs an id for each`,
+        }
+      : null;
+  },
+  apply: (state, input) => {
+    const estimates = unwrittenLoanEstimates(state, input.accountId, state.today).flatMap(
+      (estimate, index) => {
+        const transactionId = input.estimateTransactionIds[index];
+        if (transactionId === undefined) throw new Error("checked by the preconditions");
+        return transactionChanges(state, {
+          transactionId,
+          accountId: input.accountId,
+          date: estimate.date,
+          amount: estimate.amount,
+          payeeId: null,
+          categoryId: null,
+          memo: null,
+          cleared: "reconciled",
+          approved: true,
+          debtTransactionType: estimate.debtTransactionType,
+        });
+      },
+    );
+    const written = estimates.flatMap((c) =>
+      c.op === "insert" && c.type === "Transaction" ? [c.row as RowOf<"Transaction">] : [],
+    );
+    const withEstimates = { ...state, transactions: [...state.transactions, ...written] };
+    return [...estimates, ...reconcileChanges(withEstimates, input, input.balance, true)];
+  },
 });

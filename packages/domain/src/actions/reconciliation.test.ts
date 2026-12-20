@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import { planFacts, type FactsBuilder } from "../engine/facts-builder.ts";
 import { monthFigures } from "../engine/monthFigures.ts";
 import { stateOf } from "../engine/state.ts";
+import { money } from "../money/money.ts";
 import type { PlanState } from "../ontology/objects.ts";
+import { isoDate } from "../time/time.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { runAction, type ActionResult } from "./define.ts";
 import { reconcileAccount, updateLoanBalance } from "./reconciliation.ts";
+import { setLoanTerms } from "./accounts.ts";
 import { updateTransaction } from "./transactions.ts";
 import { migrationActor } from "./actor.ts";
 
@@ -303,14 +306,150 @@ describe("reconciling an account (FR-021, research R10)", () => {
 
 describe("updating a loan's balance (FR-021, research R10, register YR-49)", () => {
   const loan = uuid(4);
-  const update = (state: PlanState, accountId: string, balance: number) =>
+  const estimateTransactionIds = [uuid(80), uuid(81), uuid(82), uuid(83), uuid(84), uuid(85)];
+  const update = (
+    state: PlanState,
+    accountId: string,
+    balance: number,
+    ids = estimateTransactionIds,
+  ) =>
     runAction(updateLoanBalance, state, {
       accountId,
       balance,
       adjustmentTransactionId,
       adjustmentPayeeId,
+      estimateTransactionIds: ids,
       reconciledAt,
     });
+  const working = (state: PlanState, accountId: string) =>
+    state.transactions.filter((t) => t.accountId === accountId).reduce((a, t) => a + t.amount, 0);
+  const starting = uuid(90);
+  /** A loan of 10,000 at 12% opened on 15 October, paid 300 on the 20th of each month to December. */
+  function paidLoan(type: "personalLoan" | "mortgage" = "personalLoan", escrow?: number) {
+    const facts = planFacts("2026-10")
+      .account(loan, type)
+      .transaction(loan, "2026-10-15", -10_000_000, null, { id: "start", payeeId: starting })
+      .transaction(loan, "2026-10-20", 300_000, null, { debtTransactionType: "payment" })
+      .transaction(loan, "2026-11-20", 300_000, null, { debtTransactionType: "payment" })
+      .transaction(loan, "2026-12-10", 300_000, null, { debtTransactionType: "payment" })
+      .build();
+    return stateOf(
+      {
+        ...facts,
+        payees: [
+          {
+            id: starting,
+            planId: "plan",
+            name: "Starting Balance",
+            transferAccountId: null,
+            hidden: false,
+            kind: "startingBalance",
+          },
+        ],
+        accounts: facts.accounts.map((a) => ({
+          ...a,
+          loanDetails: {
+            interestRates: { "2026-10-01": 12_000 },
+            minimumPayments: { "2026-10-01": 300_000 },
+            escrowAmounts: escrow === undefined ? {} : { "2026-10-01": escrow },
+          },
+        })),
+      },
+      today,
+    );
+  }
+  const estimates = (state: PlanState) =>
+    state.transactions
+      .filter((t) => t.debtTransactionType === "interest" || t.debtTransactionType === "escrow")
+      .map((t) => [t.date, t.debtTransactionType, t.amount]);
+
+  it("writes each unwritten month's estimate, reconciled, before measuring the adjustment (US6-AS5)", () => {
+    const before = paidLoan();
+    const after = applied(before, update(before, loan, -9_500_000));
+    // Each month's basis counts the months written before it: 10,000; 9,800; 9,598.
+    expect(estimates(after)).toEqual([
+      ["2026-10-15", "interest", -100_000],
+      ["2026-11-01", "interest", -98_000],
+      ["2026-12-01", "interest", -95_980],
+    ]);
+    expect(after.transactions.find((t) => t.id === uuid(80))).toEqual({
+      id: uuid(80),
+      planId: "plan",
+      accountId: loan,
+      date: "2026-10-15",
+      amount: -100_000,
+      payeeId: null,
+      categoryId: null,
+      transferAccountId: null,
+      transferTransactionId: null,
+      memo: null,
+      cleared: "reconciled",
+      approved: true,
+      debtTransactionType: "interest",
+      flagColor: null,
+    });
+    expect(working(after, loan)).toBe(-9_500_000);
+    expect(after.transactions.find((t) => t.id === adjustmentTransactionId)?.amount).toBe(-106_020);
+  });
+
+  it("writes escrow beside interest, and nothing for a month already written", () => {
+    const base = paidLoan("mortgage", 20_000);
+    const start = base.transactions.find((t) => t.id === "start");
+    if (start === undefined) throw new Error("no starting balance");
+    const before: PlanState = {
+      ...base,
+      transactions: [
+        ...base.transactions,
+        {
+          ...start,
+          id: "nov",
+          date: isoDate("2026-11-01"),
+          amount: money(-98_000),
+          payeeId: null,
+          debtTransactionType: "interest",
+        },
+      ],
+    };
+    const after = applied(before, update(before, loan, -9_000_000));
+    expect(estimates(after)).toEqual([
+      ["2026-11-01", "interest", -98_000],
+      ["2026-10-15", "interest", -100_000],
+      ["2026-10-15", "escrow", -20_000],
+      ["2026-11-01", "escrow", -20_000],
+      ["2026-12-01", "interest", -96_380],
+      ["2026-12-01", "escrow", -20_000],
+    ]);
+    expect(working(after, loan)).toBe(-9_000_000);
+  });
+
+  it("writes nothing more on a second update, nor when given too few ids it refuses", () => {
+    const before = paidLoan();
+    const once = applied(before, update(before, loan, -9_500_000));
+    expect(update(once, loan, -9_500_000)).toEqual({
+      ok: true,
+      changes: [
+        { op: "update", type: "Account", row: { id: loan, lastReconciledAt: reconciledAt } },
+      ],
+    });
+    expect(update(before, loan, -9_500_000, [uuid(80), uuid(81)])).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
+  });
+
+  it("leaves the balance at the lender's figure when the rate changed this month (YR-49 kept ours, L-89)", () => {
+    const changed = applied(
+      paidLoan(),
+      runAction(setLoanTerms, paidLoan(), {
+        accountId: loan,
+        month: "2026-12",
+        interestRate: 24_000,
+      }),
+    );
+    const after = applied(changed, update(changed, loan, -9_650_000));
+    expect(estimates(after).at(-1)).toEqual(["2026-12-01", "interest", -191_960]);
+    expect(working(after, loan)).toBe(-9_650_000);
+  });
 
   it("measures the working balance, records an uncategorised balance adjustment and reconciles every entry", () => {
     const before = stateFrom(
