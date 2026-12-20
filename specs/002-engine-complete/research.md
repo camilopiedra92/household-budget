@@ -346,6 +346,12 @@ plans' oracle re-checks the figures the API publishes (R11).
     ages); otherwise the mean of the last ten,
     rounded half up to a whole day (`roundHalfUpDays`); a month with no outflow keeps the
     previous figure.
+  - It takes no `today`: the level-A rule counts every entry, and a person cannot enter one
+    after today (YR-41); whether YNAB counts a migrated entry dated a day ahead (L-100) is
+    unobserved.
+  - A split counts whole, as in the analysis's port: its parent has no category, so a split
+    inflow feeds no income even with a Ready to Assign part, and a split outflow draws its net
+    amount. Not observed in YNAB; the real plans' `age_of_money` (T043) tests it.
 
 ## R9. Loans: terms, interest, escrow and payoff
 

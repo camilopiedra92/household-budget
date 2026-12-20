@@ -87,6 +87,14 @@ describe("Age of Money (FR-017, YR-22)", () => {
     expect(ageOfMoney(facts.build()).get(january)).toBeNull();
   });
 
+  it("draws nothing for spending in a tracking account", () => {
+    const facts = plan().transaction("checking", "2026-01-01", 1_000, "rta");
+    outflows(facts, "2026-01-11", 10, -50); // ten ages of 10; 500 left
+    // Were the tracking account a cash account, this would draw at 20 days: an eleventh age.
+    facts.transaction("brokerage", "2026-01-21", -100, null);
+    expect(ageOfMoney(facts.build()).get(january)).toBeNull();
+  });
+
   it("orders a day's entries by entry order", () => {
     const base = () => {
       const facts = plan().transaction("checking", "2026-01-01", 1_000, "rta");
