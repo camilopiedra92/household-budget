@@ -134,7 +134,7 @@ export interface UnwrittenEstimate {
  * Every month's estimate not yet written, from the loan's first month to today's, interest
  * before escrow (FR-019, US6-AS5; YNAB's client `convertAllHistoricalLoanEstimatesIntoTransactions`,
  * `wrapper.pretty.js:211747-211764`). Each is dated the later of its month's first day and the
- * starting balance's date. A month that already has an interest (or escrow) entry gets none of
+ * loan's opening entry's date. A month that already has an interest (or escrow) entry gets none of
  * that kind. Months are taken in order and each counts the entries written before it, as the
  * balance will once they are written.
  */

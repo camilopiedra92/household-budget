@@ -228,7 +228,15 @@ FR-024).
       category-months); parity dataset 10 of 10 Age of Money months, every figure 0 differences;
       loans: estimate on the month's opening balance, half up to the cent (Lab L-103), reruns
       change nothing.
-- [ ] T044 Close US8 with review
+- [x] T044 Close US8 with review
+      Review 2026-12-20 (diff 54647e1..e5225fa): F1 MEDIUM, a loan opened without YNAB's
+      Starting Balance payee had no interest in its first month: fixed (6d8b10a); its re-check
+      found a same-day payment taken for the opening on random ids: fixed (cc5196f), re-checked
+      clean. F2-F5 spec, register and citation drift: fixed (3b940a6, cc5196f). F6 LOW, Money
+      subtracted outside the money module: fixed. Closed with reason: a same-day escrow or
+      interest entry sorting before an opening with no Starting Balance payee, unreachable (app
+      ids carry entry order, migrated loans carry that payee; not new). AS1 met but for C-21's
+      8 Age of Money months on the archived plan, kept ours by the owner.
 
 ---
 
