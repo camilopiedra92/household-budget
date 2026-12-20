@@ -5,7 +5,9 @@ import { stateOf } from "../engine/state.ts";
 import type { PlanState } from "../ontology/objects.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { runAction, type ActionResult } from "./define.ts";
-import { reconcileAccount } from "./reconciliation.ts";
+import { reconcileAccount, updateLoanBalance } from "./reconciliation.ts";
+import { updateTransaction } from "./transactions.ts";
+import { migrationActor } from "./actor.ts";
 
 /** Reconciliation (FR-021, FR-022; research R10; docs/ynab-reference.md YR-46). */
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -255,5 +257,91 @@ describe("reconciling an account (FR-021, research R10)", () => {
       ok: false,
       error: { code: "amount.precision" },
     });
+  });
+});
+
+describe("updating a loan's balance (FR-021, research R10, register YR-49)", () => {
+  const loan = uuid(4);
+  const update = (state: PlanState, accountId: string, balance: number) =>
+    runAction(updateLoanBalance, state, {
+      accountId,
+      balance,
+      adjustmentTransactionId,
+      adjustmentPayeeId,
+      reconciledAt,
+    });
+
+  it("measures the working balance, records an uncategorised balance adjustment and reconciles every entry", () => {
+    const before = stateFrom(
+      planFacts("2026-12")
+        .account(loan, "mortgage")
+        .transaction(loan, "2026-12-01", -100_000, null, { id: "start" })
+        .transaction(loan, "2026-12-05", 1_000, null, { id: "paid", cleared: "uncleared" }),
+    );
+    const after = applied(before, update(before, loan, -98_500));
+    expect(after.transactions.find((t) => t.id === adjustmentTransactionId)).toMatchObject({
+      amount: 500,
+      categoryId: null,
+      payeeId: adjustmentPayeeId,
+      memo: null,
+      cleared: "reconciled",
+      debtTransactionType: "balanceAdjustment",
+    });
+    expect(after.transactions.map((t) => t.cleared)).toEqual([
+      "reconciled",
+      "reconciled",
+      "reconciled",
+    ]);
+    expect(after.accounts[0]?.lastReconciledAt).toBe(reconciledAt);
+  });
+
+  it("refuses an account that is not a loan (YNAB's AccountToReconcileNotLoanAccount)", () => {
+    const before = stateFrom(planFacts("2026-12").account(checking, "checking"));
+    expect(update(before, checking, 0)).toMatchObject({
+      ok: false,
+      error: { code: "reconcile.account" },
+    });
+  });
+});
+
+describe("a reconciled transaction stays reconciled (US5-AS4, FR-022)", () => {
+  const before = (actor?: string) =>
+    stateOf(
+      planFacts("2026-12")
+        .account(checking, "checking")
+        .transaction(checking, "2026-12-01", 100_000, "rta", {
+          id: uuid(70),
+          cleared: "reconciled",
+        })
+        .build(),
+      today,
+      actor,
+    );
+
+  it("refuses to set it back to cleared or uncleared", () => {
+    for (const cleared of ["cleared", "uncleared"] as const) {
+      expect(
+        runAction(updateTransaction, before(), { transactionId: uuid(70), cleared }),
+      ).toMatchObject({
+        ok: false,
+        error: { code: "transaction.reconciled" },
+      });
+    }
+    expect(
+      runAction(updateTransaction, before(), {
+        transactionId: uuid(70),
+        cleared: "reconciled",
+        memo: "kept",
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("lets the migration carry the state YNAB holds", () => {
+    expect(
+      runAction(updateTransaction, before(migrationActor("person-1")), {
+        transactionId: uuid(70),
+        cleared: "cleared",
+      }).ok,
+    ).toBe(true);
   });
 });

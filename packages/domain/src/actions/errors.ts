@@ -26,6 +26,7 @@ export const errorCodes = [
   "autoAssign.empty",
   "autoAssign.changed",
   "reconcile.account",
+  "transaction.reconciled",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 

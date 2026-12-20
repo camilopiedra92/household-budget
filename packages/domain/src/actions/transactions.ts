@@ -723,10 +723,23 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
   name: "updateTransaction",
   input: transactionPatch,
   preconditions: (state, input) => {
+    const stored = state.transactions.find((t) => t.id === input.transactionId);
+    // A reconciled entry stays reconciled (FR-022, US5-AS4); the migration carries whatever
+    // state YNAB holds.
+    if (
+      stored?.cleared === "reconciled" &&
+      input.cleared !== undefined &&
+      input.cleared !== "reconciled" &&
+      !isMigration(state.actor)
+    ) {
+      return {
+        code: "transaction.reconciled",
+        message: "a reconciled transaction cannot be unreconciled (FR-022)",
+      };
+    }
     // References first, from anyone: a missing entry reports itself below, a missing account
     // here. Then a new type outside a loan is invalid input, as on a record; only then is a
     // type given the migration's alone.
-    const stored = state.transactions.find((t) => t.id === input.transactionId);
     if (stored !== undefined) {
       const given = input.debtTransactionType;
       const targetId = input.accountId ?? stored.accountId;

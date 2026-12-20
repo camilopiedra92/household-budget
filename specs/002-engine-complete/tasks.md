@@ -167,7 +167,7 @@ Assign with each scenario.
 
 - [x] T030 [US5] Compute `reconciliationAdjustment` and add `reconcileAccount` in `packages/domain/src/engine/reconciliation.ts` and `packages/domain/src/actions/reconciliation.ts`
       Cases (`reconciliation.test.ts`): US5-AS1, cleared become reconciled and uncleared stay; US5-AS2, a 10 inflow adjustment raises Ready to Assign by 10, dated today, reconciled, with YNAB's payee; a tracking account's adjustment has no category; US5-AS3, a card in debt: categorised to Ready to Assign, Ready to Assign unchanged (L-82); a card 20 in credit reconciled against 25: a +5 adjustment raises Ready to Assign by 5 (L-97); FR-021, a lone zero starting balance dated today takes the difference (L-82); `EC:reconcile twice` adds nothing the second time (L-83); `reconcile.account` on a loan
-- [ ] T031 [US5] Add `updateLoanBalance` and the reconciled lock in `packages/domain/src/actions/reconciliation.ts` and `packages/domain/src/actions/transactions.ts` (T034 adds its interest and escrow entries)
+- [x] T031 [US5] Add `updateLoanBalance` and the reconciled lock in `packages/domain/src/actions/reconciliation.ts` and `packages/domain/src/actions/transactions.ts` (T034 adds its interest and escrow entries)
       Cases (`reconciliation.test.ts`): FR-021, measured against the working balance, with no category, and every transaction, uncleared included, becomes reconciled; US5-AS4, no Action sets a reconciled transaction back to cleared or uncleared; `reconcile.account` on a non-loan
 - [ ] T032 Close US5 with review
 

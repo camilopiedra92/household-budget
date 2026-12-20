@@ -1,11 +1,13 @@
 import { sub, sum, type Money } from "../money/money.ts";
-import { isOnBudget, type PlanFacts } from "../ontology/objects.ts";
+import { isOnBudget, loanAccountTypes, type PlanFacts } from "../ontology/objects.ts";
 import type { IsoDate } from "../time/time.ts";
 
 /** What a reconciliation records for the difference from the bank's balance. */
 export interface ReconciliationAdjustment {
   readonly amount: Money;
   readonly categoryId: string | null;
+  /** A loan's is a balance adjustment; any other account's has no debt type. */
+  readonly debtTransactionType: "balanceAdjustment" | null;
   /** The lone zero starting balance dated today that takes the difference, if any. */
   readonly amends: string | null;
 }
@@ -15,7 +17,9 @@ export interface ReconciliationAdjustment {
  * already match (support.ynab.com "Reconciling Accounts"; research R10; register YR-46, Lab
  * L-82, L-83 and L-97). It is categorised to Ready to Assign on a budget account, credit cards
  * included, whose rules then decide how it moves Ready to Assign; a tracking account's has no
- * category (YNAB's client, `wrapper.pretty.js:156728-156735`).
+ * category (YNAB's client, `wrapper.pretty.js:156728-156735`). A loan's balance update measures
+ * its working balance instead, and its adjustment is a balance adjustment (`:156736-156738`;
+ * register YR-49).
  */
 export function reconciliationAdjustment(
   facts: PlanFacts,
@@ -26,12 +30,14 @@ export function reconciliationAdjustment(
   const account = facts.accounts.find((a) => a.id === accountId);
   if (account === undefined) throw new Error(`no account ${accountId}`);
   const entries = facts.transactions.filter((t) => t.accountId === accountId);
-  // Every cleared entry, whatever its date: the bank's balance holds them all.
-  const cleared = sum(
-    entries.filter((t) => t.cleared !== "uncleared").map((t) => t.amount),
+  // A loan's update measures its working balance, any other account its cleared balance (the
+  // client's getAdjustmentAmount, `:156707-156713`), each over every entry whatever its date.
+  const loan = loanAccountTypes.includes(account.type);
+  const measured = sum(
+    entries.filter((t) => loan || t.cleared !== "uncleared").map((t) => t.amount),
     `account ${accountId}`,
   );
-  const amount = sub(bankBalance, cleared, `account ${accountId}`);
+  const amount = sub(bankBalance, measured, `account ${accountId}`);
   if (amount === 0) return null;
   const readyToAssign = facts.categories.find((c) => c.kind === "readyToAssignInflow")?.id;
   if (readyToAssign === undefined) throw new Error("the plan has no Ready to Assign category");
@@ -52,6 +58,7 @@ export function reconciliationAdjustment(
   return {
     amount,
     categoryId: isOnBudget(account.type) ? readyToAssign : null,
+    debtTransactionType: loan ? "balanceAdjustment" : null,
     amends,
   };
 }
