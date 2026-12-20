@@ -411,8 +411,8 @@ plans' oracle re-checks the figures the API publishes (R11).
     uncleared; `cleared_balance` does not, so the reconciliation compares a loan's balance with
     them added. Basis and rounding (2026-12-20): the month's opening balance, with a starting
     balance entered this month on or before the payment (L-84: opened and paid the same day),
-    recognised by its Starting Balance payee (its debt type is `charge`, L-101); the interest
-    rounded half up to the currency's step, then made an outflow. Lab L-101 (10,000.50 from
+    recognised by its Starting Balance payee (its debt type is `charge`, L-103); the interest
+    rounded half up to the currency's step, then made an outflow. Lab L-103 (10,000.50 from
     15 November at 12%, a charge on 10 December, the payment on the 15th) gave 100.01: not the
     balance before the payment (110.01), not floor (100.00), not the milliunit (100.005). The
     active real plan's November estimate agrees to the milliunit (T043); the balance before the

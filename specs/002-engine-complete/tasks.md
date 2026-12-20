@@ -226,7 +226,7 @@ FR-024).
       archived plan 0 but Age of Money June 2026 on (8 months, C-21, kept ours: YNAB's stored
       figures it never recomputed); breakdowns add up in all 69 months (56 + 13, 4,482
       category-months); parity dataset 10 of 10 Age of Money months, every figure 0 differences;
-      loans: estimate on the month's opening balance, half up to the cent (Lab L-101), reruns
+      loans: estimate on the month's opening balance, half up to the cent (Lab L-103), reruns
       change nothing.
 - [ ] T044 Close US8 with review
 

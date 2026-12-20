@@ -2433,4 +2433,21 @@ export const webRecipes: readonly WebRecipe[] = [
       N: "the API refuses (404) an assignment in November to a category created on 2026-12-15",
     },
   },
+  {
+    id: "L-103",
+    question:
+      "R9: a loan estimate's basis (the month's opening balance or the balance before its first payment) and its rounding (half up or floor, at the currency's step or the milliunit)",
+    steps: [
+      "In the Lab plan's web app, add an unlinked Auto Loan 'Lab Loan R9': balance 10,000.50, rate 12%, monthly payment 500.00, no paired category",
+      "Through the API, redate its Starting Balance entry to 2026-11-15; add a -1,000.00 entry on 2026-12-10 in Lab Loan R9 and a 500.00 transfer on 2026-12-15 from Lab Checking, memos 'lab: R9 ...'",
+      "Through the API, read the loan's balance and its entries",
+    ],
+    readings: ["E", "D"],
+    hypothesis:
+      "The balance before the month's first payment, rounded half up to the currency's step (the active real plan's November estimate allows either basis and either rounding)",
+    expected: {
+      E: "the balance less the entries' sum, December's estimate: -100.01, the opening balance 10,000.50 x 12% / 12 = 100.005 rounded half up to the cent; the balance before the payment would give 110.01, floor 100.00",
+      D: "the Starting Balance entry's debt type is charge",
+    },
+  },
 ];

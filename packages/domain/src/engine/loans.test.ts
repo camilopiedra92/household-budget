@@ -108,10 +108,10 @@ describe("a loan's monthly estimate of interest and escrow (FR-019, YR-47, Lab L
     ).toEqual({ interest: -100_000, escrow: 0 });
   });
 
-  // Lab L-101 (2026-12-20): 10,000.50 owed from 15 November at 12%, a charge of 1,000 on
+  // Lab L-103 (2026-12-20): 10,000.50 owed from 15 November at 12%, a charge of 1,000 on
   // 10 December, the first payment on the 15th: YNAB's estimate was 100.01, the month's
   // opening balance × rate / 12 rounded half up to the cent; the charge counted would give 110.01.
-  it("is on the balance at the month's start, a charge before the payment left out (L-101)", () => {
+  it("is on the balance at the month's start, a charge before the payment left out (L-103)", () => {
     expect(
       estimate(10_000_500, "2026-11-15", 12_000, [
         ["2026-12-10", -1_000_000, "charge"],

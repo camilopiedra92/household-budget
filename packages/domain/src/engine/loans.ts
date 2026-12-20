@@ -52,15 +52,12 @@ export interface LoanEstimate {
 
 /**
  * A loan's estimated interest and escrow for a month (FR-019; research R9; register YR-47, Lab
- * L-84, 2026-12-12): none before the month's first payment; from it on, once for the month,
- * interest on the balance before that payment × the month's rate / 12 and the month's escrow,
- * the loan's first month included. Each month's basis counts the estimates of the months before
- * it, written or not, as YNAB's balance includes them (YR-47) and as a balance update writes
- * them. The interest's size is rounded to the milliunit, a tie up, then made an outflow, as the
- * client's `Math.round` on the positive estimate (`wrapper.pretty.js:135878`, written negated at
- * :211757); YNAB's real entries carry milliunits.
- * Open conflict C-11: YNAB's four real entries are 0.91 to 1.00 times this figure, and no
- * basis tested reproduces them; the Lab's rule stands until one does.
+ * L-84 and L-103; C-11 settled by YNAB's estimate on the active real plan, 2026-12-20): none
+ * before the month's first payment; from it on, once for the month, interest on the month's
+ * opening balance (the loan's opening entry included in its first month) × the month's rate /
+ * 12, rounded half up to the currency's step and made an outflow, and the month's escrow. Each
+ * month's basis counts the estimates of the months before it, written or not, as YNAB's balance
+ * includes them (YR-47) and as a balance update writes them.
  */
 export function loanInterest(facts: PlanFacts, accountId: string, month: YearMonth): LoanEstimate {
   return walkEstimates(facts, accountId, month).last;
@@ -76,7 +73,7 @@ function monthEstimate(facts: PlanFacts, accountId: string, month: YearMonth): L
     .map((t) => t.date)
     .sort()[0];
   if (firstPayment === undefined) return { interest: ZERO, escrow: ZERO };
-  // The month's opening balance (Lab L-101: a charge before the payment is left out; the real
+  // The month's opening balance (Lab L-103: a charge before the payment is left out; the real
   // active plan's estimate, T043), with the loan's opening entry when it falls in this month on
   // or before the payment (L-84: opened and paid the same day).
   const opening = openingEntry(entries);
@@ -103,7 +100,7 @@ function monthEstimate(facts: PlanFacts, accountId: string, month: YearMonth): L
 
 /**
  * A loan's opening entry: its first, by date then entry order (decision 0005). YNAB opens every
- * account with its Starting Balance entry, a charge on a loan (L-101), so it is that one; an
+ * account with its Starting Balance entry, a charge on a loan (L-103), so it is that one; an
  * opening entered in this app without that payee is found the same way (US8 review F1).
  */
 function openingEntry<T extends { readonly date: IsoDate; readonly id: string }>(

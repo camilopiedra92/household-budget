@@ -536,7 +536,7 @@ export function comparePublished(
       compare(month, `target ${categoryId}`, [
         // YNAB publishes the target's stored date in every month, not the month's due date
         // (real plans' reads: 457 of 457 month entries equal the category's), so it is compared
-        // with the stored one; the plan read names it goal_target_month (register YR-61).
+        // with the stored one; the plan read names it goal_target_month (register YR-63).
         [
           "targetDate",
           c?.goal_target_date ?? c?.goal_target_month,

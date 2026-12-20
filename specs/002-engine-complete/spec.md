@@ -47,7 +47,11 @@ oracle or Lab question that settles it, research R12), or **conflict**.
   the rounded simple mean of the last ten ages, and there is none until more than ten outflows
   have drawn from income (an outflow that draws nothing has no age).
   Conflict: the support article says transfers are excluded; the level-A rule wins until the
-  real plans' `age_of_money` settles it.
+  real plans' `age_of_money` settles it. Revised 2026-12-20 (T043): the real plans' figures,
+  first in constitution VI's order, settled it as income every inflow to a budget cash account
+  but a transfer from another, transfers between cash accounts left out, a day's entries
+  largest amount first (48 of 56 and 13 of 13 months; the analysis's 10 still agree; the rest
+  is C-21, kept ours). The owner's standing direction is that the app matches real YNAB.
 - Q: What does a target count once its due date has passed? → A: The months left are not
   clipped and may be zero or negative; it then asks for nothing more. Settled for the
   analysis's plan (level A, 165 of 165); the real plans re-check it.
@@ -392,10 +396,10 @@ nothing change.
   outflow's age covers only the money it drew; an outflow that drew nothing adds no age); a
   month with no outflow keeps the previous month's figure. The real plans' `age_of_money`
   settles it.
-- The estimate's formula: the balance before the month's first payment × rate / 12 (Lab
-  L-84). YNAB's four interest entries on the real plans' auto loan lie between 0.91 and 1.00
-  times the balance before the month's first day × rate / 12: an open conflict (register C-11)
-  the real plans' reconciliation settles, rounding included. Terms changed during a month apply
+- The estimate's formula: the month's opening balance × rate / 12, rounded half up to the
+  currency's step (Lab L-84, L-103; settled 2026-12-20 by YNAB's estimate on the active real
+  plan, register C-11). The interest entries the household wrote by hand on that loan are the
+  bank's figures, carried as facts. Terms changed during a month apply
   to the whole month (Lab L-89).
 - Reconciling an account twice in one day adds nothing the second time, uncleared transactions
   stay uncleared (Lab L-83), and a loan account's balance update locks cleared and uncleared
@@ -498,9 +502,12 @@ nothing change.
 
 **Age of Money**
 
-- **FR-017**: For each month the plan MUST compute Age of Money as YNAB does (Clarifications):
-  none until more than ten outflows have drawn from income, otherwise the mean age in days of the money spent
-  by the last ten, oldest income spent first, rounded half up to a whole day (research R8).
+- **FR-017**: For each month the plan shows, the plan MUST compute Age of Money as YNAB does
+  (Clarifications, as revised 2026-12-20 by YNAB's own figures): income is every inflow to a
+  budget cash account but a transfer from another; every other outflow from those accounts,
+  card payments included, spends it oldest first, a day's entries largest amount first; none
+  until more than ten outflows have drawn from income, otherwise the mean age in days of the
+  money spent by the last ten, rounded half up to a whole day (research R8, register YR-22).
 
 **Loans**
 
@@ -508,10 +515,10 @@ nothing change.
   to change from a month on: a change made in a month replaces that month's terms and applies
   to the whole month (Lab L-84, L-89).
 - **FR-019**: The plan MUST estimate each month's interest and escrow on a loan as YNAB does:
-  a month with a payment has the whole month's estimate, interest on the balance before the
-  month's first payment × rate / 12 and the month's escrow, the loan's first month included; a
-  month without a payment has none (Lab L-84; the real plans' entries are open conflict C-11,
-  research R9). Recording a payment MUST write no transaction. Updating the loan's balance MUST
+  a month with a payment has the whole month's estimate, interest on the month's opening balance
+  (the loan's opening entry included in its first month) × rate / 12, rounded half up to the
+  currency's step, and the month's escrow; a month without a payment has none (Lab L-84, L-103;
+  YNAB's estimate on the active real plan, C-11 settled 2026-12-20; research R9). Recording a payment MUST write no transaction. Updating the loan's balance MUST
   write each month's estimate not yet written as an interest entry and, with escrow, an escrow
   entry, dated the later of the month's first day and the starting balance's date and
   reconciled, before the adjustment (client code, matching YNAB's entries in the real plans).
