@@ -1133,4 +1133,37 @@ describe("YNAB's own payees (research R10, Payee.kind)", () => {
       [id(143), "reconciliationAdjustment"],
     ]);
   });
+
+  it("keeps a role where the stored plan has it, so a re-run never gives it twice (review F1)", () => {
+    const p = plan();
+    const first = {
+      ...p,
+      payees: [...(p.payees ?? []), own(142, "Starting Balance")],
+    } as PlanDetail;
+    const stored = applySteps(
+      planToSteps(read(first), options),
+      `migration:ynab:${owner}`,
+      "2026-12-12",
+    );
+    const ours = {
+      id: id(150),
+      planId: stored.plan.id,
+      name: "Reconciliation Balance Adjustment",
+      transferAccountId: null,
+      hidden: false,
+      kind: "reconciliationAdjustment" as const,
+    };
+    const withOurs = { ...stored, payees: [...stored.payees, ours] };
+    // YNAB now has a lower-id Starting Balance and its own adjustment payee.
+    const steps = planToSteps(read(withOwn()), options, withOurs);
+    expect([...kinds(steps)]).toEqual([
+      [id(141), "standard"],
+      [id(143), "standard"],
+    ]);
+    const after = applySteps(steps, `migration:ynab:${owner}`, "2026-12-12", withOurs);
+    expect(after.payees.filter((x) => x.kind !== "standard").map((x) => x.id)).toEqual([
+      id(142),
+      id(150),
+    ]);
+  });
 });

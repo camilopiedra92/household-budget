@@ -61,4 +61,31 @@ describe("a payee's role (research R10, Payee.kind)", () => {
       changes: [{ op: "update", type: "Payee", row: { name: "Opening", kind: "startingBalance" } }],
     });
   });
+
+  it("refuses a person's change to a payee's role, and a second holder of a role (review F1, F2)", () => {
+    const starting = {
+      id: payee,
+      planId: "plan",
+      name: "Starting Balance",
+      transferAccountId: null,
+      hidden: false,
+      kind: "startingBalance" as const,
+    };
+    const held: PlanState = { ...person(), payees: [starting] };
+    expect(
+      runAction(upsertPayee, held, { payeeId: payee, name: "Starting Balance", kind: "standard" }),
+    ).toMatchObject({ ok: false, error: { code: "actor.migrationOnly" } });
+    const migrated: PlanState = { ...held, actor: migrationActor("person-1") };
+    expect(
+      runAction(upsertPayee, migrated, {
+        payeeId: uuid(2),
+        name: "Starting Balance",
+        kind: "startingBalance",
+      }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    expect(
+      runAction(upsertPayee, migrated, { payeeId: payee, name: "Opening", kind: "startingBalance" })
+        .ok,
+    ).toBe(true);
+  });
 });

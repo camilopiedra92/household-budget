@@ -89,7 +89,8 @@ fields.
   A reconciliation amends a lone zero starting balance and writes its adjustment with the
   reconciliation payee (R10). Only a migration carries a role other than standard, found by
   YNAB's English names since the API marks none; migration 0011 backfills stored plans the
-  same way.
+  same way. A role stays with the payee that holds it: a person can neither give nor take one,
+  and a re-run never moves it.
 - **MoneyMovement.assignedAfter** (new, optional Money): the category's assigned amount for
   the month once the auto-assign or undo that wrote the movement applied; none on any other
   movement, migrated ones included. It is what the action did, recorded with it, not a figure

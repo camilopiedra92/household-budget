@@ -112,10 +112,12 @@ function one<T>(rows: readonly T[], what: string): T {
 /**
  * YNAB's own payees by their role (research R10). The API marks none, so they are found by the
  * English names YNAB gives them, the first by id where a plan has two of a name: the plan holds
- * one of each.
+ * one of each. A role the stored plan already gives stays with its payee, so a re-run never
+ * moves it nor gives it twice (review F1).
  */
 function ownPayees(
   payees: readonly { readonly id: string; readonly name: string }[],
+  stored: ReadonlyMap<string, { readonly kind: PayeeKind }>,
 ): ReadonlyMap<string, PayeeKind> {
   const names: readonly (readonly [string, PayeeKind])[] = [
     ["Starting Balance", "startingBalance"],
@@ -123,6 +125,11 @@ function ownPayees(
   ];
   const roles = new Map<string, PayeeKind>();
   for (const [name, kind] of names) {
+    const held = [...stored].find(([, p]) => p.kind === kind)?.[0];
+    if (held !== undefined) {
+      roles.set(held, kind);
+      continue;
+    }
     const first = payees
       .filter((p) => p.name === name)
       .map((p) => p.id)
@@ -195,7 +202,7 @@ export function planToSteps(
   );
   const accounts = plan.accounts ?? [];
   const payees = (plan.payees ?? []).filter((p) => p.transfer_account_id == null);
-  const payeeKinds = ownPayees(live(payees));
+  const payeeKinds = ownPayees(live(payees), known.payees);
   const transactions = transactionSteps(
     plan.transactions ?? [],
     plan.subtransactions ?? [],

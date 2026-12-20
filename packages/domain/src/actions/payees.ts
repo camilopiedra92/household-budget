@@ -18,14 +18,24 @@ export const upsertPayee = defineAction<PlanState, z.infer<typeof upsertInput>>(
   name: "upsertPayee",
   input: upsertInput,
   preconditions: (state, input) => {
-    if (input.kind !== undefined && input.kind !== "standard" && !isMigration(state.actor)) {
-      return migrationOnly("carries one of YNAB's own payees");
-    }
     const existing = state.payees.find((p) => p.id === input.payeeId);
-    return existing !== undefined && existing.planId !== state.plan.id
-      ? // Answered as a missing payee: another plan's ids are never confirmed (YA-15).
-        { code: "ref.missing", message: `no Payee ${input.payeeId}` }
-      : null;
+    if (existing !== undefined && existing.planId !== state.plan.id) {
+      // Answered as a missing payee: another plan's ids are never confirmed (YA-15).
+      return { code: "ref.missing", message: `no Payee ${input.payeeId}` };
+    }
+    const kind = input.kind ?? existing?.kind ?? "standard";
+    if (kind !== (existing?.kind ?? "standard") && !isMigration(state.actor)) {
+      return migrationOnly("gives or takes a payee's role");
+    }
+    // One of each of YNAB's own payees per plan (Payee.kind), refused here rather than by the
+    // store's unique index.
+    if (
+      kind !== "standard" &&
+      state.payees.some((p) => p.kind === kind && p.id !== input.payeeId)
+    ) {
+      return { code: "input.invalid", message: `the plan already has its ${kind} payee` };
+    }
+    return null;
   },
   apply: (state, input): FactChange[] => {
     const existing = state.payees.find((p) => p.id === input.payeeId);
