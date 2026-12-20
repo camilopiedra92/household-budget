@@ -1167,3 +1167,285 @@ describe("YNAB's own payees (research R10, Payee.kind)", () => {
     ]);
   });
 });
+
+describe("targets and snoozes (T039, FR-023, research R2 and R11)", () => {
+  const actor = `migration:ynab:${owner}`;
+  const goal = (type: string, target: number, created: string | null, extra: object = {}) => ({
+    goal_type: type,
+    goal_target: target,
+    goal_cadence: null,
+    goal_cadence_frequency: null,
+    goal_day: null,
+    goal_target_date: null,
+    goal_needs_whole_amount: null,
+    goal_creation_month: created,
+    goal_snoozed_at: null,
+    ...extra,
+  });
+  const goals: Record<number, object> = {
+    22: goal("TBD", 0, "2026-12-01", { goal_target_date: "2027-04-01" }),
+    23: goal("NEED", 600_000, "2026-12-01", {
+      goal_cadence: 1,
+      goal_cadence_frequency: 1,
+      goal_day: 15,
+      goal_needs_whole_amount: false,
+    }),
+    24: goal("NEED", 1_200_000, "2026-11-01", {
+      goal_cadence: 13,
+      goal_cadence_frequency: 1,
+      goal_target_date: "2027-11-30",
+      goal_needs_whole_amount: true,
+    }),
+    25: goal("NEED", 100_000, "2026-12-12", {
+      goal_cadence: 2,
+      goal_cadence_frequency: 1,
+      goal_day: 1,
+      goal_needs_whole_amount: true,
+    }),
+    26: goal("NEED", 300_000, "2026-12-01", {
+      goal_cadence: 0,
+      goal_target_date: "2027-01-31",
+      goal_needs_whole_amount: true,
+    }),
+    27: goal("TB", 5_000_000, "2026-11-01"),
+    28: goal("MF", 200_000, "2026-11-01", { goal_cadence: 1, goal_cadence_frequency: 1 }),
+    // A debt target on a category with no loan link: YNAB's API does not publish the link.
+    29: goal("DEBT", 900_000, "2026-11-01", {
+      goal_cadence: 1,
+      goal_cadence_frequency: 1,
+      goal_day: 5,
+    }),
+    // An older spending target YNAB holds with no rollover choice (both real plans).
+    34: goal("NEED", 50_000, "2026-11-01", { goal_cadence: 1, goal_cadence_frequency: 1 }),
+    // YNAB's starter target: no amount, no creation date, no figure published (Lab L-96).
+    35: goal("NEED", 0, null, {
+      goal_cadence: 2,
+      goal_cadence_frequency: 1,
+      goal_day: 6,
+      goal_needs_whole_amount: true,
+    }),
+  };
+  const snoozed = (n: number, at: string) => ({
+    ...category(n, id(12), `c${String(n)}`),
+    goal_snoozed_at: at,
+  });
+  const goalPlan = (edits: Record<number, object | null> = {}, months?: object[]) => {
+    const withGoal = (n: number, groupId: string, name: string) => {
+      const edit = edits[n];
+      return category(
+        n,
+        groupId,
+        name,
+        edit === null ? goal("", 0, null, { goal_type: null }) : { ...goals[n], ...edit },
+      );
+    };
+    return plan({
+      categories: [
+        category(20, id(10), "Inflow: Ready to Assign", { internal: true }),
+        category(21, id(10), "Uncategorized", { internal: true }),
+        withGoal(22, id(11), names.card),
+        ...[23, 24, 25, 26, 27, 28, 29, 34, 35].map((n) => withGoal(n, id(12), `c${String(n)}`)),
+      ],
+      months: (months ?? [
+        // A snooze before the target's creation date: an edit reset the date (real plan).
+        month("2026-11-01", { categories: [snoozed(23, "2026-11-20T15:00:00.000Z")] }),
+        month("2026-12-01", {
+          categories: [
+            snoozed(24, "2026-12-05T15:00:00.000Z"),
+            // A starter target holds no target here, so its snooze has nothing to silence.
+            snoozed(35, "2026-12-06T15:00:00.000Z"),
+            category(27, id(12), "c27"),
+          ],
+        }),
+      ]) as PlanDetail["months"],
+    } as Partial<PlanDetail>);
+  };
+  const inputs = (steps: ReturnType<typeof planToSteps>, action: string) =>
+    steps.filter((s) => s.action.name === action).map((s) => s.input);
+
+  it("maps each goal type and cadence to setTarget, keeping YNAB's creation date", () => {
+    expect(inputs(planToSteps(read(goalPlan()), options), "setTarget")).toEqual([
+      // A card's pay-off target keeps `goal_target` as given (R11).
+      {
+        categoryId: id(22),
+        kind: "targetBalanceByDate",
+        amount: 0,
+        dueDate: "2027-04-01",
+        month: "2026-12",
+        createdOn: "2026-12-01",
+      },
+      {
+        categoryId: id(23),
+        kind: "neededForSpending",
+        amount: 600_000,
+        cadence: 1,
+        cadenceFrequency: 1,
+        day: 15,
+        wholeAmount: false,
+        month: "2026-12",
+        createdOn: "2026-12-01",
+      },
+      {
+        categoryId: id(24),
+        kind: "neededForSpending",
+        amount: 1_200_000,
+        cadence: 13,
+        cadenceFrequency: 1,
+        dueDate: "2027-11-30",
+        wholeAmount: true,
+        month: "2026-11",
+        createdOn: "2026-11-01",
+      },
+      {
+        categoryId: id(25),
+        kind: "neededForSpending",
+        amount: 100_000,
+        cadence: 2,
+        cadenceFrequency: 1,
+        day: 1,
+        wholeAmount: true,
+        month: "2026-12",
+        createdOn: "2026-12-12",
+      },
+      {
+        categoryId: id(26),
+        kind: "neededForSpending",
+        amount: 300_000,
+        cadence: 0,
+        dueDate: "2027-01-31",
+        wholeAmount: true,
+        month: "2026-12",
+        createdOn: "2026-12-01",
+      },
+      {
+        categoryId: id(27),
+        kind: "targetBalance",
+        amount: 5_000_000,
+        month: "2026-11",
+        createdOn: "2026-11-01",
+      },
+      {
+        categoryId: id(28),
+        kind: "monthlySavings",
+        amount: 200_000,
+        cadence: 1,
+        cadenceFrequency: 1,
+        month: "2026-11",
+        createdOn: "2026-11-01",
+      },
+      {
+        categoryId: id(29),
+        kind: "debtPayment",
+        amount: 900_000,
+        cadence: 1,
+        cadenceFrequency: 1,
+        day: 5,
+        month: "2026-11",
+        createdOn: "2026-11-01",
+      },
+      // No rollover choice is "refill up to", as the analysis reads it (level A, doc 03 §6).
+      {
+        categoryId: id(34),
+        kind: "neededForSpending",
+        amount: 50_000,
+        cadence: 1,
+        cadenceFrequency: 1,
+        wholeAmount: false,
+        month: "2026-11",
+        createdOn: "2026-11-01",
+      },
+    ]);
+  });
+
+  it("carries each month's snooze from that month's category, not from the time's month", () => {
+    expect(inputs(planToSteps(read(goalPlan()), options), "snoozeTarget")).toEqual([
+      {
+        categoryId: id(23),
+        month: "2026-11",
+        snoozed: true,
+        snoozedAt: "2026-11-20T15:00:00.000Z",
+      },
+      {
+        categoryId: id(24),
+        month: "2026-12",
+        snoozed: true,
+        snoozedAt: "2026-12-05T15:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("is accepted by the Actions, and a rerun applies nothing (SC-002, US8-AS2)", () => {
+    const stored = applySteps(planToSteps(read(goalPlan()), options), actor, "2026-12-12");
+    expect(stored.targets.map((t) => t.categoryId)).toEqual(
+      [22, 23, 24, 25, 26, 27, 28, 29, 34].map(id),
+    );
+    expect(stored.targetSnoozes).toHaveLength(2);
+    const rerun = planToSteps(read(goalPlan()), options, stored);
+    expect(rerun.map((s) => s.action.name)).toEqual(["recordMigrationRun"]);
+  });
+
+  it("applies only what changed: a changed target, a removed one, a cleared snooze", () => {
+    const stored = applySteps(planToSteps(read(goalPlan()), options), actor, "2026-12-12");
+    const changed = goalPlan(
+      { 23: { goal_target: 700_000 }, 27: null, 28: { goal_target: 0, goal_creation_month: null } },
+      [
+        month("2026-11-01", { categories: [snoozed(23, "2026-11-20T15:00:00.000Z")] }),
+        month("2026-12-01", { categories: [category(24, id(12), "c24")] }),
+      ],
+    );
+    const steps = planToSteps(read(changed), options, stored);
+    expect(
+      steps.map((s) => [s.action.name, (s.input as { categoryId?: string }).categoryId]),
+    ).toEqual([
+      ["setTarget", id(23)],
+      ["snoozeTarget", id(24)],
+      // A target YNAB no longer holds, and one that became a starter target, are removed.
+      ["removeTarget", id(27)],
+      ["removeTarget", id(28)],
+      ["recordMigrationRun", undefined],
+    ]);
+    const after = applySteps(steps, actor, "2026-12-12", stored);
+    expect(after.targets.find((t) => t.categoryId === id(23))?.amount).toBe(700_000);
+    expect(after.targetSnoozes.map((s) => s.categoryId)).toEqual([id(23)]);
+  });
+
+  it("leaves a target or snooze a delta read does not carry as it is", () => {
+    const stored = applySteps(planToSteps(read(goalPlan()), options), actor, "2026-12-12");
+    const delta = plan({
+      categories: [category(23, id(12), "c23", { ...goals[23], goal_target: 700_000 })],
+      accounts: [],
+      payees: [],
+      // Its month carries a cleared snooze for a category the delta does not list.
+      months: [month("2026-12-01", { categories: [category(24, id(12), "c24")] })],
+    });
+    const steps = planToSteps(read(delta), options, stored);
+    expect(
+      steps.map((s) => [s.action.name, (s.input as { categoryId?: string }).categoryId]),
+    ).toEqual([
+      ["setTarget", id(23)],
+      ["snoozeTarget", id(24)],
+      ["recordMigrationRun", undefined],
+    ]);
+  });
+
+  it.each([
+    ["goal_type", 24, { goal_type: "NEED", goal_cadence: 1, goal_target_date: null }],
+    ["goal_cadence", 24, { goal_cadence: 1 }],
+    ["goal_cadence_frequency", 24, { goal_cadence_frequency: 2 }],
+    ["goal_day", 23, { goal_day: 16 }],
+    ["goal_target_date", 24, { goal_target_date: "2027-10-31" }],
+    ["goal_needs_whole_amount", 23, { goal_needs_whole_amount: true }],
+    ["goal_creation_month", 23, { goal_creation_month: "2026-11-01" }],
+    ["goal_type", 27, { goal_type: "TBD", goal_target_date: "2027-06-01" }],
+    ["goal_type alone", 28, { goal_type: "DEBT" }],
+  ])("sets the target again when YNAB changed its %s", (_, n, edit) => {
+    const stored = applySteps(planToSteps(read(goalPlan()), options), actor, "2026-12-12");
+    const steps = planToSteps(read(goalPlan({ [n]: edit })), options, stored);
+    expect(
+      steps.map((s) => [s.action.name, (s.input as { categoryId?: string }).categoryId]),
+    ).toEqual([
+      ["setTarget", id(n)],
+      ["recordMigrationRun", undefined],
+    ]);
+  });
+});

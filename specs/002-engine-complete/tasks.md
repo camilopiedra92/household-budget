@@ -212,7 +212,7 @@ FR-024).
 
 **Independent Test**: migrate a fake YNAB plan twice; reconcile it against fake YNAB months.
 
-- [ ] T039 [US8] Map targets and snoozes in `packages/ynab-migration/src/map.ts`
+- [x] T039 [US8] Map targets and snoozes in `packages/ynab-migration/src/map.ts`
       Fields: data-model.md Target.kind, Target.amount, Target.cadence, Target.cadenceFrequency, Target.day, Target.dueDate, Target.wholeAmount, Target.createdOn, TargetSnooze.month
       Cases (`map.test.ts`): each `goal_type` and cadence maps per research R2 and R11; `goal_snoozed_at` gives the snooze's month; a card's pay-off target keeps `goal_target`; YNAB's starter target with `goal_target` 0 and no `goal_creation_month` (Lab L-96) is mapped as YNAB counts it, settled in the Lab first; a target removed or a snooze cleared in YNAB is removed on a rerun; SC-002 and US8-AS2 a rerun applies nothing, and a changed target applies only that change
 - [ ] T040 [US8] Read and map schedules in `packages/ynab-migration/src/ynab-client.ts` and `packages/ynab-migration/src/map.ts`

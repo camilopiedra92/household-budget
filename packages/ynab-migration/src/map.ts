@@ -24,18 +24,23 @@ import {
   recordMoneyMovement,
   recordMoneyMovementGroup,
   setMonthNote,
+  setTarget,
+  removeTarget,
+  snoozeTarget,
   updateAccount,
   yearMonth,
   type Action,
   type IsoDate,
   type PayeeKind,
   type PlanState,
+  type RowOf,
 } from "@ynab-v2/domain";
 import { createHash } from "node:crypto";
 import type {
   Account,
   MoneyMovement,
   MoneyMovementGroup,
+  Category,
   CategoryBase,
   CategoryGroup,
   CurrencyFormat,
@@ -156,6 +161,8 @@ function knownOf(stored: PlanState | null) {
     movements: new Set((stored?.moneyMovements ?? []).map((m) => m.id)),
     movementGroups: new Set((stored?.moneyMovementGroups ?? []).map((g) => g.id)),
     notes: new Map((stored?.monthNotes ?? []).map((n) => [String(n.month), n.note])),
+    targets: new Map((stored?.targets ?? []).map((t) => [t.categoryId, t])),
+    snoozes: new Set((stored?.targetSnoozes ?? []).map((n) => `${n.categoryId}/${n.month}`)),
   };
 }
 type Known = ReturnType<typeof knownOf>;
@@ -251,6 +258,11 @@ export function planToSteps(
       const patch = changed({ hidden: ynab.hidden, note: textOf(ynab.note) }, prior);
       return patch === null ? [] : [step(updateCategory, { categoryId: paymentId, ...patch })];
     }),
+    ...targetSteps(
+      live(categories).filter((c) => !c.internal),
+      live(plan.months),
+      known,
+    ),
     ...live(payees)
       .map((p) => ({ p, kind: payeeKinds.get(p.id) ?? "standard" }))
       .filter(({ p, kind }) => {
@@ -898,4 +910,96 @@ function dated<T>(
   return Object.fromEntries(
     Object.entries(series ?? {}).map(([date, n]) => [isoDate(date), value(n)]),
   );
+}
+
+/** YNAB's goal types (API contract; research R2's table). */
+const targetKinds = {
+  NEED: "neededForSpending",
+  TB: "targetBalance",
+  TBD: "targetBalanceByDate",
+  MF: "monthlySavings",
+  DEBT: "debtPayment",
+} as const;
+
+/**
+ * The target YNAB holds on a category, as setTarget's input, or null where it holds none
+ * (FR-023, research R11). YNAB's starter target has no creation date and no amount, and YNAB
+ * publishes no figure for it (Lab plan, 2026-12-20; L-96): it counts as no target. A spending
+ * target without a rollover choice, which both real plans hold, refills up to (the analysis's
+ * level-A reading, doc 03 §6).
+ */
+function targetInputOf(c: CategoryBase) {
+  if (c.goal_type == null || c.goal_creation_month == null) return null;
+  const kind = targetKinds[c.goal_type];
+  return {
+    categoryId: c.id,
+    kind,
+    amount: c.goal_target ?? 0,
+    ...given("cadence", c.goal_cadence),
+    ...given("cadenceFrequency", c.goal_cadence_frequency),
+    ...given("day", c.goal_day),
+    ...given("dueDate", c.goal_target_date == null ? null : isoDate(c.goal_target_date)),
+    ...(kind === "neededForSpending" ? { wholeAmount: c.goal_needs_whole_amount ?? false } : {}),
+    month: yearMonth(c.goal_creation_month.slice(0, 7)),
+    createdOn: isoDate(c.goal_creation_month),
+  };
+}
+
+/** Whether the stored target is the one YNAB holds, field by field. */
+function sameTarget(input: NonNullable<ReturnType<typeof targetInputOf>>, t: RowOf<"Target">) {
+  return (
+    t.kind === input.kind &&
+    t.amount === input.amount &&
+    t.cadence === (input.cadence ?? null) &&
+    t.cadenceFrequency === (input.cadenceFrequency ?? null) &&
+    t.day === (input.day ?? null) &&
+    t.dueDate === (input.dueDate ?? null) &&
+    t.wholeAmount === (input.wholeAmount ?? false) &&
+    t.createdOn === input.createdOn
+  );
+}
+
+/**
+ * Targets and snoozes where they differ from the stored plan (FR-023, research R11): the
+ * category's one target, and a snooze for each month whose category budget holds one. YNAB
+ * keeps a snooze on the month (client `monthlySubcategoryBudgets[].goalSnoozedAt`), so the
+ * months carry it, not the category: the archived real plan's 13 snoozes are all there
+ * (2026-12-20). What a delta read does not carry stays as stored.
+ */
+function targetSteps(
+  categories: readonly CategoryBase[],
+  months: readonly { month: string; categories: readonly Category[] }[],
+  known: Known,
+): MigrationStep[] {
+  const read = new Map(categories.map((c) => [c.id, targetInputOf(c)]));
+  const holds = (id: string) => (read.has(id) ? read.get(id) != null : known.targets.has(id));
+  const sets = [...read.values()].flatMap((input) => {
+    if (input === null) return [];
+    const stored = known.targets.get(input.categoryId);
+    return stored !== undefined && sameTarget(input, stored) ? [] : [step(setTarget, input)];
+  });
+  const snoozes = months.flatMap((m) => {
+    const month = yearMonth(m.month.slice(0, 7));
+    return live(m.categories).flatMap((c) => {
+      // A category with no target has nothing to snooze; removing a target clears its snoozes.
+      if (!holds(c.id)) return [];
+      const stored = known.snoozes.has(`${c.id}/${month}`);
+      if (c.goal_snoozed_at != null && !stored)
+        return [
+          step(snoozeTarget, {
+            categoryId: c.id,
+            month,
+            snoozed: true as const,
+            snoozedAt: c.goal_snoozed_at,
+          }),
+        ];
+      if (c.goal_snoozed_at == null && stored)
+        return [step(snoozeTarget, { categoryId: c.id, month, snoozed: false as const })];
+      return [];
+    });
+  });
+  const removals = [...read]
+    .filter(([id, input]) => input === null && known.targets.has(id))
+    .map(([id]) => step(removeTarget, { categoryId: id }));
+  return [...sets, ...snoozes, ...removals];
 }

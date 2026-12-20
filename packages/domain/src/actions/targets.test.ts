@@ -262,6 +262,14 @@ describe("what YNAB's editor cannot create is refused with a reason (FR-012, US1
     expect(refused(yearly, at(facts(), migrationActor("owner")))).toMatchObject({ ok: true });
   });
 
+  it("refuses a debt target on a category that pays no loan from a person, and keeps it from a migration", () => {
+    // YNAB links a loan's category to its loan (client `debtAccountId`), but its public API
+    // does not publish the link, so a migrated debt target sits on an unlinked category.
+    const debt = { kind: "debtPayment", wholeAmount: null, day: null };
+    expect(refused(debt)).toMatchObject({ ok: false, error: { code: "target.category" } });
+    expect(refused(debt, at(facts(), migrationActor("owner")))).toMatchObject({ ok: true });
+  });
+
   it("keeps a cadence the editor no longer offers from a migration", () => {
     const legacy = { cadence: 5, day: null, dueDate: "2027-01-01" };
     expect(refused(legacy, at(facts(), migrationActor("owner")))).toMatchObject({ ok: true });
@@ -420,6 +428,20 @@ describe("snoozeTarget silences a target for the current month (FR-010, research
     expect(runAction(snoozeTarget, migration, { ...snooze, month: "2026-11" })).toEqual({
       ok: true,
       changes: [{ op: "insert", type: "TargetSnooze", row: { ...row, month: "2026-11" } }],
+    });
+  });
+
+  it("carries a migration's snooze from before the target's creation date, as YNAB holds it", () => {
+    // An edit resets YNAB's creation date but keeps the earlier months' snoozes (real plan,
+    // 2026-12-20: 8 of 13 snoozes).
+    const later = withTarget({ createdOn: isoDate("2027-01-01") });
+    expect(runAction(snoozeTarget, at(later, migrationActor("owner")), snooze)).toEqual({
+      ok: true,
+      changes: [{ op: "insert", type: "TargetSnooze", row }],
+    });
+    expect(runAction(snoozeTarget, at(later), snooze)).toMatchObject({
+      ok: false,
+      error: { code: "target.snooze" },
     });
   });
 

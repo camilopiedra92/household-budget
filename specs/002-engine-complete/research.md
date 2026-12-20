@@ -493,7 +493,24 @@ plans' oracle re-checks the figures the API publishes (R11).
     it); a card's pay-off target keeps `goal_target` as given, but the engine uses the card's
     debt as its target (R3); a card target
     is recognised by its category (R2);
-  - a TargetSnooze for the month of `goal_snoozed_at` when set;
+  - a TargetSnooze for each month whose category entry holds `goal_snoozed_at`: YNAB keeps a
+    snooze on the month's category budget (client `monthlySubcategoryBudgets[].goalSnoozedAt`),
+    not on the category, and the archived real plan's 13 snoozes are all in its months, none on
+    its categories (read 2026-12-20). 8 of them fall before the target's current creation date,
+    which a later edit reset; the migration carries them (contracts/actions.md). A category
+    with no target has nothing to snooze;
+  - no target for YNAB's starter target (`goal_target` 0, no `goal_creation_month`): YNAB
+    publishes none of its figures (Lab plan, 2026-12-20) and leaves it out of the month's
+    total of targets (L-96). Alternative: a target with amount 0, rejected: setTarget refuses
+    it, and no figure would differ;
+  - a spending target with no `goal_needs_whole_amount` (5 in the active real plan, 6 in the
+    archived) as "refill up to", the analysis's level-A reading (doc 03 §6, `bool(None)`);
+    open conflict C-20 until the oracle's `goal_under_funded` settles it (T043);
+  - a debt target on the category YNAB holds it on, with no loan link: YNAB links a loan's
+    category in its client (`debtAccountId`) but its API does not publish it. The active real
+    plan's debt target sits on a renamed category used only for transfers into one loan
+    (counts, 2026-12-20). Alternative: infer the link from those transfers, rejected: an
+    inference YNAB's data cannot confirm, and no engine figure reads the link;
   - schedules and parts from `/scheduled_transactions`, with YNAB's ids;
   - loan terms (already carried).
 - **Idempotency** (SC-002): targets and snoozes are keyed by category (and month); schedules

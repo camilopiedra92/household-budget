@@ -71,7 +71,11 @@ function checkCategory(state: PlanState, input: SetTargetInput): ActionError | n
         );
   }
   const loan = paysLoan(state, category);
-  if (loan !== (input.kind === "debtPayment")) {
+  const debt = input.kind === "debtPayment";
+  // YNAB links a loan's category to its loan (client `debtAccountId`), but its public API does
+  // not publish the link: a migration keeps a debt target where YNAB holds it, unlinked.
+  if (debt && !loan && isMigration(state.actor)) return null;
+  if (loan !== debt) {
     return wrongCategory("a loan's category holds a debt payment target, and only it does");
   }
   return null;
@@ -313,9 +317,13 @@ export const snoozeTarget = defineAction<PlanState, SnoozeTargetInput>({
     const held = state.targets.find(
       (t) => t.categoryId === input.categoryId && t.planId === state.plan.id,
     );
-    if (held === undefined || monthOf(held.createdOn) > input.month) {
-      return cannotSnooze(`category ${input.categoryId} has no target valid in ${input.month}`);
-    }
+    const notValid = cannotSnooze(
+      `category ${input.categoryId} has no target valid in ${input.month}`,
+    );
+    if (held === undefined) return notValid;
+    // An edit resets YNAB's creation date but keeps earlier months' snoozes (real plan,
+    // 2026-12-20): a migration carries them as YNAB holds them.
+    if (!isMigration(state.actor) && monthOf(held.createdOn) > input.month) return notValid;
     return null;
   },
   apply: (state, input): FactChange[] => {

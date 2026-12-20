@@ -28,15 +28,17 @@ finds every month written and writes nothing new; the
 migration carries YNAB's own entries as facts.
 
 The migration uses the same Actions with the `migration:ynab:*` actor, which may write a
-TargetSnooze for any month and a schedule whose `dateNext` YNAB already holds.
+TargetSnooze for any month, the target's months before its creation date included (an edit in
+YNAB resets the date but keeps earlier snoozes), a debt target on a category with no loan link
+(YNAB's API does not publish the link), and a schedule whose `dateNext` YNAB already holds.
 
 ## New refusal codes
 
 | Code                     | When                                                                                                                                                                                                                                                                  |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `target.invalid`         | a field combination YNAB's editor cannot create (research R2): amount ≤ 0 except a card's pay-off target, weekly with a date, a balance target with a cadence, a debt target with a date, a cadence or day out of range; a yearly target without a date from a person |
-| `target.category`        | a spending target on a card payment or loan category, any but a card's two targets on its payment category, a debt target on a category that pays no loan; any target on Ready to Assign or Uncategorized (FR-012)                                                    |
-| `target.snooze`          | snoozing outside the current month, a card target, or a category whose target is not valid that month (FR-010)                                                                                                                                                        |
+| `target.category`        | a spending target on a card payment or loan category, any but a card's two targets on its payment category, a debt target on a category that pays no loan from a person; any target on Ready to Assign or Uncategorized (FR-012)                                      |
+| `target.snooze`          | snoozing outside the current month, a card target, or a category with no target, or, from a person, one whose target is not valid that month (FR-010)                                                                                                                 |
 | `schedule.date`          | a person's schedule whose next date is outside the range YNAB's web app accepts (FR-007, L-86); the migration keeps YNAB's dates                                                                                                                                      |
 | `schedule.stale`         | the occurrence date is not the schedule's `dateNext` (R6)                                                                                                                                                                                                             |
 | `schedule.closedAccount` | a schedule on, or an occurrence into, a closed account (R6)                                                                                                                                                                                                           |
