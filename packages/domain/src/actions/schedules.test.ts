@@ -139,6 +139,27 @@ describe("creating a schedule (T017, FR-003)", () => {
     });
   });
 
+  it("carries YNAB's schedule in a closed account when a migration writes it (FR-023, L-100)", () => {
+    const closed = (base: PlanState) =>
+      stateOf(
+        {
+          ...base,
+          accounts: base.accounts.map((a) => (a.id === checking ? { ...a, closed: true } : a)),
+        },
+        "2026-12-12",
+        migrationActor("person-1"),
+      );
+    expect(runAction(createScheduledTransaction, closed(state()), create())).toMatchObject({
+      ok: true,
+    });
+    expect(
+      runAction(updateScheduledTransaction, closed(withSchedule()), {
+        scheduledTransactionId: schedule,
+        memo: "Big shop",
+      }),
+    ).toMatchObject({ ok: true });
+  });
+
   it("stores a split part by part, its parts adding up to the amount (FR-016)", () => {
     const parts = [
       { subtransactionId: uuid(31), amount: -50_000, categoryId: food, memo: "Food" },

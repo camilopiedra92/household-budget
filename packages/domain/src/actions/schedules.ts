@@ -76,7 +76,9 @@ function checkSchedule(state: PlanState, input: CreateInput): ActionError | null
   const missing = checkRef(state.accounts, input.accountId, state.plan.id, "Account");
   const account = state.accounts.find((a) => a.id === input.accountId);
   if (missing || account === undefined) return missing;
-  if (account.closed) {
+  // YNAB keeps a schedule in an account closed after it (Lab L-100), so a migration carries
+  // one into an account the store already holds as closed (FR-023, feature 002 review).
+  if (account.closed && !isMigration(state.actor)) {
     return { code: "schedule.closedAccount", message: "a closed account takes no schedule" };
   }
   return checkEntry(state, { ...input, transactionId: input.scheduledTransactionId }, account);
