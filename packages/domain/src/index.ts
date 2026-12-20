@@ -32,3 +32,4 @@ export * from "./actions/schedules.ts";
 export * from "./actions/persons.ts";
 export { migrationActor } from "./actions/actor.ts";
 export * from "./engine/loans.ts";
+export * from "./engine/ageOfMoney.ts";

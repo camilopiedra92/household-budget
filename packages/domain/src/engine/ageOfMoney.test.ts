@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import { yearMonth } from "../time/time.ts";
+import { ageOfMoney } from "./ageOfMoney.ts";
+import { planFacts, type FactsBuilder } from "./facts-builder.ts";
+
+/** A plan with checking, savings, a card and a tracking account (synthetic, constitution VII). */
+function plan(): FactsBuilder {
+  return planFacts("2026-01")
+    .account("checking", "checking")
+    .account("savings", "savings")
+    .account("card", "creditCard")
+    .account("brokerage", "otherAsset")
+    .categoryNamed("groceries");
+}
+
+/** `count` outflows of `amount` from checking on `date`. */
+function outflows(facts: FactsBuilder, date: string, count: number, amount: number): FactsBuilder {
+  for (let i = 0; i < count; i += 1) facts.transaction("checking", date, amount, "groceries");
+  return facts;
+}
+
+const january = yearMonth("2026-01");
+
+/** Age of Money (FR-017, research R8; analysis doc 03 §9, level A 11/11; register YR-22). */
+describe("Age of Money (FR-017, YR-22)", () => {
+  it("US7-AS1: has none until more than ten outflows have drawn from income", () => {
+    const facts = plan()
+      // Drawn before any income: no age, so it is not one of the ten.
+      .transaction("checking", "2026-01-01", -1_000, "groceries", { id: "a-0" })
+      .transaction("checking", "2026-01-01", 100_000, "rta", { id: "a-1" });
+    for (let day = 2; day <= 11; day += 1) {
+      facts.transaction("checking", `2026-01-${String(day).padStart(2, "0")}`, -1_000, "groceries");
+    }
+    expect(ageOfMoney(facts.build()).get(january)).toBeNull();
+    facts.transaction("checking", "2026-01-12", -1_000, "groceries");
+    expect(ageOfMoney(facts.build()).get(january)).not.toBeNull();
+  });
+
+  it("US7-AS2: is the mean of the last ten ages, rounded half up to a whole day", () => {
+    const facts = plan().transaction("checking", "2026-01-01", 100_000, "rta");
+    // Ages 1 to 11: the last ten average 6.5, which rounds up to 7 (all eleven would give 6).
+    for (let day = 2; day <= 12; day += 1) {
+      facts.transaction("checking", `2026-01-${String(day).padStart(2, "0")}`, -1_000, "groceries");
+    }
+    expect(ageOfMoney(facts.build()).get(january)).toBe(7);
+  });
+
+  it("US7-AS2: weighs each outflow's age by the money it drew, oldest income first", () => {
+    const facts = plan()
+      .transaction("checking", "2026-01-01", 1_000, "rta")
+      .transaction("checking", "2026-01-11", 1_000, "rta");
+    outflows(facts, "2026-01-21", 10, -50); // ten ages of 20, from the first income
+    // 500 left of the first income (30 days) and 1,000 of the second (20 days): 23⅓. The last
+    // ten average 20⅓, so 20; unweighted (25) they would give 21, and newest first 12.
+    facts.transaction("checking", "2026-01-31", -1_500, "groceries");
+    expect(ageOfMoney(facts.build()).get(january)).toBe(20);
+  });
+
+  it("counts transfers and card payments as outflows", () => {
+    const facts = plan().transaction("checking", "2026-01-01", 10_000, "rta");
+    outflows(facts, "2026-01-11", 9, -100); // nine ages of 10
+    facts
+      .transaction("checking", "2026-01-21", -100, null, { transferAccountId: "savings" })
+      .transaction("savings", "2026-01-21", 100, null, { transferAccountId: "checking" })
+      .transaction("checking", "2026-01-31", -100, null, { transferAccountId: "card" })
+      .transaction("card", "2026-01-31", 100, null, { transferAccountId: "checking" });
+    // Ages 10 ×9, 20 and 30: the last ten average 13. Without them there would be none.
+    expect(ageOfMoney(facts.build()).get(january)).toBe(13);
+  });
+
+  it("takes income only from Ready to Assign inflows to budget cash accounts", () => {
+    const facts = plan().transaction("checking", "2026-01-01", 1_000, "rta");
+    outflows(facts, "2026-01-11", 10, -100); // ten ages of 10; the income is spent
+    facts
+      // None of these is income: a transfer between budget accounts, a refund to a category,
+      // and Ready to Assign money on a card or a tracking account.
+      .transaction("checking", "2026-01-12", -500, null, { transferAccountId: "savings" })
+      .transaction("savings", "2026-01-12", 500, null, { transferAccountId: "checking" })
+      .transaction("checking", "2026-01-13", 500, "groceries")
+      .transaction("card", "2026-01-14", 500, "rta")
+      .transaction("brokerage", "2026-01-14", 500, null)
+      // So these draw nothing, and spending on a card or a tracking account draws nothing.
+      .transaction("savings", "2026-01-21", -500, "groceries")
+      .transaction("checking", "2026-01-21", -500, "groceries")
+      .transaction("card", "2026-01-21", -500, "groceries")
+      .transaction("brokerage", "2026-01-21", -500, null);
+    expect(ageOfMoney(facts.build()).get(january)).toBeNull();
+  });
+
+  it("orders a day's entries by entry order", () => {
+    const base = () => {
+      const facts = plan().transaction("checking", "2026-01-01", 1_000, "rta");
+      return outflows(facts, "2026-01-11", 10, -100); // ten ages of 10; the income is spent
+    };
+    const spentFirst = base()
+      .transaction("checking", "2026-01-21", -100, "groceries", { id: "tie-1" })
+      .transaction("checking", "2026-01-21", 1_000, "rta", { id: "tie-2" });
+    expect(ageOfMoney(spentFirst.build()).get(january)).toBeNull();
+    const earnedFirst = base()
+      .transaction("checking", "2026-01-21", -100, "groceries", { id: "tie-2" })
+      .transaction("checking", "2026-01-21", 1_000, "rta", { id: "tie-1" });
+    // Ages 10 ×10 and 0: the last ten average 9.
+    expect(ageOfMoney(earnedFirst.build()).get(january)).toBe(9);
+  });
+
+  it("EC: ages an outflow larger than the pool by the money it drew", () => {
+    const facts = plan().transaction("checking", "2026-01-01", 10_000, "rta");
+    outflows(facts, "2026-01-11", 10, -100); // ten ages of 10; 9,000 left
+    // Draws the 9,000 left at 20 days: its age is 20, not 10 over its whole 18,000.
+    facts.transaction("checking", "2026-01-21", -18_000, "groceries");
+    expect(ageOfMoney(facts.build()).get(january)).toBe(11);
+  });
+
+  it("keeps the previous figure in a month with no outflow, and has none before", () => {
+    const facts = plan().transaction("checking", "2026-02-01", 100_000, "rta").lastMonth("2026-04");
+    for (let day = 2; day <= 12; day += 1) {
+      facts.transaction("checking", `2026-02-${String(day).padStart(2, "0")}`, -1_000, "groceries");
+    }
+    facts.transaction("checking", "2026-03-15", 5_000, "rta");
+    const figures = ageOfMoney(facts.build());
+    expect([...figures]).toEqual([
+      [january, null],
+      [yearMonth("2026-02"), 7],
+      [yearMonth("2026-03"), 7],
+      [yearMonth("2026-04"), 7],
+    ]);
+  });
+});

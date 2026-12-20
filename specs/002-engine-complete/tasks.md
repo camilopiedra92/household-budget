@@ -199,7 +199,7 @@ first needs them.
 **Independent Test**: build in-memory plans and compare each month's Age of Money with each
 scenario.
 
-- [ ] T037 [US7] Compute `ageOfMoney` in `packages/domain/src/engine/ageOfMoney.ts`
+- [x] T037 [US7] Compute `ageOfMoney` in `packages/domain/src/engine/ageOfMoney.ts`
       Cases (`ageOfMoney.test.ts`): US7-AS1, none with ten or fewer outflows that drew from income; US7-AS2, the rounded mean of the last ten amount-weighted ages; transfers and card payments are outflows, a transfer between budget accounts is not income; same-day ties follow entry order; `EC:outflow exceeds the pool`; a month with no outflow keeps the previous figure
 - [ ] T038 Close US7 with review
 
