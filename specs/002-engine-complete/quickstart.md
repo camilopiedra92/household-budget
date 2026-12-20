@@ -4,21 +4,35 @@ Prerequisites: `mise install`, `pnpm install`, and for the YNAB checks the token
 `local-data/.env` (never printed).
 
 1. **Every rule's acceptance examples**: `pnpm check`. All tests pass, including each
-   acceptance scenario of spec.md US1 to US7 as a test, and the property tests for
-   `ceilToStep`, `roundHalfAwayToStep` and the breakdowns adding up.
-2. **The Lab verdicts**: `pnpm -s ynab-lab L-80` … `L-87` (Lab plan only). Each prints MATCHED
-   against the verdict recorded in `docs/ynab-reference.md`.
-3. **The real plans** (read-only; one plan per hour for the rate limit; ids never committed):
+   acceptance scenario of spec.md US1 to US8 as a test, the property tests for `ceilToStep`,
+   `roundHalfAwayToStep` and the breakdowns adding up, and the timing tests (step 4).
+2. **The Lab verdicts**: feature 002's Lab experiments, L-80 to L-103, are web-app recipes,
+   held in `packages/ynab-lab/src/scenarios.ts` (`webRecipes`). Each is done by hand in YNAB's
+   web app, in the Lab plan only. Its readings are compared with the verdict recorded in
+   `docs/ynab-reference.md`. `pnpm ynab-lab [L-n ...]` replays only the API scenarios, which are
+   feature 001's. It does not run a web recipe.
+3. **The real plans** (read-only; ids never committed). For each plan, download YNAB's export
+   into a folder under `local-data/exports/`, then run:
 
    ```sh
-   pnpm migrate --ynab-plan <plan id> --owner-name "<your name>"
+   pnpm migrate --ynab-plan <plan id>
+   pnpm ynab-snapshot --ynab-plan <plan id> --out local-data/exports/<dir>
    pnpm reconcile --ynab-plan <plan id> --export local-data/exports/<dir>
    ```
 
-   Run it once per real plan, each in its own hour.
+   `ynab-snapshot` saves YNAB's month figures and the plan's currency format beside the
+   export, and `reconcile` reads them. A re-run of all three takes a few requests (research
+   R11), well within YNAB's 200 per hour.
 
-   Expected: 0 differences in feature 001's comparisons and in the target figures, next dates
-   and Age of Money (SC-001); a second `migrate` applies nothing (SC-002).
+   Expected, as run on 2026-12-20:
+   - The active plan reconciles with 0 differences, both in feature 001's comparisons and in
+     the target figures, next dates and Age of Money (SC-001).
+   - The archived plan reports 8 differences, its Age of Money from 2026-06 to 2027-01: YNAB's
+     figure there is no function of the plan's entries (register C-21, kept ours by the
+     owner). Every other comparison agrees.
+   - A second `migrate` applies nothing on either plan (SC-002).
 
-4. **Speed**: `pnpm check` includes the timing tests (tag `bench`): each new Function for one
-   month of a 6,000-transaction synthetic plan under 1 s.
+4. **Speed**: `pnpm check` includes the timing tests (tag `bench`,
+   `packages/domain/src/engine/engine.bench.test.ts`). Every Function this feature adds runs
+   in under 1 s for one month of a 6,000-transaction synthetic plan with 40 schedules, and so
+   does Age of Money for all its months.

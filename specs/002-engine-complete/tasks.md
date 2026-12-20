@@ -243,7 +243,7 @@ FR-024).
 ## Phase 11: Polish & Cross-Cutting Concerns
 
 - [x] T045 Add timing tests (tag `bench`) for every new Function on one month of a 6,000-transaction synthetic plan with 40 schedules, and Age of Money over all its months, each under 1 s, in `packages/domain/src/engine/engine.bench.test.ts`
-- [ ] T046 Validate quickstart.md end to end and correct anything a run contradicts, in `specs/002-engine-complete/quickstart.md`
+- [x] T046 Validate quickstart.md end to end and correct anything a run contradicts, in `specs/002-engine-complete/quickstart.md`
 - [ ] T047 Move decisions later features must not reopen out of research.md before the PR: where YNAB's client code stands in the order of evidence (R0), and exact rational loan maths with no float (R9), as `docs/decisions/0007-*.md` and `0008-*.md` in MADR shape, linked from `CLAUDE.md`
 - [ ] T048 Close the feature
 
