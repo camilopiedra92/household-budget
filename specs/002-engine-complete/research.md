@@ -499,6 +499,10 @@ plans' oracle re-checks the figures the API publishes (R11).
     its categories (read 2026-12-20). 8 of them fall before the target's current creation date,
     which a later edit reset; the migration carries them (contracts/actions.md). A category
     with no target has nothing to snooze;
+  - the due date from the plan read's `goal_target_month`, which holds the whole date despite
+    its name; the plan read sends no `goal_target_date`, the field the SDK documents and
+    `/months/{month}` sends (live Lab read, 2026-12-20; register YR-61). The SDK's field is
+    taken first, should YNAB start sending it in the plan read;
   - no target for YNAB's starter target (`goal_target` 0, no `goal_creation_month`): YNAB
     publishes none of its figures (Lab plan, 2026-12-20) and leaves it out of the month's
     total of targets (L-96). Alternative: a target with amount 0, rejected: setTarget refuses

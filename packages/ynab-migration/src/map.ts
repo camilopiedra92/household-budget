@@ -945,6 +945,10 @@ const targetKinds = {
 function targetInputOf(c: CategoryBase) {
   if (c.goal_type == null || c.goal_creation_month == null) return null;
   const kind = targetKinds[c.goal_type];
+  // The plan read sends the date as `goal_target_month`, the whole date despite the name, and
+  // no `goal_target_date` (live Lab read, 2026-12-20); the SDK calls the former deprecated, so
+  // the latter is taken first should YNAB start sending it.
+  const dueDate = c.goal_target_date ?? c.goal_target_month;
   return {
     categoryId: c.id,
     kind,
@@ -952,7 +956,7 @@ function targetInputOf(c: CategoryBase) {
     ...given("cadence", c.goal_cadence),
     ...given("cadenceFrequency", c.goal_cadence_frequency),
     ...given("day", c.goal_day),
-    ...given("dueDate", c.goal_target_date == null ? null : isoDate(c.goal_target_date)),
+    ...given("dueDate", dueDate == null ? null : isoDate(dueDate)),
     ...(kind === "neededForSpending" ? { wholeAmount: c.goal_needs_whole_amount ?? false } : {}),
     month: yearMonth(c.goal_creation_month.slice(0, 7)),
     createdOn: isoDate(c.goal_creation_month),

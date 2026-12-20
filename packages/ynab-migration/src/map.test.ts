@@ -1183,20 +1183,22 @@ describe("YNAB's own payees (research R10, Payee.kind)", () => {
 
 describe("targets and snoozes (T039, FR-023, research R2 and R11)", () => {
   const actor = `migration:ynab:${owner}`;
+  // The plan read sends a target's date as `goal_target_month`, the whole date despite the name;
+  // its `goal_target_month`, which `/months/{month}` sends, is absent (live Lab read, 2026-12-20).
   const goal = (type: string, target: number, created: string | null, extra: object = {}) => ({
     goal_type: type,
     goal_target: target,
     goal_cadence: null,
     goal_cadence_frequency: null,
     goal_day: null,
-    goal_target_date: null,
+    goal_target_month: null,
     goal_needs_whole_amount: null,
     goal_creation_month: created,
     goal_snoozed_at: null,
     ...extra,
   });
   const goals: Record<number, object> = {
-    22: goal("TBD", 0, "2026-12-01", { goal_target_date: "2027-04-01" }),
+    22: goal("TBD", 0, "2026-12-01", { goal_target_month: "2027-04-01" }),
     23: goal("NEED", 600_000, "2026-12-01", {
       goal_cadence: 1,
       goal_cadence_frequency: 1,
@@ -1206,7 +1208,7 @@ describe("targets and snoozes (T039, FR-023, research R2 and R11)", () => {
     24: goal("NEED", 1_200_000, "2026-11-01", {
       goal_cadence: 13,
       goal_cadence_frequency: 1,
-      goal_target_date: "2027-11-30",
+      goal_target_month: "2027-11-30",
       goal_needs_whole_amount: true,
     }),
     25: goal("NEED", 100_000, "2026-12-12", {
@@ -1217,7 +1219,7 @@ describe("targets and snoozes (T039, FR-023, research R2 and R11)", () => {
     }),
     26: goal("NEED", 300_000, "2026-12-01", {
       goal_cadence: 0,
-      goal_target_date: "2027-01-31",
+      goal_target_month: "2027-01-31",
       goal_needs_whole_amount: true,
     }),
     27: goal("TB", 5_000_000, "2026-11-01"),
@@ -1275,6 +1277,13 @@ describe("targets and snoozes (T039, FR-023, research R2 and R11)", () => {
   };
   const inputs = (steps: ReturnType<typeof planToSteps>, action: string) =>
     steps.filter((s) => s.action.name === action).map((s) => s.input);
+
+  it("takes the date from goal_target_date, the field the SDK documents, should a read send it", () => {
+    const sent = goalPlan({ 26: { goal_target_date: "2027-02-28" } });
+    expect(inputs(planToSteps(read(sent), options), "setTarget")).toContainEqual(
+      expect.objectContaining({ categoryId: id(26), dueDate: "2027-02-28" }),
+    );
+  });
 
   it("maps each goal type and cadence to setTarget, keeping YNAB's creation date", () => {
     expect(inputs(planToSteps(read(goalPlan()), options), "setTarget")).toEqual([
@@ -1442,14 +1451,14 @@ describe("targets and snoozes (T039, FR-023, research R2 and R11)", () => {
   });
 
   it.each([
-    ["goal_type", 24, { goal_type: "NEED", goal_cadence: 1, goal_target_date: null }],
+    ["goal_type", 24, { goal_type: "NEED", goal_cadence: 1, goal_target_month: null }],
     ["goal_cadence", 24, { goal_cadence: 1 }],
     ["goal_cadence_frequency", 24, { goal_cadence_frequency: 2 }],
     ["goal_day", 23, { goal_day: 16 }],
-    ["goal_target_date", 24, { goal_target_date: "2027-10-31" }],
+    ["goal_target_month", 24, { goal_target_month: "2027-10-31" }],
     ["goal_needs_whole_amount", 23, { goal_needs_whole_amount: true }],
     ["goal_creation_month", 23, { goal_creation_month: "2026-11-01" }],
-    ["goal_type", 27, { goal_type: "TBD", goal_target_date: "2027-06-01" }],
+    ["goal_type", 27, { goal_type: "TBD", goal_target_month: "2027-06-01" }],
     ["goal_type alone", 28, { goal_type: "DEBT" }],
   ])("sets the target again when YNAB changed its %s", (_, n, edit) => {
     const stored = applySteps(planToSteps(read(goalPlan()), options), actor, "2026-12-12");
