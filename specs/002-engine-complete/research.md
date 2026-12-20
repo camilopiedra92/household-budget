@@ -418,6 +418,9 @@ plans' oracle re-checks the figures the API publishes (R11).
     `wrapper.pretty.js:156700-156745`; Lab L-82, L-83);
   - except that an account whose only transaction is a zero "Starting Balance" dated today
     takes the difference in that entry (client `:156687-156698`; Lab L-82, Card B);
+  - kept ours: a lone zero starting balance that is a split or a transfer takes a new
+    adjustment instead, since amending it would leave its parts or its pair at the old amount
+    (YNAB's client amends any such entry);
   - kept ours: no memo. YNAB writes "Entered automatically by YNAB", which names YNAB, and the
     product never shows its name (constitution VI); the payee's role marks the entry, and the
     migration carries YNAB's own memos as they are. The payee is YNAB's own Reconciliation

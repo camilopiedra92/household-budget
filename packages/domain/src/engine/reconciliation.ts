@@ -52,7 +52,11 @@ export function reconciliationAdjustment(
     only?.amount === 0 &&
     only.date === today &&
     only.payeeId !== null &&
-    startingPayees.has(only.payeeId)
+    startingPayees.has(only.payeeId) &&
+    // A split's parts or a transfer's pair would no longer match its amount: those take a new
+    // adjustment, as any other account does (kept ours; YNAB's client amends any such entry).
+    only.transferAccountId === null &&
+    !facts.subtransactions.some((s) => s.transactionId === only.id)
       ? only.id
       : null;
   return {

@@ -151,6 +151,11 @@ describe("reconciling an account (FR-021, research R10)", () => {
       readyToAssign(before),
       readyToAssign(before, "2027-01"),
     ]);
+    const december = (state: PlanState) =>
+      monthFigures(state, state.today).months.find((m) => m.month === "2026-12")?.categories;
+    expect(["k", `pay-${card}`].map((id) => december(after)?.get(id)?.available)).toEqual(
+      ["k", `pay-${card}`].map((id) => december(before)?.get(id)?.available),
+    );
   });
 
   it("raises Ready to Assign by 5 for a card 20 in credit reconciled against 25 (Lab L-97)", () => {
@@ -194,8 +199,44 @@ describe("reconciling an account (FR-021, research R10)", () => {
       expect.objectContaining({ id: "start", amount: -5_000, cleared: "reconciled" }),
     ]);
     expect(after.payees).toEqual([startingPayee]);
-    // Not dated today, not zero, not alone or not the starting balance: a new adjustment.
+    // One update for the entry, amount and lock together (review F7).
+    const amended = reconcile(lone(today, 0), card, -5_000);
+    expect(amended.ok && amended.changes.filter((c) => c.type === "Transaction")).toEqual([
+      {
+        op: "update",
+        type: "Transaction",
+        row: { id: "start", amount: -5_000, cleared: "reconciled" },
+      },
+    ]);
+    // Not dated today, not zero, not alone, not the starting balance, a split or a transfer
+    // (review F3): a new adjustment.
+    const splitStart = planFacts("2026-12")
+      .account(card, "creditCard")
+      .transaction(card, today, 0, null, { id: "start", payeeId: starting })
+      .split("start", [
+        { amount: 5_000, category: "rta" },
+        { amount: -5_000, category: "rta" },
+      ])
+      .build();
+    const transferStart = planFacts("2026-12")
+      .account(card, "creditCard")
+      .account(checking, "checking")
+      .transaction(card, today, 0, null, {
+        id: "start",
+        payeeId: starting,
+        transferAccountId: checking,
+      })
+      .build();
     for (const before of [
+      stateOf({ ...splitStart, payees: [startingPayee] }, today),
+      stateOf(
+        {
+          ...transferStart,
+          transactions: transferStart.transactions.filter((t) => t.accountId === card),
+          payees: [startingPayee],
+        },
+        today,
+      ),
       lone("2026-12-19", 0),
       lone(today, 1_000),
       stateOf(

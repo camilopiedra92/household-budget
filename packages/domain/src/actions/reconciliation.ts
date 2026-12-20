@@ -52,10 +52,18 @@ function reconcileChanges(state: PlanState, input: Ids, balance: Money, all: boo
   const adjustment = reconciliationAdjustment(state, input.accountId, balance, state.today);
   const changes: FactChange[] = [];
   if (adjustment?.amends != null) {
+    // The amended entry is written once, its amount and its lock together.
     changes.push({
       op: "update",
       type: "Transaction",
-      row: { id: adjustment.amends, amount: adjustment.amount },
+      row: {
+        id: adjustment.amends,
+        amount: adjustment.amount,
+        ...(all ||
+        state.transactions.find((t) => t.id === adjustment.amends)?.cleared !== "uncleared"
+          ? { cleared: "reconciled" }
+          : {}),
+      },
     });
   } else if (adjustment !== null) {
     const existing = state.payees.find((p) => p.kind === "reconciliationAdjustment");
@@ -92,6 +100,7 @@ function reconcileChanges(state: PlanState, input: Ids, balance: Money, all: boo
   }
   for (const t of state.transactions) {
     if (t.accountId !== input.accountId || t.cleared === "reconciled") continue;
+    if (t.id === adjustment?.amends) continue;
     if (all || t.cleared === "cleared") {
       changes.push({ op: "update", type: "Transaction", row: { id: t.id, cleared: "reconciled" } });
     }
