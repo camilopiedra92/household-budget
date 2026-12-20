@@ -25,6 +25,7 @@ export const errorCodes = [
   "schedule.closedAccount",
   "autoAssign.empty",
   "autoAssign.changed",
+  "reconcile.account",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 

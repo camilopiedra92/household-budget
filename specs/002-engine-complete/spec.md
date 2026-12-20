@@ -76,7 +76,8 @@ oracle or Lab question that settles it, research R12), or **conflict**.
   month with no further assignment, and shows only when higher. Hypothesis: client code; the
   support article is silent on the formula.
 - Q: What does reconciling with a difference record? → A: An adjustment dated today with the
-  payee "Reconciliation Balance Adjustment" and the memo "Entered automatically by YNAB", for
+  payee "Reconciliation Balance Adjustment" and no memo (YNAB writes "Entered automatically by
+  YNAB", which names YNAB; kept ours by constitution VI, register YR-46), for
   the difference from the cleared balance, itself reconciled; then every cleared transaction
   becomes reconciled and uncleared ones stay as they are. On a budget account, credit cards
   included, it is categorised to Ready to Assign and moves it as feature 001's rules move any

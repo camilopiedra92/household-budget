@@ -413,13 +413,16 @@ plans' oracle re-checks the figures the API publishes (R11).
 - **Decision**: `reconcileAccount(account, bankBalance, today)` is one Action (hypothesis,
   client code and support article agree):
   - when the cleared balance differs, it first records an adjustment for the difference:
-    payee "Reconciliation Balance Adjustment", memo "Entered automatically by YNAB", dated
-    today, reconciled itself; categorised to Ready to Assign on a budget account, credit cards
+    payee "Reconciliation Balance Adjustment", dated today, reconciled itself; categorised to Ready to Assign on a budget account, credit cards
     included, and with no category on a tracking or loan account (client
     `wrapper.pretty.js:156700-156745`; Lab L-82, L-83);
   - except that an account whose only transaction is a zero "Starting Balance" dated today
     takes the difference in that entry (client `:156687-156698`; Lab L-82, Card B);
-  - then every cleared transaction becomes reconciled; uncleared ones stay as they are, and a
+  - kept ours: no memo. YNAB writes "Entered automatically by YNAB", which names YNAB, and the
+    product never shows its name (constitution VI); the payee's role marks the entry, and the
+    migration carries YNAB's own memos as they are. The payee is YNAB's own Reconciliation
+    Balance Adjustment payee (`Payee.kind`), created on the first reconcile that needs it;
+  - then every cleared transaction becomes reconciled, and the account records when; uncleared ones stay as they are, and a
     second reconcile the same day adds nothing (Lab L-83).
   - `updateLoanBalance` on a loan measures the working balance; its adjustment has no category,
     and every transaction, uncleared included, becomes reconciled.
