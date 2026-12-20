@@ -221,7 +221,13 @@ FR-024).
       Cases (`reconcile.test.ts`, fake API): US8-AS1; FR-024, each of `goal_target_date`, `goal_months_to_budget`, `goal_under_funded`, `goal_overall_funded`, `goal_overall_left`, `goal_percentage_complete`, `date_next` and `age_of_money` is reported per month, category or schedule when it differs; a loan's YNAB balance is compared with the engine's estimates added (R11, L-84); the request count is printed before any call; an unchanged plan reuses the cache at the cost of the months list's delta request
 - [x] T042 [US8] Extend the local-only parity check in `packages/ynab-migration/src/parity/compare.ts` to the figures YNAB's API does not publish: need this month, expected completion, upcoming figures and averages (research R11)
       Cases (`parity/compare.test.ts`, synthetic payload): each figure's mismatch is reported with both values; output goes only to the terminal or `local-data/` (constitution VII)
-- [ ] T043 [US8] Migrate and reconcile both real plans (owner's token, local only, each plan in its own hour); fix every difference at its root cause with a regression case, or record a YNAB rule the Lab must settle; run the parity check against the independent analysis's dataset; for every month of both plans assert the breakdowns add up (SC-004); confirm loan balances, interest entries and minimum payments equal YNAB's (US6). US8-AS1, SC-001, SC-002
+- [x] T043 [US8] Migrate and reconcile both real plans (owner's token, local only, each plan in its own hour); fix every difference at its root cause with a regression case, or record a YNAB rule the Lab must settle; run the parity check against the independent analysis's dataset; for every month of both plans assert the breakdowns add up (SC-004); confirm loan balances, interest entries and minimum payments equal YNAB's (US6). US8-AS1, SC-001, SC-002
+      Done 2026-12-20: active plan 0 differences (export of 2026-12-20, knowledge 11395);
+      archived plan 0 but Age of Money June 2026 on (8 months, C-21, kept ours: YNAB's stored
+      figures it never recomputed); breakdowns add up in all 69 months (56 + 13, 4,482
+      category-months); parity dataset 10 of 10 Age of Money months, every figure 0 differences;
+      loans: estimate on the month's opening balance, half up to the cent (Lab L-101), reruns
+      change nothing.
 - [ ] T044 Close US8 with review
 
 ---
