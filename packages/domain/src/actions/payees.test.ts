@@ -87,5 +87,17 @@ describe("a payee's role (research R10, Payee.kind)", () => {
       runAction(upsertPayee, migrated, { payeeId: payee, name: "Opening", kind: "startingBalance" })
         .ok,
     ).toBe(true);
+    // Another plan's holder is no holder in this plan.
+    const elsewhere: PlanState = {
+      ...migrated,
+      payees: [{ ...starting, planId: "other-plan" }],
+    };
+    expect(
+      runAction(upsertPayee, elsewhere, {
+        payeeId: uuid(2),
+        name: "Starting Balance",
+        kind: "startingBalance",
+      }).ok,
+    ).toBe(true);
   });
 });

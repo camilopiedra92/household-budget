@@ -31,7 +31,9 @@ export const upsertPayee = defineAction<PlanState, z.infer<typeof upsertInput>>(
     // store's unique index.
     if (
       kind !== "standard" &&
-      state.payees.some((p) => p.kind === kind && p.id !== input.payeeId)
+      state.payees.some(
+        (p) => p.planId === state.plan.id && p.kind === kind && p.id !== input.payeeId,
+      )
     ) {
       return { code: "input.invalid", message: `the plan already has its ${kind} payee` };
     }
