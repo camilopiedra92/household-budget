@@ -546,7 +546,13 @@ plans' oracle re-checks the figures the API publishes (R11).
   - Not published by the public API (SDK 5.1.0 models checked 2026-12-12): need this month,
     expected completion, upcoming figures and averages. They are proven by acceptance tests and
     by a local-only comparison with the analysis's YNAB-derived values for its plan, whose
-    output is never committed (as feature 001's T026b).
+    output is never committed (as feature 001's T026b). T042 ran it on 2026-12-20 over the
+    dataset's 362 category-months (15 targets, 11 schedules): need this month, expected
+    completion, average assigned and spent, and upcoming amount, count and first date, 0
+    differences. The payload writes a need of 0 where a category has no target or is before
+    its creation month (198 cells), where the API writes null: the check reads it as no need.
+    The payload carries no schedule anchor, so the next date stands for it; a month-end
+    schedule cut short would walk on from the shorter day, which none of the 11 is.
 - **Request budget**: none beyond feature 001's reads. The plan read carries every per-month
   figure `/months/{month}` does: compared field by field on the Lab plan (2 months, 136
   categories, 0 differences) and on two months of the active real plan (43 targets, Age of

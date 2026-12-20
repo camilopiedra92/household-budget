@@ -927,7 +927,7 @@ function dated<T>(
 }
 
 /** YNAB's goal types (API contract; research R2's table). */
-const targetKinds = {
+export const targetKinds = {
   NEED: "neededForSpending",
   TB: "targetBalance",
   TBD: "targetBalanceByDate",
