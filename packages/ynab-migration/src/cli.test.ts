@@ -183,7 +183,7 @@ describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
     ynab.state.knowledge = 8;
     const result = await reconcileCommand(
       { ynabPlanId: planId, exportDir: await exportFolder(7) },
-      { reader: ynab.reader, db },
+      { reader: ynab.reader, db, clock: () => now },
     );
     expect(result.code).toBe(3);
     expect(result.stderr).toMatch(/changed since the export/);
@@ -197,7 +197,7 @@ describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
     ynab.state.knowledge = 8;
     const result = await reconcileCommand(
       { ynabPlanId: planId, exportDir: await exportFolder(8) },
-      { reader: ynab.reader, db },
+      { reader: ynab.reader, db, clock: () => now },
     );
     expect(result.code).toBe(1);
     expect(result.stderr).toMatch(
@@ -216,7 +216,7 @@ describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
     };
     const result = await reconcileCommand(
       { ynabPlanId: planId, exportDir: await exportFolder(7) },
-      { reader: ynab.reader, db },
+      { reader: ynab.reader, db, clock: () => now },
     );
     expect(result.stdout.split("\n")).toContain(
       `2026-11, transaction ${id(53)}, flagColor, blue, none`,
@@ -224,12 +224,26 @@ describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
     expect(ynab.state.asked.at(-1)).toBeUndefined();
   });
 
+  it("also prints YNAB's published figures that differ from the engine's (T041, FR-024)", async () => {
+    const { ynab, run, db } = await setup();
+    await run();
+    ynab.state.full = {
+      ...ynab.state.full,
+      months: (ynab.state.full.months ?? []).map((m) => ({ ...m, age_of_money: 12 })),
+    };
+    const result = await reconcileCommand(
+      { ynabPlanId: planId, exportDir: await exportFolder(7) },
+      { reader: ynab.reader, db, clock: () => now },
+    );
+    expect(result.stdout.split("\n")).toContain("2026-11, Age of Money, ageOfMoney, 12, none");
+  });
+
   it("prints one line per difference and their total, and exits 1 (US2-AS6)", async () => {
     const { ynab, run, db } = await setup();
     await run();
     const result = await reconcileCommand(
       { ynabPlanId: planId, exportDir: await exportFolder(7) },
-      { reader: ynab.reader, db },
+      { reader: ynab.reader, db, clock: () => now },
     );
     expect(result.code).toBe(1);
     expect(result.stdout.split("\n")).toEqual(

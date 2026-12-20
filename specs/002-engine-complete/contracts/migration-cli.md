@@ -17,18 +17,19 @@ A second run with no change in YNAB applies nothing (SC-002).
 
 ## `reconcile`
 
-Before any request it prints how many it will make. It adds three comparisons, each reported
-as differences per month, category or schedule, with 0 expected:
+It adds these comparisons, each reported as differences per month, category, account or
+schedule, with 0 expected, all from the plan read it already makes (research R11):
 
-| Compared                                                                                                                                                    | YNAB source                     | Ours            |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | --------------- |
-| `goal_target_date`, `goal_months_to_budget`, `goal_under_funded` (the API's figure), `goal_overall_funded`, `goal_overall_left`, `goal_percentage_complete` | `/months/{month}`, per category | `targetFigures` |
-| `date_next`                                                                                                                                                 | `/scheduled_transactions`       | `nextDate`      |
-| `age_of_money`                                                                                                                                              | `/months/{month}`               | `ageOfMoney`    |
+| Compared                                                                                                                                | YNAB source (plan read)                                   | Ours                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------- |
+| `goal_target_date` (sent as `goal_target_month`)                                                                                        | `months[].categories[]`                                   | the stored due date                                                  |
+| `goal_months_to_budget`, `goal_under_funded` (the API's figure), `goal_overall_funded`, `goal_overall_left`, `goal_percentage_complete` | `months[].categories[]`                                   | `targetFigures`                                                      |
+| `age_of_money`                                                                                                                          | `months[]`                                                | `ageOfMoney`                                                         |
+| `balance`, `cleared_balance`                                                                                                            | `accounts[]`                                              | `accountBalances`, a loan's unwritten estimates added to its balance |
+| `date_next`                                                                                                                             | `scheduled_transactions[]`                                | `nextDate` walked from `date_first`                                  |
+| every other schedule and part field                                                                                                     | `scheduled_transactions[]`, `scheduled_subtransactions[]` | the stored schedule and part                                         |
 
-Month responses are cached under `local-data/` with the plan's server knowledge from the
-months list's delta request; when it reports no change the cache is reused, so a rerun costs
-that one request (research R11). The exit code is non-zero on any difference.
+It makes no request beyond feature 001's. The exit code is non-zero on any difference.
 
 Need this month, expected completion, upcoming figures and averages are not published by the
 API; a local-only parity check against the independent analysis's YNAB-derived values covers

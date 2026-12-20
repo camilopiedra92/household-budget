@@ -3,8 +3,14 @@ import { describe, expect, it } from "vitest";
 import { applySteps } from "./in-memory-plan.ts";
 import { planToSteps } from "./map.ts";
 import type { PlanDetail } from "ynab";
-import { compareExport, compareFacts, parseCsv, type ExportFiles } from "./reconcile.ts";
-import { id, names, part, richPlan, tx } from "./ynab-fixtures.ts";
+import {
+  compareExport,
+  compareFacts,
+  comparePublished,
+  parseCsv,
+  type ExportFiles,
+} from "./reconcile.ts";
+import { category, id, month, names, part, richPlan, tx } from "./ynab-fixtures.ts";
 
 /**
  * The reconciliation against YNAB's own export (T045, FR-025, contracts/migration-cli.md). The
@@ -386,5 +392,432 @@ describe("compareFacts: every transaction and part against YNAB's read (FR-025, 
       "2026-11-20",
     );
     expect(compareFacts(ours, read)).toEqual([]);
+  });
+});
+
+describe("comparePublished: YNAB's own figures against the engine's (T041, FR-024, R11)", () => {
+  const today = isoDate("2026-11-20");
+  // A monthly savings target of 100 on food, which November funds with 150 (R3): YNAB's API
+  // publishes 1 month to budget, 0 underfunded, 150 funded, 0 left and 100%.
+  const target = {
+    goal_type: "MF",
+    goal_target: 100_000,
+    goal_cadence: 1,
+    goal_cadence_frequency: 1,
+    goal_creation_month: "2026-11-01",
+    goal_needs_whole_amount: null,
+    goal_day: null,
+    goal_target_month: null,
+    goal_snoozed_at: null,
+  };
+  const figures = {
+    goal_months_to_budget: 1,
+    goal_under_funded: 0,
+    goal_overall_funded: 150_000,
+    goal_overall_left: 0,
+    goal_percentage_complete: 100,
+  };
+  const schedule = {
+    id: id(60),
+    // Monthly on the 31st: November's falls on the 30th (FR-004).
+    date_first: "2026-10-31",
+    date_next: "2026-11-30",
+    frequency: "monthly",
+    amount: -40_000,
+    memo: null,
+    flag_color: null,
+    account_id: id(30),
+    payee_id: id(40),
+    category_id: id(23),
+    transfer_account_id: null,
+    deleted: false,
+  };
+  /**
+   * richPlan with a target, a schedule, Age of Money and an open loan of 1,000 at 12%: its 100
+   * payment on the 5th brings the month's estimate, 1,000 × 12% / 12 = 10, into YNAB's balance
+   * as uncleared (Lab L-84, register YR-47), so YNAB shows -910 with -900 cleared.
+   */
+  function read(edit: (p: PlanDetail) => void = () => undefined): PlanDetail {
+    const { p } = richPlan();
+    const food = { ...category(23, id(12), names.food), ...target };
+    const balances: Record<string, [number, number]> = {
+      [id(30)]: [1_820_000, 1_820_000],
+      [id(31)]: [-30_000, -30_000],
+      [id(32)]: [-910_000, -900_000],
+    };
+    const r = {
+      ...p,
+      categories: (p.categories ?? []).map((c) => (c.id === id(23) ? food : c)),
+      months: [
+        month("2026-11-01", {
+          age_of_money: null,
+          categories: [{ ...food, budgeted: 150_000, ...figures }],
+        }),
+      ],
+      transactions: [
+        ...(p.transactions ?? []),
+        tx(57, 32, -1_000_000, { date: "2026-11-01", payee_id: id(42) }),
+        tx(58, 30, -100_000, {
+          transfer_account_id: id(32),
+          payee_id: id(132),
+          transfer_transaction_id: id(59),
+        }),
+        tx(59, 32, 100_000, {
+          transfer_account_id: id(30),
+          payee_id: id(130),
+          transfer_transaction_id: id(58),
+          debt_transaction_type: "payment",
+        }),
+      ],
+      payees: [
+        ...(p.payees ?? []),
+        { id: id(42), name: "Starting Balance", transfer_account_id: null, deleted: false },
+      ],
+      accounts: (p.accounts ?? []).map((a) => {
+        const [balance, cleared] = balances[a.id] ?? [0, 0];
+        const rates = a.id === id(32) ? { "2026-11-01": 12_000 } : a.debt_interest_rates;
+        return {
+          ...a,
+          closed: false,
+          debt_interest_rates: rates,
+          balance,
+          cleared_balance: cleared,
+        };
+      }),
+      scheduled_transactions: [schedule],
+      scheduled_subtransactions: [],
+    } as unknown as PlanDetail;
+    edit(r);
+    return r;
+  }
+  const migrated = (p: PlanDetail) =>
+    applySteps(
+      planToSteps(
+        {
+          plan: p,
+          serverKnowledge: 7,
+          moneyMovements: richPlan().movements,
+          moneyMovementGroups: [],
+        },
+        { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
+      ),
+      `migration:ynab:${id(1)}`,
+      "2026-11-20",
+    );
+  const ours = migrated(read());
+  const monthCategory = (p: PlanDetail) => {
+    const found = p.months?.[0]?.categories.find((c) => c.id === id(23));
+    if (found === undefined) throw new Error("no food in November");
+    return found as unknown as Record<string, unknown>;
+  };
+
+  it("finds no difference when YNAB's figures are the engine's (US8-AS1)", () => {
+    expect(comparePublished(ours, read(), today)).toEqual([]);
+  });
+
+  it.each([
+    ["goal_months_to_budget", 2, "monthsToBudget", "1"],
+    ["goal_under_funded", 5_000, "underfunded", "0"],
+    ["goal_overall_funded", 140_000, "overallFunded", "150000"],
+    ["goal_overall_left", 5_000, "overallLeft", "0"],
+    ["goal_percentage_complete", 99, "percentageComplete", "100"],
+    ["goal_target_month", "2026-12-01", "targetDate", "none"],
+  ])("reports %s per month and category when it differs", (field, value, figure, engine) => {
+    const differences = comparePublished(
+      ours,
+      read((p) => void (monthCategory(p)[field] = value)),
+      today,
+    );
+    expect(differences).toEqual([
+      {
+        month: "2026-11",
+        subject: `target ${id(23)}`,
+        figure,
+        ynab: String(value),
+        ours: engine,
+      },
+    ]);
+  });
+
+  it("agrees where YNAB publishes no figures before the target's creation month (US1-AS9)", () => {
+    const before = read((p) => {
+      p.months = [
+        month("2026-10-01", {
+          categories: [
+            {
+              ...monthCategory(p),
+              goal_months_to_budget: null,
+              goal_under_funded: null,
+              goal_overall_funded: null,
+              goal_overall_left: null,
+              goal_percentage_complete: null,
+            },
+          ],
+        }),
+        ...(p.months ?? []),
+      ] as NonNullable<PlanDetail["months"]>;
+    });
+    expect(comparePublished(ours, before, today)).toEqual([]);
+  });
+
+  it("reports a target only one side holds figures for", () => {
+    const none = read((p) => {
+      const c = monthCategory(p);
+      for (const k of Object.keys(c)) if (k.startsWith("goal_")) c[k] = null;
+    });
+    expect(comparePublished(ours, none, today).map((d) => [d.subject, d.figure, d.ynab])).toEqual([
+      [`target ${id(23)}`, "monthsToBudget", "none"],
+      [`target ${id(23)}`, "overallFunded", "none"],
+      [`target ${id(23)}`, "overallLeft", "none"],
+      [`target ${id(23)}`, "underfunded", "none"],
+      [`target ${id(23)}`, "percentageComplete", "none"],
+    ]);
+  });
+
+  it("compares the API's underfunded, which a snooze leaves as it is, not the apps' (R3, L-87)", () => {
+    // A target of 200 with 150 assigned: 50 underfunded, snoozed for November.
+    const snoozed = read((p) => {
+      const raise = (c: object) => ({
+        ...c,
+        goal_target: 200_000,
+        goal_snoozed_at: "2026-11-10T12:00:00.000Z",
+      });
+      p.categories = (p.categories ?? []).map((c) =>
+        c.id === id(23) ? raise(c) : c,
+      ) as NonNullable<PlanDetail["categories"]>;
+      Object.assign(monthCategory(p), raise({}), {
+        goal_under_funded: 50_000,
+        goal_overall_left: 50_000,
+        goal_percentage_complete: 75,
+      });
+    });
+    expect(comparePublished(migrated(snoozed), snoozed, today)).toEqual([]);
+  });
+
+  it("reports figures for a target YNAB's month does not list", () => {
+    const missing = read((p) => {
+      const first = p.months?.[0];
+      if (first !== undefined) first.categories = [];
+    });
+    expect(
+      comparePublished(ours, missing, today).map((d) => [d.subject, d.figure, d.ynab, d.ours]),
+    ).toEqual([
+      [`target ${id(23)}`, "monthsToBudget", "none", "1"],
+      [`target ${id(23)}`, "overallFunded", "none", "150000"],
+      [`target ${id(23)}`, "overallLeft", "none", "0"],
+      [`target ${id(23)}`, "underfunded", "none", "0"],
+      [`target ${id(23)}`, "percentageComplete", "none", "100"],
+    ]);
+  });
+
+  it("leaves out an account YNAB deleted", () => {
+    const deleted = read((p) => {
+      p.accounts = [
+        ...(p.accounts ?? []),
+        { ...(p.accounts ?? [])[0], id: id(33), balance: 5_000, deleted: true },
+      ] as NonNullable<PlanDetail["accounts"]>;
+    });
+    expect(comparePublished(ours, deleted, today)).toEqual([]);
+  });
+
+  it("reports a month's Age of Money when it differs", () => {
+    const p = read(
+      (r) => void ((r.months?.[0] as { age_of_money: number | null }).age_of_money = 12),
+    );
+    expect(comparePublished(ours, p, today)).toEqual([
+      { month: "2026-11", subject: "Age of Money", figure: "ageOfMoney", ynab: "12", ours: "none" },
+    ]);
+  });
+
+  it("adds a loan's unwritten estimates to its balance, and compares the cleared balance as it stands (R11, L-84)", () => {
+    const p = read((r) => {
+      r.accounts = (r.accounts ?? []).map((a) =>
+        a.id === id(32) ? { ...a, balance: -900_000, cleared_balance: -910_000 } : a,
+      );
+    });
+    expect(comparePublished(ours, p, today)).toEqual([
+      {
+        month: "2026-11",
+        subject: `account ${id(32)}`,
+        figure: "balance",
+        ynab: "-900000",
+        ours: "-910000",
+      },
+      {
+        month: "2026-11",
+        subject: `account ${id(32)}`,
+        figure: "clearedBalance",
+        ynab: "-910000",
+        ours: "-900000",
+      },
+    ]);
+  });
+
+  it("reports a cash account whose balance differs", () => {
+    const p = read((r) => {
+      r.accounts = (r.accounts ?? []).map((a) => (a.id === id(30) ? { ...a, balance: 1 } : a));
+    });
+    expect(comparePublished(ours, p, today).map((d) => [d.subject, d.figure])).toEqual([
+      [`account ${id(30)}`, "balance"],
+    ]);
+  });
+
+  it("reports a schedule's next date that the engine's dates from its anchor do not reach (FR-004)", () => {
+    const p = read((r) => {
+      r.scheduled_transactions = [{ ...schedule, date_next: "2026-12-01" }] as NonNullable<
+        PlanDetail["scheduled_transactions"]
+      >;
+    });
+    expect(comparePublished(migrated(p), p, today)).toEqual([
+      {
+        month: "2026-12",
+        subject: `schedule ${id(60)}`,
+        figure: "dateNext",
+        ynab: "2026-12-01",
+        ours: "2026-12-31",
+      },
+    ]);
+  });
+
+  it("names a schedule's field YNAB holds otherwise, and a schedule only one side holds", () => {
+    const p = read((r) => {
+      r.scheduled_transactions = [
+        { ...schedule, memo: "rent" },
+        { ...schedule, id: id(61) },
+      ] as NonNullable<PlanDetail["scheduled_transactions"]>;
+    });
+    expect(comparePublished(ours, p, today)).toEqual([
+      {
+        month: "2026-11",
+        subject: `schedule ${id(60)}`,
+        figure: "memo",
+        ynab: "rent",
+        ours: "none",
+      },
+      {
+        month: "2026-11",
+        subject: `schedule ${id(61)}`,
+        figure: "schedule",
+        ynab: "present",
+        ours: "missing",
+      },
+    ]);
+  });
+
+  it("reports a stored next date YNAB has moved on, though the engine's dates reach it", () => {
+    const moved = read((p) => {
+      p.scheduled_transactions = [{ ...schedule, date_next: "2026-12-31" }] as NonNullable<
+        PlanDetail["scheduled_transactions"]
+      >;
+    });
+    expect(comparePublished(ours, moved, today)).toEqual([
+      {
+        month: "2026-12",
+        subject: `schedule ${id(60)}`,
+        figure: "storedDateNext",
+        ynab: "2026-12-31",
+        ours: "2026-11-30",
+      },
+    ]);
+  });
+
+  it("reports a schedule and a part only we hold, and a part only YNAB holds", () => {
+    const gone = read((p) => {
+      p.scheduled_transactions = [];
+    });
+    expect(comparePublished(ours, gone, today)).toEqual([
+      {
+        month: "2026-11",
+        subject: `schedule ${id(60)}`,
+        figure: "schedule",
+        ynab: "missing",
+        ours: "present",
+      },
+    ]);
+    const part = (n: number, amount: number) => ({
+      id: id(n),
+      scheduled_transaction_id: id(60),
+      amount,
+      memo: null,
+      payee_id: null,
+      category_id: id(23),
+      transfer_account_id: null,
+      deleted: false,
+    });
+    const split = read((p) => {
+      p.scheduled_transactions = [{ ...schedule, category_id: null }] as NonNullable<
+        PlanDetail["scheduled_transactions"]
+      >;
+      p.scheduled_subtransactions = [part(70, -30_000), part(71, -10_000)] as NonNullable<
+        PlanDetail["scheduled_subtransactions"]
+      >;
+    });
+    const stored = migrated(split);
+    const swapped = {
+      ...split,
+      scheduled_subtransactions: [part(70, -30_000), part(72, -10_000)],
+    } as PlanDetail;
+    expect(comparePublished(stored, swapped, today)).toEqual([
+      {
+        month: "2026-11",
+        subject: `schedule part ${id(72)}`,
+        figure: "schedule part",
+        ynab: "present",
+        ours: "missing",
+      },
+      {
+        month: "2026-11",
+        subject: `schedule part ${id(71)}`,
+        figure: "schedule part",
+        ynab: "missing",
+        ours: "present",
+      },
+    ]);
+  });
+
+  it("names a schedule part YNAB holds otherwise", () => {
+    const split = read((r) => {
+      r.scheduled_transactions = [{ ...schedule, category_id: null }] as NonNullable<
+        PlanDetail["scheduled_transactions"]
+      >;
+      r.scheduled_subtransactions = [
+        {
+          id: id(70),
+          scheduled_transaction_id: id(60),
+          amount: -30_000,
+          memo: null,
+          payee_id: null,
+          category_id: id(23),
+          transfer_account_id: null,
+          deleted: false,
+        },
+        {
+          id: id(71),
+          scheduled_transaction_id: id(60),
+          amount: -10_000,
+          memo: null,
+          payee_id: null,
+          category_id: id(23),
+          transfer_account_id: null,
+          deleted: false,
+        },
+      ] as NonNullable<PlanDetail["scheduled_subtransactions"]>;
+    });
+    const stored = migrated(split);
+    const edited = {
+      ...split,
+      scheduled_subtransactions: (split.scheduled_subtransactions ?? []).map((x) =>
+        x.id === id(71) ? { ...x, amount: -9_000 } : x,
+      ),
+    };
+    expect(comparePublished(stored, edited, today)).toEqual([
+      {
+        month: "2026-11",
+        subject: `schedule part ${id(71)}`,
+        figure: "amount",
+        ynab: "-9000",
+        ours: "-10000",
+      },
+    ]);
   });
 });

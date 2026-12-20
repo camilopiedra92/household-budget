@@ -9,13 +9,14 @@ import {
   migratedKnowledge,
   personExists,
   planStateLoader,
+  todayIn,
   type BatchItem,
   type Database,
   type Envelope,
 } from "@ynab-v2/store";
 import { RateLimited, YnabApiError } from "@ynab-v2/ynab-api";
 import { MigrationRefused, planToSteps } from "./map.ts";
-import { compareExport, compareFacts, type ExportFiles } from "./reconcile.ts";
+import { compareExport, compareFacts, comparePublished, type ExportFiles } from "./reconcile.ts";
 import type { YnabReader } from "./ynab-client.ts";
 
 /** What the migrate command talks to; tests pass a synthetic YNAB and an in-memory store. */
@@ -197,11 +198,13 @@ class ExportUnreadable extends Error {}
  * Compares a migrated plan with YNAB's export of it (T045, FR-025, contracts/migration-cli.md).
  * It reads the whole plan from YNAB: if its server knowledge moved since the export, the export
  * no longer describes the plan and it refuses to judge (exit 3). Otherwise that read is YNAB's
- * plan at the export, and every transaction and part is compared with it (research R16).
+ * plan at the export: every transaction and part is compared with it (research R16), and so are
+ * the figures YNAB computed, target figures, Age of Money and balances, and every schedule
+ * (FR-024, research R11).
  */
 export async function reconcileCommand(
   input: { readonly ynabPlanId: string; readonly exportDir: string },
-  io: { readonly reader: YnabReader; readonly db: Database },
+  io: { readonly reader: YnabReader; readonly db: Database; readonly clock: () => Date },
 ): Promise<CommandResult> {
   try {
     const files = await readExport(input.exportDir);
@@ -222,7 +225,13 @@ export async function reconcileCommand(
         `migrated at server knowledge ${String(migratedAt)}, the export at ${String(files.knowledge)}: run pnpm migrate, then reconcile`,
       );
     const facts = await loadPlanFacts(io.db, input.ynabPlanId);
-    const differences = [...compareExport(facts, files), ...compareFacts(facts, plan)];
+    // YNAB computed its figures for today in the plan's zone, as the read is live.
+    const today = isoDate(todayIn(facts.plan.timeZone, io.clock()));
+    const differences = [
+      ...compareExport(facts, files),
+      ...compareFacts(facts, plan),
+      ...comparePublished(facts, plan, today),
+    ];
     const lines = differences.map((d) => [d.month, d.subject, d.figure, d.ynab, d.ours].join(", "));
     return {
       code: differences.length === 0 ? 0 : 1,

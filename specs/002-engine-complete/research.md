@@ -118,7 +118,10 @@ plans' oracle re-checks the figures the API publishes (R11).
 
 - **Due date of a month's period**: the stored due date is the first; a repeating target's due
   date for month m is the first one plus whole cadence steps until it is not before m. The API
-  publishes `goal_target_date` per month, so the oracle checks this.
+  does not publish it: its per-month `goal_target_date` (`goal_target_month` in the plan read)
+  is the stored date in every month, past ones included (real plans' reads, 2026-12-20: 457 of
+  457 month entries equal the category's; register YR-63). The oracle checks it through the
+  figures it drives.
 - **Period**:
   - monthly savings, debt payment and undated targets: the month itself;
   - a dated target whose due month is m or later: from m to the due month;
@@ -525,24 +528,32 @@ plans' oracle re-checks the figures the API publishes (R11).
 - **Idempotency** (SC-002): targets and snoozes are keyed by category (and month); schedules
   by YNAB's id. A rerun applies only differences: a target removed in YNAB is removed
   (`removeTarget`), a cleared snooze is removed, and a schedule deleted in YNAB is deleted.
-- **Reconciliation** compares, per month and category, from `/months/{month}`:
-  `goal_target_date`, `goal_months_to_budget`, `goal_under_funded` (against the API's
-  underfunded, R3), `goal_overall_funded`, `goal_overall_left` and `goal_percentage_complete`;
-  each schedule's `date_next`; and each month's `age_of_money`.
-  - A loan's account `balance` from YNAB includes the month's interest and escrow estimates
-    once its first payment is recorded (Lab L-84); feature 001's balance comparison therefore
-    adds the engine's estimates for a loan before comparing, and compares `cleared_balance`
-    as it stands.
+- **Reconciliation** compares, from the plan read the command already makes (T041):
+  - per month and category: `goal_target_date` (the plan read's `goal_target_month`) with the
+    stored due date, as YNAB publishes the stored one in every month (R3);
+    `goal_months_to_budget`, `goal_under_funded` (against the API's underfunded, R3),
+    `goal_overall_funded`, `goal_overall_left` and `goal_percentage_complete` with
+    `targetFigures`; a month before the creation month has null in YNAB and no figures in the
+    engine, which agree (US1-AS9);
+  - each month's `age_of_money` with `ageOfMoney`;
+  - every account's `balance` and `cleared_balance`. A loan's balance from YNAB includes the
+    interest and escrow estimates not yet written, as uncleared (Lab L-84), so the engine's are
+    added to its balance and not to its cleared balance. The real plans hold no entry dated
+    after their read, so whether YNAB counts one in `balance` is not observed;
+  - every schedule and part field by field, as R16 does for transactions, and YNAB's
+    `date_next` against the engine's dates walked from YNAB's anchor (`date_first`), which
+    checks the frequency rules (FR-004) on every real schedule.
   - Not published by the public API (SDK 5.1.0 models checked 2026-12-12): need this month,
     expected completion, upcoming figures and averages. They are proven by acceptance tests and
     by a local-only comparison with the analysis's YNAB-derived values for its plan, whose
     output is never committed (as feature 001's T026b).
-- **Request budget**: one `/months/{month}` per month (12 for the active plan, 55 for the
-  archived one) plus feature 001's reads; the command prints
-  the count before any call. Responses are cached under `local-data/` with the plan's server
-  knowledge from the months list's delta request (`last_knowledge_of_server`); when that
-  request returns no change, the cache is reused and the rerun costs that one request. Each
-  plan runs in its own hour.
+- **Request budget**: none beyond feature 001's reads. The plan read carries every per-month
+  figure `/months/{month}` does: compared field by field on the Lab plan (2 months, 136
+  categories, 0 differences) and on two months of the active real plan (43 targets, Age of
+  Money, 0 differences), 2026-12-20. Alternative: one `/months/{month}` per month with a cache
+  under `local-data/`, as first planned (12 requests for the active plan, 55 for the archived
+  one), rejected: the same figures for no extra request, no cache to keep fresh, and no
+  rate-limit planning.
 
 ## R12. What the Lab plan settles
 

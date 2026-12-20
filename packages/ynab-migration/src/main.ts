@@ -47,7 +47,12 @@ async function main(argv: readonly string[]): Promise<number> {
     const exportDir = path.resolve(process.env["INIT_CWD"] ?? process.cwd(), values.export);
     const database = await openDatabase(path.join(localData, "db"));
     try {
-      return report(await reconcileCommand({ ynabPlanId, exportDir }, { reader, db: database.db }));
+      return report(
+        await reconcileCommand(
+          { ynabPlanId, exportDir },
+          { reader, db: database.db, clock: () => new Date() },
+        ),
+      );
     } finally {
       await database.client.close();
     }

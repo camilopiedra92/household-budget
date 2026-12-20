@@ -118,7 +118,7 @@ export async function loadPlanFacts(
 }
 
 /** Today's date in a time zone, as YYYY-MM-DD (en-CA formats dates that way). */
-function todayIn(timeZone: string, now: Date): string {
+export function todayIn(timeZone: string, now: Date): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
