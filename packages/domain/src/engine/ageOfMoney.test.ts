@@ -57,6 +57,35 @@ describe("Age of Money (FR-017, YR-22)", () => {
     expect(ageOfMoney(facts.build(), today).get(january)).toBe(20);
   });
 
+  it("leaves a split's transfer part to another cash account out, as a plain transfer (FR-017)", () => {
+    // Ten outflows from 2026-02-10 draw January's income, aged 40 to 49 days, unless the
+    // 500 moved to savings on 2026-01-05 has spent half of it: then 25 (feature 002 review).
+    const moved = (asSplit: boolean) => {
+      const facts = plan()
+        .transaction("checking", "2026-01-01", 1_000_000, "rta")
+        .transaction("checking", "2026-02-01", 1_000_000, "rta");
+      if (asSplit) {
+        facts
+          .transaction("checking", "2026-01-05", -600_000, null, { id: "split" })
+          .split("split", [
+            { amount: -500_000, category: null, transferAccountId: "savings" },
+            { amount: -100_000, category: "groceries" },
+          ])
+          .transaction("savings", "2026-01-05", 500_000, null, { transferAccountId: "checking" });
+      } else {
+        facts
+          .transaction("checking", "2026-01-05", -500_000, null, { transferAccountId: "savings" })
+          .transaction("savings", "2026-01-05", 500_000, null, { transferAccountId: "checking" })
+          .transaction("checking", "2026-01-05", -100_000, "groceries");
+      }
+      for (let i = 0; i < 12; i += 1) {
+        facts.transaction("checking", `2026-02-${String(10 + i)}`, -100_000, "groceries");
+      }
+      return ageOfMoney(facts.build(), today).get(yearMonth("2026-02"));
+    };
+    expect(moved(true)).toBe(moved(false));
+  });
+
   // Both real plans' figures (T043): 35 of 55 and 6 of 12 months match without transfers between
   // budget cash accounts, 2 and 2 with them; the support article leaves transfers out too.
   it("counts card payments as outflows, and not transfers between budget cash accounts", () => {

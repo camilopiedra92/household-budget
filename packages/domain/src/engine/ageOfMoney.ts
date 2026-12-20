@@ -1,4 +1,5 @@
 import { monthRange } from "./monthFigures.ts";
+import { sub, sum, type Money } from "../money/money.ts";
 import { addR, rational, roundHalfUpDays, type Rational } from "../money/rounding.ts";
 import { creditAccountTypes, isOnBudget, type PlanFacts } from "../ontology/objects.ts";
 import { daysBetween, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
@@ -32,12 +33,28 @@ export function ageOfMoney(
       .filter((a) => isOnBudget(a.type) && !creditAccountTypes.includes(a.type))
       .map((a) => a.id),
   );
-  // Money moved between two cash accounts neither earns nor spends.
+  // A split's parts that move money to another cash account, by split (FR-017).
+  const movedBySplit = new Map<string, Money[]>();
+  for (const part of facts.subtransactions) {
+    if (part.transferAccountId === null || !cash.has(part.transferAccountId)) continue;
+    movedBySplit.set(part.transactionId, [
+      ...(movedBySplit.get(part.transactionId) ?? []),
+      part.amount,
+    ]);
+  }
+  // Money moved between two cash accounts neither earns nor spends: a plain transfer is left
+  // out, and a split counts whole but for such parts (feature 002 review).
   const entries = facts.transactions
     .filter(
       (t) =>
         cash.has(t.accountId) && (t.transferAccountId === null || !cash.has(t.transferAccountId)),
     )
+    .map((t) => {
+      const moved = movedBySplit.get(t.id);
+      return moved === undefined
+        ? t
+        : { ...t, amount: sub(t.amount, sum(moved, "age of money"), "age of money") };
+    })
     .sort(
       (a, b) =>
         (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) ||

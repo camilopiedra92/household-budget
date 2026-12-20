@@ -286,6 +286,11 @@ plans' oracle re-checks the figures the API publishes (R11).
   - assigned last month, average assigned: set assigned to that figure;
   - spent last month, average spent: set assigned to that outflow figure, sign-flipped;
   - paid last month, average paid (card payment categories): the same with card payments;
+  - month-wide or group-wide spent last month and average spent also set a card payment
+    category's assigned to its spent figure, which is zero, as the client's `HK` computes it
+    for every category in scope (analysis doc 03 §8). Pending in the Lab (owner's list,
+    feature 002 review): a month-wide "Spent Last Month" over a card payment category that has
+    money assigned;
   - reduce overfunding (client `calculateTotalOverFundedAmount`, `:140384`): lower assigned
     by what exceeds the target's need this month; where the target needs nothing this month, by
     what is funded above its amount (a balance target counts last month's available and this
@@ -367,12 +372,15 @@ plans' oracle re-checks the figures the API publishes (R11).
     ages); otherwise the mean of the last ten,
     rounded half up to a whole day (`roundHalfUpDays`); a month with no outflow keeps the
     previous figure.
-  - It takes no `today`: the level-A rule counts every entry, and a person cannot enter one
-    after today (YR-57); whether YNAB counts a migrated entry dated a day ahead (L-100) is
-    unobserved.
-  - A split counts whole, as in the analysis's port: its parent has no category, so a split
-    inflow feeds no income even with a Ready to Assign part, and a split outflow draws its net
-    amount. Not observed in YNAB; the real plans' `age_of_money` (T043) tests it.
+  - It takes `today` only for the months it covers (YR-36). It counts every entry, and a
+    person cannot enter one after today (YR-57); whether YNAB counts a migrated entry dated a
+    day ahead (L-100) is unobserved.
+  - A split counts whole, as one entry of its net amount: a split inflow is income like any
+    other inflow, and a split outflow draws its net amount (split parts as separate outflows
+    matched worse, above). The exception is a part that moves money to another cash account.
+    It is left out, as a plain transfer is (FR-017, feature 002 review), so the split counts
+    for its other parts. Neither real plan holds such a part, so YNAB's figures neither confirm
+    nor contradict it.
 
 ## R9. Loans: terms, interest, escrow and payoff
 
