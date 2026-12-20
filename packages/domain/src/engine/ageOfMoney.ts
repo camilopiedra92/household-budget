@@ -1,6 +1,7 @@
 import { monthRange } from "./monthFigures.ts";
-import { sub, sum, type Money } from "../money/money.ts";
-import { addR, rational, roundHalfUpDays, type Rational } from "../money/rounding.ts";
+import { neg, sub, sum, type Money } from "../money/money.ts";
+import { OldestFirst } from "../money/oldestFirst.ts";
+import { addR, roundHalfUpDays, type Rational } from "../money/rounding.ts";
 import { creditAccountTypes, isOnBudget, type PlanFacts } from "../ontology/objects.ts";
 import { daysBetween, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
 import { byId } from "./entryOrder.ts";
@@ -64,8 +65,7 @@ export function ageOfMoney(
         byId(a.id, b.id),
     );
 
-  const pool: { readonly date: IsoDate; left: bigint }[] = [];
-  let oldest = 0;
+  const pool = new OldestFirst<IsoDate>();
   const ages: Rational[] = [];
   const result = new Map<YearMonth, number | null>();
   let next = 0;
@@ -75,20 +75,10 @@ export function ageOfMoney(
       const t = entries[next];
       if (t === undefined || monthOf(t.date) > month) break;
       if (t.amount > 0) {
-        pool.push({ date: t.date, left: BigInt(t.amount) });
+        pool.deposit(t.date, t.amount);
       } else {
-        let need = -BigInt(t.amount);
-        let drawn = 0n;
-        let dayWeighted = 0n;
-        for (let income = pool[oldest]; need > 0n && income !== undefined; income = pool[oldest]) {
-          const take = need < income.left ? need : income.left;
-          income.left -= take;
-          need -= take;
-          drawn += take;
-          dayWeighted += take * BigInt(daysBetween(income.date, t.date));
-          if (income.left === 0n) oldest += 1;
-        }
-        if (drawn > 0n) ages.push(rational(dayWeighted, drawn));
+        const age = pool.spend(neg(t.amount), (at) => daysBetween(at, t.date));
+        if (age !== null) ages.push(age);
       }
     }
     if (ages.length > WINDOW) {
