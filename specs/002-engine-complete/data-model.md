@@ -80,8 +80,9 @@ fields.
   and payments and escrow are milliunits, each keyed by the ISO date of the first day of the
   month it applies from; a change made in a month replaces that month's entry (R9; probe and
   Lab L-84, L-89, 2026-12-12). New Action `setLoanTerms`, a person's only way to change them,
-  for the current month as YNAB's editor does; `updateAccount` carries the whole series for
-  the migration alone.
+  for the current month as YNAB's editor does; `createAccount` takes a person's terms keyed to
+  the current month only (L-84); `updateAccount` carries the whole series for the migration
+  alone.
 - **Transaction**: no new field. An entered occurrence is an ordinary transaction (R6). An
   interest or escrow entry is one with `debtTransactionType` `interest` or `escrow` (R9). A
   reconciliation adjustment is one with the adjustment payee, `cleared = reconciled` (R10);

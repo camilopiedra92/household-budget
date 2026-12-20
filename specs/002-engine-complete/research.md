@@ -382,10 +382,12 @@ plans' oracle re-checks the figures the API publishes (R11).
     20.00), and once per month (a second payment left it unchanged). The hypothesis "none in
     the loan's first month" was wrong. YNAB's API `balance` includes the month's estimates as
     uncleared; `cleared_balance` does not, so the reconciliation compares a loan's balance with
-    them added. Rounding: half toward +∞ as the client's `gy` (`Math.round`; loan balances are
-    negative, so −2.5 rounds to −2), exact in `BigInt`; the Lab amounts were whole, so the
-    rounding is untested. Each month counts the estimates written for the months before it,
-    as the balance will once they are written. The entries are written at their months' terms
+    them added. Rounding (US6 review F2, 2026-12-20): the interest's size is rounded to the
+    milliunit, a tie up, then made an outflow (2.5 → −3), as the client's `Math.round` on the
+    positive `debtEstimatedInterestPaid` (`wrapper.pretty.js:135878`) written negated
+    (:211757); exact in `BigInt`; the Lab amounts were whole, so the tie is untested. Each
+    month's basis counts the earlier months' estimates, written or not (review F3), so the
+    month's figure equals the entry a balance update writes. The entries are written at their months' terms
     before the adjustment is measured, so the balance ends at the lender's figure (kept ours
     where YNAB re-estimated after measuring, L-89). Open conflict C-11, still open after T034
     (2026-12-20): the real auto loan's four interest entries, compared locally and as ratios

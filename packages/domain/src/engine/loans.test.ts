@@ -111,10 +111,11 @@ describe("a loan's monthly estimate of interest and escrow (FR-019, YR-47, Lab L
     ).toEqual({ interest: -5_000, escrow: -20_000 });
   });
 
-  it("rounds to the milliunit, a tie toward +∞, as YNAB's real entries and client do (C-11)", () => {
-    // 250 milliunits owed at 12%: −2.5 milliunits, rounded to −2.
+  it("rounds the interest's size to the milliunit, a tie up, then makes it an outflow (review F2)", () => {
+    // 250 milliunits owed at 12%: 2.5, rounded to 3 as the client's Math.round on the positive
+    // estimate (wrapper.pretty.js:135878), written as −3 (:211757).
     expect(estimate(250, "2026-11-05", 12_000, [["2026-12-10", 100, "payment"]])).toEqual({
-      interest: -2,
+      interest: -3,
       escrow: 0,
     });
   });
@@ -286,5 +287,49 @@ describe("a loan's payoff projection (FR-020, YR-50, Lab L-84 and L-89)", () => 
     expect(forDate(1_000_000, 0, "2027-02")).toMatchObject({ payment: 334_000, interest: 0 });
     // 3,000.001 in three payments: 1,000.000333 rounds up to 1,000.001, then to the step.
     expect(forDate(3_000_001, 0, "2027-02")).toMatchObject({ payment: 1_001_000 });
+  });
+});
+
+describe("US6 review regressions", () => {
+  it("counts earlier months' estimates, written or not, in a month's basis, as the balance update writes it (F3)", () => {
+    const b = planFacts("2026-10").account("loan", "personalLoan");
+    b.transaction("loan", "2026-10-01", -10_000_000, null);
+    for (const date of ["2026-10-20", "2026-11-20", "2026-12-10"]) {
+      b.transaction("loan", date, 300_000, null, { debtTransactionType: "payment" });
+    }
+    const facts = b.build();
+    const withTerms = {
+      ...facts,
+      accounts: facts.accounts.map((a) => ({
+        ...a,
+        loanDetails: {
+          interestRates: { [isoDate("2026-10-01")]: 12_000 },
+          minimumPayments: {},
+          escrowAmounts: {},
+        },
+      })),
+    };
+    // Bases 10,000; 9,800; 9,598: December's estimate is 95.98, as the update writes it.
+    expect(loanInterest(withTerms, "loan", yearMonth("2026-12"))).toEqual({
+      interest: -95_980,
+      escrow: 0,
+    });
+  });
+
+  it("compares the date's count with the fractional payment count, as the client's |n − c| > 1 (F1)", () => {
+    const at = (balance: number, rate: number, payoffMonth: string) =>
+      paymentForPayoffDate({
+        balance: money(balance),
+        interestRate: rate,
+        escrow: money(0),
+        firstMonth: yearMonth("2026-12"),
+        payoffMonth: yearMonth(payoffMonth),
+        step: 1000,
+      });
+    // 7.5 in five payments rounds to 2 a month: c = 3.75, more than a month early.
+    expect(at(7_500, 0, "2027-04")).toEqual({ kind: "never", reason: "infinite" });
+    expect(at(1_000, 12_000, "2027-02")).toEqual({ kind: "never", reason: "infinite" });
+    // c = 4 exactly, one month early: still a payment.
+    expect(at(8_000, 0, "2027-04")).toMatchObject({ kind: "payment", payment: 2_000 });
   });
 });

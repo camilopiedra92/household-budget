@@ -65,6 +65,22 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
   preconditions: (state, input) => {
     const taken = nameTaken(state, input.name);
     if (taken) return taken;
+    // A person's new loan carries terms for the current month only, as YNAB keys them (L-84);
+    // later months go through setLoanTerms, past months only through the migration.
+    const thisMonth = dayIn(monthOf(state.today), 1);
+    const details = input.loanDetails;
+    if (
+      details != null &&
+      !isMigration(state.actor) &&
+      [details.interestRates, details.minimumPayments, details.escrowAmounts].some((series) =>
+        Object.keys(series).some((key) => key !== thisMonth),
+      )
+    ) {
+      return {
+        code: "input.invalid",
+        message: `a new loan's terms are keyed to ${thisMonth}, the current month's first day`,
+      };
+    }
     const hasGroup = state.categoryGroups.some((g) => g.kind === "creditCardPayments");
     if (isCredit(input.type) && !hasGroup && input.paymentGroupId === undefined) {
       return {

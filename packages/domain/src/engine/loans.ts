@@ -52,12 +52,20 @@ export interface LoanEstimate {
  * A loan's estimated interest and escrow for a month (FR-019; research R9; register YR-47, Lab
  * L-84, 2026-12-12): none before the month's first payment; from it on, once for the month,
  * interest on the balance before that payment × the month's rate / 12 and the month's escrow,
- * the loan's first month included. Interest is rounded to the milliunit, a tie toward +∞, as
- * YNAB's client rounds with `Math.round` (`gy`) and as YNAB's real entries carry milliunits.
- * Open conflict C-11: YNAB's four real entries are 0.90 to 1.00 times this figure, and no
+ * the loan's first month included. Each month's basis counts the estimates of the months before
+ * it, written or not, as YNAB's balance includes them (YR-47) and as a balance update writes
+ * them. The interest's size is rounded to the milliunit, a tie up, then made an outflow, as the
+ * client's `Math.round` on the positive estimate (`wrapper.pretty.js:135878`, written negated at
+ * :211757); YNAB's real entries carry milliunits.
+ * Open conflict C-11: YNAB's four real entries are 0.91 to 1.00 times this figure, and no
  * basis tested reproduces them; the Lab's rule stands until one does.
  */
 export function loanInterest(facts: PlanFacts, accountId: string, month: YearMonth): LoanEstimate {
+  return walkEstimates(facts, accountId, month).last;
+}
+
+/** One month's estimate on the facts as given (each earlier month's estimate already in them). */
+function monthEstimate(facts: PlanFacts, accountId: string, month: YearMonth): LoanEstimate {
   const account = facts.accounts.find((a) => a.id === accountId);
   if (account?.loanDetails == null) return { interest: ZERO, escrow: ZERO };
   const entries = facts.transactions.filter((t) => t.accountId === accountId);
@@ -86,7 +94,7 @@ export function loanInterest(facts: PlanFacts, accountId: string, month: YearMon
   const interest =
     terms.interestRate === null
       ? ZERO
-      : roundHalfUpToStep(rational(BigInt(before) * BigInt(terms.interestRate), 1_200_000n), 1);
+      : neg(roundHalfUpToStep(rational(-BigInt(before) * BigInt(terms.interestRate), MONTHLY), 1));
   return { interest, escrow: neg(terms.escrowAmount ?? ZERO) };
 }
 
@@ -110,22 +118,36 @@ export function unwrittenLoanEstimates(
   accountId: string,
   today: IsoDate,
 ): UnwrittenEstimate[] {
+  return walkEstimates(facts, accountId, monthOf(today)).unwritten;
+}
+
+/**
+ * The loan's months in order up to `last`, each estimated on the facts with every earlier
+ * month's unwritten estimate added: the last month's estimate and the estimates not yet written.
+ */
+function walkEstimates(
+  facts: PlanFacts,
+  accountId: string,
+  last: YearMonth,
+): { last: LoanEstimate; unwritten: UnwrittenEstimate[] } {
+  const none = { interest: ZERO, escrow: ZERO };
   const entries = facts.transactions.filter((t) => t.accountId === accountId);
   const first = entries.map((t) => t.date).sort()[0];
-  if (first === undefined) return [];
+  if (first === undefined) return { last: none, unwritten: [] };
   const startingPayees = new Set(
     facts.payees.filter((p) => p.kind === "startingBalance").map((p) => p.id),
   );
   const startedOn = entries.find((t) => t.payeeId !== null && startingPayees.has(t.payeeId))?.date;
-  const written: UnwrittenEstimate[] = [];
+  const unwritten: UnwrittenEstimate[] = [];
   let current = facts;
-  for (let month = monthOf(first); month <= monthOf(today); month = addMonths(month, 1)) {
+  let estimate: LoanEstimate = none;
+  for (let month = monthOf(first); month <= last; month = addMonths(month, 1)) {
     const has = (type: "interest" | "escrow") =>
       current.transactions.some(
         (t) =>
           t.accountId === accountId && t.debtTransactionType === type && monthOf(t.date) === month,
       );
-    const estimate = loanInterest(current, accountId, month);
+    estimate = monthEstimate(current, accountId, month);
     const firstDay = dayIn(month, 1);
     const date = startedOn !== undefined && startedOn > firstDay ? startedOn : firstDay;
     const fresh: UnwrittenEstimate[] = [];
@@ -135,7 +157,7 @@ export function unwrittenLoanEstimates(
     if (estimate.escrow !== 0 && !has("escrow")) {
       fresh.push({ date, debtTransactionType: "escrow", amount: estimate.escrow });
     }
-    written.push(...fresh);
+    unwritten.push(...fresh);
     current = {
       ...current,
       transactions: [
@@ -147,7 +169,7 @@ export function unwrittenLoanEstimates(
       ],
     };
   }
-  return written;
+  return { last: monthOf(first) <= last ? estimate : none, unwritten };
 }
 
 /** The row an estimate becomes, but for its id: reconciled, with no payee and no category. */
@@ -210,17 +232,30 @@ function monthInterest(balance: bigint, rate: number): bigint {
 }
 
 type Amortisation =
-  | { readonly kind: "paidOff"; readonly payments: number; readonly interest: bigint }
+  | {
+      readonly kind: "paidOff";
+      readonly payments: number;
+      /** Whether the client's fractional count c is a whole number (then payments = c). */
+      readonly whole: boolean;
+      readonly interest: bigint;
+    }
   | { readonly kind: "never"; readonly reason: "constant" | "infinite" };
 
 /** Payments of `payment` a month until `balance` is paid off: the client's `fy` (F = 0). */
 function amortise(balance: bigint, rate: number, payment: bigint): Amortisation {
-  if (balance <= 0n) return { kind: "paidOff", payments: 0, interest: 0n };
+  if (balance <= 0n) return { kind: "paidOff", payments: 0, whole: true, interest: 0n };
   const first = monthInterest(balance, rate);
-  if (payment >= balance + first) return { kind: "paidOff", payments: 1, interest: first };
+  if (payment >= balance + first) {
+    return { kind: "paidOff", payments: 1, whole: true, interest: first };
+  }
   if (rate === 0) {
     if (payment <= 0n) return { kind: "never", reason: "infinite" };
-    return { kind: "paidOff", payments: Number((balance + payment - 1n) / payment), interest: 0n };
+    return {
+      kind: "paidOff",
+      payments: Number((balance + payment - 1n) / payment),
+      whole: balance % payment === 0n,
+      interest: 0n,
+    };
   }
   // P − B·r, scaled by 1,200,000: 0 is the client's Constant, below it Infinite.
   const left = payment * MONTHLY - balance * BigInt(rate);
@@ -238,12 +273,18 @@ function amortise(balance: bigint, rate: number, payment: bigint): Amortisation 
     gap > -SCALE / 10n ** 30n &&
     growth ** whole * left === MONTHLY ** whole * payment * MONTHLY
   ) {
-    return { kind: "paidOff", payments: Number(whole), interest: whole * payment - balance };
+    return {
+      kind: "paidOff",
+      payments: Number(whole),
+      whole: true,
+      interest: whole * payment - balance,
+    };
   }
   const payments = scaled / SCALE + 1n;
   return {
     kind: "paidOff",
     payments: Number(payments),
+    whole: false,
     interest: interestOf(scaled, payment, balance),
   };
 }
@@ -341,7 +382,9 @@ export function paymentForPayoffDate(input: PaymentForPayoffInput): PaymentForPa
   const payment = BigInt(ceilRationalToStep(rational(exact), input.step));
   const result = amortise(balance, input.interestRate, payment);
   if (result.kind === "never") return result;
-  if (Math.abs(count - result.payments) > 1) return { kind: "never", reason: "infinite" };
+  // |n − c| > 1 with c fractional: c < n − 1 or c > n + 1, read from ⌈c⌉ and whether c is whole.
+  const early = result.payments < count - 1 || (result.payments === count - 1 && !result.whole);
+  if (early || result.payments > count + 1) return { kind: "never", reason: "infinite" };
   return {
     kind: "payment",
     payment: ceilRationalToStep(rational(payment + BigInt(input.escrow)), input.step),

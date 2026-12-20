@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import type { PlanState } from "../ontology/objects.ts";
-import { setLoanTerms, updateAccount } from "./accounts.ts";
+import { createAccount, setLoanTerms, updateAccount } from "./accounts.ts";
 import { migrationActor } from "./actor.ts";
 import { runAction } from "./define.ts";
 
@@ -107,5 +107,31 @@ describe("setting a loan's terms (FR-018, YR-48)", () => {
       runAction(updateAccount, state(migrationActor("person-1")), { accountId: loan, loanDetails })
         .ok,
     ).toBe(true);
+  });
+});
+
+describe("a new loan's terms (US6 review F7)", () => {
+  const create = (loanDetails: Record<string, Record<string, number>>, actor?: string) =>
+    runAction(createAccount, state(actor), {
+      accountId: uuid(9),
+      name: "New loan",
+      type: "personalLoan",
+      transferPayeeId: uuid(10),
+      loanDetails: { interestRates: {}, minimumPayments: {}, escrowAmounts: {}, ...loanDetails },
+    });
+
+  it("takes a person's terms for the current month only, as YNAB keys them (L-84); the migration's any", () => {
+    expect(create({ interestRates: { "2026-12-01": 12_000 } })).toMatchObject({ ok: true });
+    expect(create({ interestRates: { "2026-10-01": 12_000 } })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
+    expect(create({ minimumPayments: { "2026-12-15": 300_000 } })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
+    expect(
+      create({ interestRates: { "2026-10-01": 12_000 } }, migrationActor("person-1")),
+    ).toMatchObject({ ok: true });
   });
 });

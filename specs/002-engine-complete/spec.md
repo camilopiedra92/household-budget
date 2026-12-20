@@ -393,7 +393,7 @@ nothing change.
   month with no outflow keeps the previous month's figure. The real plans' `age_of_money`
   settles it.
 - The estimate's formula: the balance before the month's first payment × rate / 12 (Lab
-  L-84). YNAB's four interest entries on the real plans' auto loan lie between 0.90 and 1.00
+  L-84). YNAB's four interest entries on the real plans' auto loan lie between 0.91 and 1.00
   times the balance before the month's first day × rate / 12: an open conflict (register C-11)
   the real plans' reconciliation settles, rounding included. Terms changed during a month apply
   to the whole month (Lab L-89).
