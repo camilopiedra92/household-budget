@@ -187,7 +187,7 @@ estimates, written entries and the projection with each scenario.
       Cases (`loans.test.ts`, `reconciliation.test.ts`): US6-AS1, 10,000 at 12% estimates 100 for a month with a payment and recording it writes nothing; the formula per L-84's verdict; US6-AS2, 0 before the month's first payment, and 100 on a loan opened this month at 10,000 and 12% once paid; escrow beside interest (L-84); FR-021, a rate changed in the same update still leaves the balance at the lender's figure (YR-49); US6-AS5, a balance update writes one reconciled interest entry per unwritten month dated its first day (or the starting balance's date), and escrow when set, before the adjustment; a month already written gets none; a replay writes nothing
 - [x] T035 [US6] Compute `loanPayoff` and `paymentForPayoffDate` in `packages/domain/src/engine/loans.ts`
       Cases (`loans.test.ts`): US6-AS3, months and date for a payment, net of escrow (L-84: 40, 39 and 52 months; 13 for 1,000 at 6% paying 100 with 20 escrow); a larger payment and a one-time extra give the earlier date and the interest saved; a payment equal to or below the first month's interest is "never"; the payment for a date is the exact closed form rounded up to the step, and paying it reaches zero by that date
-- [ ] T036 Close US6 with review
+- [x] T036 Close US6 with review
 
 ---
 
