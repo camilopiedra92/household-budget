@@ -181,7 +181,7 @@ FR-020).
 **Independent Test**: record payments and balance updates on in-memory loans and compare
 estimates, written entries and the projection with each scenario.
 
-- [ ] T033 [US6] Add `setLoanTerms` and the term in effect on a date in `packages/domain/src/actions/accounts.ts` and `packages/domain/src/engine/loans.ts`
+- [x] T033 [US6] Add `setLoanTerms` and the term in effect on a date in `packages/domain/src/actions/accounts.ts` and `packages/domain/src/engine/loans.ts`
       Cases (`loans.test.ts`): FR-018, terms keyed by the month they apply from; a change made in a month replaces that month's entry and applies to the whole month (`EC:terms change mid-month`, L-89); the latest entry not after the month's first day wins
 - [ ] T034 [US6] Compute `loanInterest` (the month's estimate) and write unwritten estimates in `updateLoanBalance`, in `packages/domain/src/engine/loans.ts` and `packages/domain/src/actions/reconciliation.ts`
       Cases (`loans.test.ts`, `reconciliation.test.ts`): US6-AS1, 10,000 at 12% estimates 100 for a month with a payment and recording it writes nothing; the formula per L-84's verdict; US6-AS2, 0 before the month's first payment, and 100 on a loan opened this month at 10,000 and 12% once paid; escrow beside interest (L-84); FR-021, a rate changed in the same update still leaves the balance at the lender's figure (YR-49); US6-AS5, a balance update writes one reconciled interest entry per unwritten month dated its first day (or the starting balance's date), and escrow when set, before the adjustment; a month already written gets none; a replay writes nothing

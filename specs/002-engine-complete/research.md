@@ -354,7 +354,10 @@ plans' oracle re-checks the figures the API publishes (R11).
   entry not after its first day. A change made in a month replaces that month's entry and
   applies to the whole month (Lab L-84 and L-89, 2026-12-12: a loan created mid-December was
   keyed `2026-12-01`, and a rate changed later that month replaced the same key, "for December
-  and going forward"; register YR-48). Observed shapes (real plan probe and Lab, 2026-12-12):
+  and going forward"; register YR-48). Pending (owner's list): YNAB's editor can also apply a change to the
+  current month only, writing the previous value back from the next month (client
+  `setHistoryValueForCurrentMonth` with keep-forward off, `wrapper.pretty.js:211738-211745`);
+  the spec asks only for "from a month on". Observed shapes (real plan probe and Lab, 2026-12-12):
   rates are integers equal to the percentage × 1000; minimum payments and escrow are
   milliunits. Feature 002 adds `setLoanTerms`.
 - **Interest and escrow**:
