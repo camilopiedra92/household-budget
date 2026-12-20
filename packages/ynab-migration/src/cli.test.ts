@@ -24,6 +24,8 @@ function fakeYnab() {
     knowledge: 7,
     movements: movements as unknown as MoneyMovement[],
     asked: [] as (number | undefined)[],
+    // The delta's own knowledge, where a test makes YNAB move between the two reads.
+    deltaKnowledge: null as number | null,
     failure: null as Error | null,
   };
   const reader: YnabReader = {
@@ -32,7 +34,8 @@ function fakeYnab() {
       if (state.failure !== null) return Promise.reject(state.failure);
       return Promise.resolve({
         plan: knowledge === undefined ? state.full : state.delta,
-        serverKnowledge: state.knowledge,
+        serverKnowledge:
+          knowledge === undefined ? state.knowledge : (state.deltaKnowledge ?? state.knowledge),
       });
     },
     moneyMovements: () => Promise.resolve(state.movements),
@@ -86,16 +89,83 @@ describe("pnpm migrate (T043, contracts/migration-cli.md)", () => {
     const again = await run({});
     expect(again.code).toBe(0);
     expect(JSON.parse(again.stdout)).toMatchObject({ created: 0, updated: 0, deleted: 0 });
-    expect(ynab.state.asked).toEqual([undefined, 7]);
+    // A re-run reads the whole plan, for its current state, and the delta, for its deletions.
+    expect(ynab.state.asked).toEqual([undefined, undefined, 7]);
+  });
+
+  it("brings in what YNAB held unchanged since the last run, such as a target set before it", async () => {
+    const { ynab, run, query } = await setup();
+    await run();
+    // The whole plan now shows a target the delta does not carry: YNAB has not changed it
+    // since the last run, which stored none (a mapper that did not carry targets yet).
+    ynab.state.full = {
+      ...ynab.state.full,
+      categories: (ynab.state.full.categories ?? []).map((c) =>
+        c.id === id(23)
+          ? {
+              ...c,
+              goal_type: "MF",
+              goal_target: 100_000,
+              goal_creation_month: "2026-11-01",
+              goal_cadence: 1,
+              goal_cadence_frequency: 1,
+            }
+          : c,
+      ),
+    };
+    const again = await run({});
+    expect(again.code).toBe(0);
+    expect(await query("select category_id, kind from targets")).toEqual([
+      { category_id: id(23), kind: "monthlySavings" },
+    ]);
+  });
+
+  it("deletes what YNAB deleted since the last run, which only the delta says", async () => {
+    const { ynab, run, query } = await setup();
+    await run();
+    ynab.state.knowledge = 8;
+    const gone = (ynab.state.full.transactions ?? []).find((t) => t.id === id(51));
+    if (gone === undefined) throw new Error("no transaction to delete");
+    // The delta also carries an edit, which the whole read holds too: it is mapped once.
+    const edited = { ...tx(54, 30, -30_000), memo: "edited" };
+    ynab.state.full = {
+      ...ynab.state.full,
+      transactions: (ynab.state.full.transactions ?? [])
+        .filter((t) => t.id !== id(51))
+        .map((t) => (t.id === id(54) ? { ...t, memo: "edited" } : t)),
+    };
+    ynab.state.delta = {
+      id: planId,
+      transactions: [{ ...gone, deleted: true }, edited],
+    } as unknown as PlanDetail;
+    const again = await run({});
+    expect(again.code).toBe(0);
+    expect(JSON.parse(again.stdout)).toMatchObject({ created: 0, updated: 1, deleted: 1 });
+    expect(await query(`select id from transactions where id = '${id(51)}'`)).toEqual([]);
+  });
+
+  it("refuses a re-run whose two reads saw different server knowledge, writing nothing", async () => {
+    const { ynab, run, query } = await setup();
+    await run();
+    ynab.state.knowledge = 8;
+    ynab.state.deltaKnowledge = 9;
+    const again = await run({});
+    expect(again.code).toBe(2);
+    expect(again.stderr).toMatch(/changed while the plan was read.*run again/);
+    expect(await query("select server_knowledge from migration_sources")).toEqual([
+      { server_knowledge: 7 },
+    ]);
   });
 
   it("leaves the plan and its server knowledge as they were when an Action is refused (US2-AS5)", async () => {
     const { ynab, run, query } = await setup();
     await run();
     ynab.state.knowledge = 8;
-    ynab.state.delta = {
-      id: planId,
+    // The whole plan is the current state a re-run maps; the delta adds only its deletions.
+    ynab.state.full = {
+      ...ynab.state.full,
       transactions: [
+        ...(ynab.state.full.transactions ?? []),
         tx(60, 30, -1_000, { category_id: id(23) }),
         tx(61, 30, -1_000, { category_id: id(99) }),
       ],

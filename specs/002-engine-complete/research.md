@@ -553,7 +553,17 @@ plans' oracle re-checks the figures the API publishes (R11).
     its creation month (198 cells), where the API writes null: the check reads it as no need.
     The payload carries no schedule anchor, so the next date stands for it; a month-end
     schedule cut short would walk on from the shorter day, which none of the 11 is.
-- **Request budget**: none beyond feature 001's reads. The plan read carries every per-month
+- **Re-runs read the whole plan and the delta** (T043, 2026-12-20): both real plans, migrated
+  before targets and schedules were carried, stored none, and a re-run that read only the
+  delta brought none in (the archived plan: 35 targets in YNAB, 0 stored, "0 changes"). A
+  re-run now maps the whole plan, with the delta's deletions added, since a whole read leaves
+  deleted entities out (both real plans' reads: none). Alternatives: a version of what the
+  migration carries, stored with the run and forcing the whole read when older, rejected: a
+  forgotten bump brings this defect back silently, for no request saved on a household's
+  occasional run; deleting what a whole read lacks, rejected: YNAB's tombstones are its
+  documented signal for a deletion, and they come only with a delta.
+- **Request budget**: two requests per re-run beyond feature 001's (the delta beside the whole
+  read), and none for the figures. The plan read carries every per-month
   figure `/months/{month}` does: compared field by field on the Lab plan (2 months, 136
   categories, 0 differences) and on two months of the active real plan (43 targets, Age of
   Money, 0 differences), 2026-12-20. Alternative: one `/months/{month}` per month with a cache

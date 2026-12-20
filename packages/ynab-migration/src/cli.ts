@@ -17,6 +17,7 @@ import {
 import { RateLimited, YnabApiError } from "@ynab-v2/ynab-api";
 import { MigrationRefused, planToSteps } from "./map.ts";
 import { compareExport, compareFacts, comparePublished, type ExportFiles } from "./reconcile.ts";
+import type { PlanDetail } from "ynab";
 import type { YnabReader } from "./ynab-client.ts";
 
 /** What the migrate command talks to; tests pass a synthetic YNAB and an in-memory store. */
@@ -42,12 +43,42 @@ export interface CommandResult {
 }
 
 const none = () => Promise.resolve(null);
+
+/**
+ * YNAB's plan as it stands, with what it deleted since the stored knowledge (research R11).
+ * A re-run maps the whole plan, not only the delta: what YNAB has not changed since the last
+ * run still reaches the store when the migration has learned to carry it since (the real
+ * plans, migrated before targets and schedules were carried, held none of them on
+ * 2026-12-20). A whole read leaves deleted entities out (both real plans' reads: none), so
+ * the delta's deletions are added to it.
+ */
+async function currentPlan(
+  reader: YnabReader,
+  planId: string,
+  knowledge: number | undefined,
+): Promise<{ plan: PlanDetail; serverKnowledge: number }> {
+  if (knowledge === undefined) return reader.plan(planId);
+  const [whole, delta] = await Promise.all([reader.plan(planId), reader.plan(planId, knowledge)]);
+  if (whole.serverKnowledge !== delta.serverKnowledge)
+    throw new YnabApiError(
+      "changed_during_read",
+      `YNAB changed while the plan was read (server knowledge ${String(whole.serverKnowledge)}, then ${String(delta.serverKnowledge)}): run again`,
+    );
+  const plan: Record<string, unknown> = { ...whole.plan };
+  for (const [key, entries] of Object.entries(delta.plan)) {
+    if (!Array.isArray(entries)) continue;
+    // At one server knowledge, the whole read holds every entity the delta has not deleted.
+    const deleted = (entries as readonly { deleted?: boolean }[]).filter((e) => e.deleted === true);
+    if (deleted.length > 0) plan[key] = [...((plan[key] ?? []) as readonly unknown[]), ...deleted];
+  }
+  return { plan: plan as unknown as PlanDetail, serverKnowledge: whole.serverKnowledge };
+}
 const failed = (code: 1 | 2, stderr: string): CommandResult => ({ code, stdout: "", stderr });
 
 /**
  * Brings a YNAB plan across, or brings a migrated one up to date, as one batch: all of it or
  * nothing (FR-022 to FR-024, contracts/migration-cli.md). The plan keeps YNAB's id, so a later
- * run finds it and asks YNAB only for what changed since the stored server knowledge.
+ * run finds it and applies only what differs from the stored plan.
  */
 export async function migrate(input: MigrateInput, io: MigrateIo): Promise<CommandResult> {
   const started = io.clock().getTime();
@@ -60,7 +91,7 @@ export async function migrate(input: MigrateInput, io: MigrateIo): Promise<Comma
     }
     const stored = await findPlanState(io.db, input.ynabPlanId, actor, io.clock);
     const [{ plan, serverKnowledge }, moneyMovements, moneyMovementGroups] = await Promise.all([
-      io.reader.plan(input.ynabPlanId, stored?.migrationSource?.serverKnowledge),
+      currentPlan(io.reader, input.ynabPlanId, stored?.migrationSource?.serverKnowledge),
       io.reader.moneyMovements(input.ynabPlanId),
       io.reader.moneyMovementGroups(input.ynabPlanId),
     ]);

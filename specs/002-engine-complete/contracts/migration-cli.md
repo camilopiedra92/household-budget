@@ -5,7 +5,13 @@ their arguments do not change.
 
 ## `migrate`
 
-Also reads, through the same delta requests, and applies as Actions (research R11):
+A later run reads the whole plan, as the first does, and the delta since the stored server
+knowledge, taking from the delta only what YNAB deleted (a whole read leaves deletions out).
+So what the migration has learned to carry since the last run arrives even where YNAB has not
+changed it. Both reads must see the same server knowledge; otherwise the run exits `2`, to be
+run again. That is two requests more than feature 001's later runs (research R11).
+
+Also reads, through the same requests, and applies as Actions (research R11):
 
 - the categories' `goal_*` fields, giving each Target, and each month's categories'
   `goal_snoozed_at`, giving each TargetSnooze;
