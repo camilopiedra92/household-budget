@@ -231,7 +231,8 @@ const deleteInput = z.object({ accountId: f.id().schema });
 /**
  * Deletes an account with its own transfer payee and, for credit, its payment category and
  * that category's money movements (contracts/actions.md). Refused while another fact refers
- * to any of them.
+ * to any of them: a transaction, a schedule or its part, or the payment category's target or
+ * snooze (feature 002 review).
  */
 export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>>({
   name: "deleteAccount",
@@ -246,6 +247,8 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
     const referenced =
       state.transactions.some((t) => t.accountId === id || t.transferAccountId === id) ||
       state.subtransactions.some((s) => s.transferAccountId === id) ||
+      state.scheduledTransactions.some((t) => t.accountId === id || t.transferAccountId === id) ||
+      state.scheduledSubtransactions.some((s) => s.transferAccountId === id) ||
       // A deleted paired category is history, not a use: the delete unlinks it (review F7).
       state.categories.some(
         (c) => c.kind !== "creditCardPayment" && !c.deleted && c.linkedAccountId === id,
@@ -253,7 +256,11 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
       (payment !== undefined &&
         (state.assignments.some((a) => a.categoryId === payment.id) ||
           state.transactions.some((t) => t.categoryId === payment.id) ||
-          state.subtransactions.some((s) => s.categoryId === payment.id)));
+          state.subtransactions.some((s) => s.categoryId === payment.id) ||
+          state.scheduledTransactions.some((t) => t.categoryId === payment.id) ||
+          state.scheduledSubtransactions.some((s) => s.categoryId === payment.id) ||
+          state.targets.some((t) => t.categoryId === payment.id) ||
+          state.targetSnoozes.some((t) => t.categoryId === payment.id)));
     return referenced
       ? { code: "delete.referenced", message: `account ${id} is still referred to` }
       : null;

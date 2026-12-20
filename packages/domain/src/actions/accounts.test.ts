@@ -6,6 +6,7 @@ import type { PlanState } from "../ontology/objects.ts";
 import { yearMonth } from "../time/time.ts";
 import { createAccount, deleteAccount, updateAccount } from "./accounts.ts";
 import { runAction, type FactChange } from "./define.ts";
+import { deletePayee } from "./payees.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const create = (overrides: Record<string, unknown> = {}) => ({
@@ -194,5 +195,116 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
     });
     const note = runAction(updateAccount, state, { accountId: account, note: "x" });
     expect(note.ok && note.changes.filter((c) => c.type === "Payee")).toEqual([]);
+  });
+});
+
+describe("feature 002 review regressions: a delete refused while a schedule or target refers", () => {
+  const card = uuid(21);
+  const checking = uuid(22);
+  const payee = uuid(23);
+  const pay = `pay-${card}`;
+  const schedule = (fields: Record<string, unknown>) => ({
+    id: uuid(30),
+    planId: "plan",
+    accountId: checking,
+    frequency: "monthly" as const,
+    dateFirst: "2027-01-05" as PlanState["today"],
+    dateNext: "2027-01-05" as PlanState["today"],
+    amount: money(-1000),
+    payeeId: null,
+    categoryId: null,
+    transferAccountId: null,
+    memo: null,
+    flagColor: null,
+    ...fields,
+  });
+  const part = (fields: Record<string, unknown>) => ({
+    id: uuid(31),
+    scheduledTransactionId: uuid(30),
+    amount: money(-1000),
+    categoryId: null,
+    transferAccountId: null,
+    payeeId: null,
+    memo: null,
+    ...fields,
+  });
+  const base = planFacts().account(card, "creditCard").account(checking, "checking").build();
+  const state = (extra: Partial<PlanState>) =>
+    stateOf({
+      ...base,
+      payees: [
+        {
+          id: payee,
+          planId: "plan",
+          name: "Grocer",
+          transferAccountId: null,
+          kind: "standard",
+          hidden: false,
+        },
+      ],
+      ...extra,
+    });
+  const refused = { ok: false, error: { code: "delete.referenced" } };
+  const target = {
+    categoryId: pay,
+    planId: "plan",
+    kind: "neededForSpending",
+    amount: money(1000),
+    cadence: 1,
+    cadenceFrequency: 1,
+    day: null,
+    dueDate: null,
+    wholeAmount: false,
+    createdOn: "2026-01-01",
+  };
+  const snooze = {
+    planId: "plan",
+    categoryId: pay,
+    month: yearMonth("2026-01"),
+    snoozedAt: "2026-01-02T00:00:00.000Z",
+  };
+
+  it.each([
+    ["holds a schedule", { scheduledTransactions: [schedule({ accountId: card })] }],
+    ["a schedule transfers to", { scheduledTransactions: [schedule({ transferAccountId: card })] }],
+    [
+      "a schedule's part transfers to",
+      {
+        scheduledTransactions: [schedule({})],
+        scheduledSubtransactions: [part({ transferAccountId: card })],
+      },
+    ],
+    [
+      "has a payment category a schedule uses",
+      { scheduledTransactions: [schedule({ categoryId: pay })] },
+    ],
+    [
+      "has a payment category a schedule's part uses",
+      {
+        scheduledTransactions: [schedule({})],
+        scheduledSubtransactions: [part({ categoryId: pay })],
+      },
+    ],
+    ["has a payment category with a target", { targets: [target] }],
+    ["has a payment category with a snooze", { targetSnoozes: [snooze] }],
+  ] as const)("refuses to delete a card that %s", (_case, extra) => {
+    expect(
+      runAction(deleteAccount, state(extra as unknown as Partial<PlanState>), { accountId: card }),
+    ).toMatchObject(refused);
+  });
+
+  it.each([
+    ["a schedule", { scheduledTransactions: [schedule({ payeeId: payee })] }],
+    [
+      "a schedule's part",
+      {
+        scheduledTransactions: [schedule({})],
+        scheduledSubtransactions: [part({ payeeId: payee })],
+      },
+    ],
+  ] as const)("refuses to delete a payee %s uses", (_case, extra) => {
+    expect(
+      runAction(deletePayee, state(extra as unknown as Partial<PlanState>), { payeeId: payee }),
+    ).toMatchObject(refused);
   });
 });

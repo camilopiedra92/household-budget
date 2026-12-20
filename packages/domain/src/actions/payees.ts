@@ -73,7 +73,7 @@ export const upsertPayee = defineAction<PlanState, z.infer<typeof upsertInput>>(
 
 const deleteInput = z.object({ payeeId: f.id().schema });
 
-/** Deletes a payee no transaction uses; a transfer payee goes only with its account. */
+/** Deletes a payee no transaction or schedule uses; a transfer payee goes only with its account. */
 export const deletePayee = defineAction<PlanState, z.infer<typeof deleteInput>>({
   name: "deletePayee",
   input: deleteInput,
@@ -84,7 +84,9 @@ export const deletePayee = defineAction<PlanState, z.infer<typeof deleteInput>>(
     const used =
       payee?.transferAccountId != null ||
       state.transactions.some((t) => t.payeeId === input.payeeId) ||
-      state.subtransactions.some((s) => s.payeeId === input.payeeId);
+      state.subtransactions.some((s) => s.payeeId === input.payeeId) ||
+      state.scheduledTransactions.some((t) => t.payeeId === input.payeeId) ||
+      state.scheduledSubtransactions.some((s) => s.payeeId === input.payeeId);
     return used
       ? { code: "delete.referenced", message: `payee ${input.payeeId} is still referred to` }
       : null;
