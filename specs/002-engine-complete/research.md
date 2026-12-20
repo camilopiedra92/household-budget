@@ -511,7 +511,12 @@ plans' oracle re-checks the figures the API publishes (R11).
     plan's debt target sits on a renamed category used only for transfers into one loan
     (counts, 2026-12-20). Alternative: infer the link from those transfers, rejected: an
     inference YNAB's data cannot confirm, and no engine figure reads the link;
-  - schedules and parts from `/scheduled_transactions`, with YNAB's ids;
+  - schedules and parts from the plan read's `scheduled_transactions` and
+    `scheduled_subtransactions`, with YNAB's ids, anchor and next date as given. The plan read
+    carries every field `/scheduled_transactions` does but the names (SDK 5.1.0), and its
+    delta request covers schedules, so that endpoint is not read (T040, 2026-12-20). A delta
+    read's part replaces the stored one and the parts it leaves out stay: a schedule is
+    written whole, its parts merged;
   - loan terms (already carried).
 - **Idempotency** (SC-002): targets and snoozes are keyed by category (and month); schedules
   by YNAB's id. A rerun applies only differences: a target removed in YNAB is removed
@@ -529,7 +534,7 @@ plans' oracle re-checks the figures the API publishes (R11).
     by a local-only comparison with the analysis's YNAB-derived values for its plan, whose
     output is never committed (as feature 001's T026b).
 - **Request budget**: one `/months/{month}` per month (12 for the active plan, 55 for the
-  archived one) plus feature 001's reads and one `/scheduled_transactions`; the command prints
+  archived one) plus feature 001's reads; the command prints
   the count before any call. Responses are cached under `local-data/` with the plan's server
   knowledge from the months list's delta request (`last_knowledge_of_server`); when that
   request returns no change, the cache is reused and the rerun costs that one request. Each

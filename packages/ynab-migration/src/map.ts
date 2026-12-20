@@ -25,6 +25,9 @@ import {
   recordMoneyMovementGroup,
   setMonthNote,
   setTarget,
+  createScheduledTransaction,
+  updateScheduledTransaction,
+  deleteScheduledTransaction,
   removeTarget,
   snoozeTarget,
   updateAccount,
@@ -45,6 +48,8 @@ import type {
   CategoryGroup,
   CurrencyFormat,
   PlanDetail,
+  ScheduledSubTransactionBase,
+  ScheduledTransactionSummary,
   SubTransactionBase,
   TransactionSummaryBase,
 } from "ynab";
@@ -163,6 +168,8 @@ function knownOf(stored: PlanState | null) {
     notes: new Map((stored?.monthNotes ?? []).map((n) => [String(n.month), n.note])),
     targets: new Map((stored?.targets ?? []).map((t) => [t.categoryId, t])),
     snoozes: new Set((stored?.targetSnoozes ?? []).map((n) => `${n.categoryId}/${n.month}`)),
+    schedules: byId(stored?.scheduledTransactions),
+    scheduleParts: stored?.scheduledSubtransactions ?? [],
   };
 }
 type Known = ReturnType<typeof knownOf>;
@@ -210,6 +217,11 @@ export function planToSteps(
   const accounts = plan.accounts ?? [];
   const payees = (plan.payees ?? []).filter((p) => p.transfer_account_id == null);
   const payeeKinds = ownPayees(live(payees), known.payees);
+  const schedules = scheduleStepsOf(
+    plan.scheduled_transactions ?? [],
+    plan.scheduled_subtransactions ?? [],
+    known,
+  );
   const transactions = transactionSteps(
     plan.transactions ?? [],
     plan.subtransactions ?? [],
@@ -273,6 +285,7 @@ export function planToSteps(
         step(upsertPayee, { payeeId: p.id, name: p.name, hidden: p.hidden, kind }),
       ),
     ...transactions.writes,
+    ...schedules.writes,
     ...assignSteps(plan, known, options.now),
     ...lastMonthSteps(plan, stored),
     ...read.moneyMovementGroups
@@ -312,6 +325,7 @@ export function planToSteps(
     ...live(accounts).flatMap((a) => accountStateSteps(a, known)),
     ...settingsSteps(plan, stored),
     ...transactions.deletes,
+    ...schedules.deletes,
     ...userCategories
       .filter((c) => c.deleted && known.categories.get(c.id)?.deleted === false)
       .map((c) =>
@@ -1002,4 +1016,153 @@ function targetSteps(
     .filter(([id, input]) => input === null && known.targets.has(id))
     .map(([id]) => step(removeTarget, { categoryId: id }));
   return [...sets, ...snoozes, ...removals];
+}
+
+type SchedulePart = RowOf<"ScheduledSubtransaction">;
+
+/** A schedule's or a part's lines as the Actions take them: a transfer's payee is derived. */
+const scheduleLines = (line: {
+  payeeId: string | null;
+  categoryId: string | null;
+  transferAccountId: string | null;
+  memo: string | null;
+}) => ({
+  ...(line.transferAccountId === null ? given("payeeId", line.payeeId) : {}),
+  ...given("categoryId", line.categoryId),
+  ...given("transferAccountId", line.transferAccountId),
+  ...given("memo", line.memo),
+});
+
+const partOf = (p: ScheduledSubTransactionBase): SchedulePart => ({
+  id: p.id,
+  scheduledTransactionId: p.scheduled_transaction_id,
+  amount: money(p.amount),
+  categoryId: p.category_id ?? null,
+  transferAccountId: p.transfer_account_id ?? null,
+  payeeId: p.payee_id ?? null,
+  memo: textOf(p.memo),
+});
+
+const partInput = (p: SchedulePart) => ({
+  subtransactionId: p.id,
+  amount: p.amount,
+  ...scheduleLines(p),
+});
+
+/** Whether two parts hold the same lines; a transfer's payee is derived, so not compared. */
+const samePart = (a: SchedulePart, b: SchedulePart) =>
+  a.amount === b.amount &&
+  a.categoryId === b.categoryId &&
+  a.transferAccountId === b.transferAccountId &&
+  a.memo === b.memo &&
+  (a.transferAccountId !== null || a.payeeId === b.payeeId);
+
+/**
+ * Schedules and their parts where they differ from the stored plan (FR-023, research R11),
+ * with YNAB's ids and dates as given: its anchor (`date_first`) and next date (`date_next`).
+ * The plan read carries both lists, so no other request is needed. A part a delta read
+ * carries replaces the stored one, and the parts it leaves out stay: a schedule is written
+ * whole, with its parts merged.
+ */
+function scheduleStepsOf(
+  scheduled: readonly ScheduledTransactionSummary[],
+  scheduledParts: readonly ScheduledSubTransactionBase[],
+  known: Known,
+): { writes: MigrationStep[]; deletes: MigrationStep[] } {
+  const readParts = new Map<string, ScheduledSubTransactionBase[]>();
+  for (const p of scheduledParts) {
+    readParts.set(p.scheduled_transaction_id, [
+      ...(readParts.get(p.scheduled_transaction_id) ?? []),
+      p,
+    ]);
+  }
+  const partsOf = (scheduleId: string): SchedulePart[] => {
+    const read = readParts.get(scheduleId) ?? [];
+    const byId = new Map(
+      known.scheduleParts
+        .filter((p) => p.scheduledTransactionId === scheduleId)
+        .map((p) => [p.id, p]),
+    );
+    for (const p of read) {
+      if (p.deleted) byId.delete(p.id);
+      else byId.set(p.id, partOf(p));
+    }
+    return [...byId.values()];
+  };
+  // A schedule a delta read leaves out, though it carries one of its parts, is the stored one.
+  const unread = [...readParts.keys()].filter((id) => !scheduled.some((s) => s.id === id));
+  const all = [
+    ...scheduled.map((s) => ({
+      id: s.id,
+      deleted: s.deleted,
+      accountId: s.account_id,
+      frequency: s.frequency,
+      dateFirst: isoDate(s.date_first),
+      dateNext: isoDate(s.date_next),
+      amount: money(s.amount),
+      payeeId: s.payee_id ?? null,
+      categoryId: s.category_id ?? null,
+      transferAccountId: s.transfer_account_id ?? null,
+      memo: textOf(s.memo),
+      flagColor: flagOf(s.flag_color),
+    })),
+    ...unread.flatMap((id) => {
+      const held = known.schedules.get(id);
+      return held === undefined ? [] : [{ ...held, deleted: false }];
+    }),
+  ];
+  const writes = all.flatMap((s) => {
+    if (s.deleted) return [];
+    const held = known.schedules.get(s.id);
+    const parts = partsOf(s.id);
+    const input = {
+      scheduledTransactionId: s.id,
+      accountId: s.accountId,
+      frequency: s.frequency,
+      date: s.dateNext,
+      ...(s.dateFirst === s.dateNext && held === undefined ? {} : { dateFirst: s.dateFirst }),
+      amount: s.amount,
+      ...scheduleLines(s),
+      ...given("flagColor", s.flagColor),
+    };
+    if (held === undefined) {
+      return [
+        step(createScheduledTransaction, {
+          ...input,
+          ...(parts.length > 0 ? { subtransactions: parts.map(partInput) } : {}),
+        }),
+      ];
+    }
+    const before = known.scheduleParts.filter((p) => p.scheduledTransactionId === s.id);
+    const unchanged =
+      held.accountId === s.accountId &&
+      held.frequency === s.frequency &&
+      held.dateFirst === s.dateFirst &&
+      held.dateNext === s.dateNext &&
+      held.amount === s.amount &&
+      held.categoryId === s.categoryId &&
+      held.transferAccountId === s.transferAccountId &&
+      held.memo === s.memo &&
+      held.flagColor === s.flagColor &&
+      (s.transferAccountId !== null || held.payeeId === s.payeeId) &&
+      parts.length === before.length &&
+      parts.every((p) => before.some((b) => b.id === p.id && samePart(p, b)));
+    if (unchanged) return [];
+    // An edit gives every field, so what YNAB cleared is cleared here too.
+    return [
+      step(updateScheduledTransaction, {
+        payeeId: null,
+        categoryId: null,
+        transferAccountId: null,
+        memo: null,
+        flagColor: null,
+        ...input,
+        subtransactions: parts.length > 0 ? parts.map(partInput) : null,
+      }),
+    ];
+  });
+  const deletes = all
+    .filter((s) => s.deleted && known.schedules.has(s.id))
+    .map((s) => step(deleteScheduledTransaction, { scheduledTransactionId: s.id }));
+  return { writes, deletes };
 }

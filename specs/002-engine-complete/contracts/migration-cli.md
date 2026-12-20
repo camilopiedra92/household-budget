@@ -7,8 +7,10 @@ their arguments do not change.
 
 Also reads, through the same delta requests, and applies as Actions (research R11):
 
-- the categories' `goal_*` fields, giving each Target and its TargetSnooze;
-- `/scheduled_transactions`, giving each ScheduledTransaction and its parts;
+- the categories' `goal_*` fields, giving each Target, and each month's categories'
+  `goal_snoozed_at`, giving each TargetSnooze;
+- the plan read's `scheduled_transactions` and `scheduled_subtransactions`, giving each
+  ScheduledTransaction and its parts (no extra request);
 - loan terms (already carried).
 
 A second run with no change in YNAB applies nothing (SC-002).
