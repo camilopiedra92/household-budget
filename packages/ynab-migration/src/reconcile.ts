@@ -504,23 +504,22 @@ export function comparePublished(
   const { differences, compare, presence } = collector();
   const asOf = monthOf(today) as string;
 
-  // A loan's balance in YNAB counts its months' interest and escrow estimates not yet written,
-  // as uncleared entries; its cleared balance does not (Lab L-84; register YR-47).
+  // A loan's balance in YNAB counts its months' interest and escrow estimates not yet written:
+  // this month's as uncleared (Lab L-84), an earlier month's as cleared (the active real plan's
+  // loan, 2026-12-20, T043; register YR-47).
   const balances = accountBalances(facts, today);
   const loans = new Set(
     facts.accounts.filter((a) => loanAccountTypes.includes(a.type)).map((a) => a.id),
   );
   for (const a of (ynabPlan.accounts ?? []).filter((x) => !x.deleted)) {
     const ours = balances.get(a.id);
-    const estimates = loans.has(a.id)
-      ? unwrittenLoanEstimates(facts, a.id, today).reduce(
-          (sum, e) => add(sum, e.amount, a.id),
-          ZERO,
-        )
-      : ZERO;
+    const unwritten = loans.has(a.id) ? unwrittenLoanEstimates(facts, a.id, today) : [];
+    const total = (list: readonly { amount: Money }[]) =>
+      list.reduce((sum, e) => add(sum, e.amount, a.id), ZERO);
+    const past = unwritten.filter((e) => monthOf(e.date) < asOf);
     compare(asOf, `account ${a.id}`, [
-      ["balance", a.balance, ours && add(ours.total, estimates, a.id)],
-      ["clearedBalance", a.cleared_balance, ours?.cleared],
+      ["balance", a.balance, ours && add(ours.total, total(unwritten), a.id)],
+      ["clearedBalance", a.cleared_balance, ours && add(ours.cleared, total(past), a.id)],
     ]);
   }
 

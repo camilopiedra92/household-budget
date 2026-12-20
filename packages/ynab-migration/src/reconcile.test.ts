@@ -674,6 +674,18 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
     ]);
   });
 
+  it("counts a past month's unwritten estimate as cleared, this month's as uncleared (T043)", () => {
+    // In December, November's estimate of 10 is past: YNAB shows -910 cleared and in all (the
+    // active real plan's loan, 2026-12-20, its one past estimate in both).
+    const p = read((r) => {
+      r.accounts = (r.accounts ?? []).map((a) =>
+        a.id === id(32) ? { ...a, balance: -910_000, cleared_balance: -910_000 } : a,
+      );
+    });
+    const differences = comparePublished(ours, p, isoDate("2026-12-05"));
+    expect(differences.filter((d) => d.subject === `account ${id(32)}`)).toEqual([]);
+  });
+
   it("reports a cash account whose balance differs", () => {
     const p = read((r) => {
       r.accounts = (r.accounts ?? []).map((a) => (a.id === id(30) ? { ...a, balance: 1 } : a));
