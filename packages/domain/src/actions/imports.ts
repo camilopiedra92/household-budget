@@ -473,13 +473,6 @@ function unmatching(
   return { live, partner };
 }
 
-/**
- * The live row's amount and approval restored as an edit of it (L-107): through updateTransaction,
- * so a transfer's other side moves with it and a split whose parts no longer add up is refused
- * (branch review F1). Cleared is each side's own and is written by unmatch itself, as L-107 saw a
- * reconciled state reverted, which an edit refuses. A migrated match carries no prior state and
- * restores nothing (YR-86).
- */
 /** The import an unmatch re-creates, as it was when matched, under its own id (R4, L-107). */
 function recreatedInput(
   live: RowOf<"Transaction">,
@@ -500,6 +493,13 @@ function recreatedInput(
   };
 }
 
+/**
+ * The live row's amount and approval restored as an edit of it (L-107): through updateTransaction,
+ * so a transfer's other side moves with it and a split whose parts no longer add up is refused
+ * (branch review F1). Cleared is each side's own and is written by unmatch itself, as L-107 saw a
+ * reconciled state reverted, which an edit refuses. A migrated match carries no prior state and
+ * restores nothing (YR-86).
+ */
 function restoreChanges(
   state: PlanState,
   live: RowOf<"Transaction">,
@@ -621,11 +621,12 @@ export const rejectTransactions = defineAction<PlanState, RejectInput>({
       };
     }
     // A pending match is rejected through its unmatch, so a match it cannot unmatch is refused,
-    // rather than deleting the member's entered transaction (branch review F6).
+    // as unmatch refuses it, rather than deleting the member's entered transaction or failing
+    // midway (branch review F6, re-check R1).
     for (const t of state.transactions) {
       if (!input.transactionIds.includes(t.id) || t.matchedTransactionId === null) continue;
-      const unmatchable = unmatching(state, { transactionId: t.id });
-      if ("code" in unmatchable) return unmatchable;
+      const refused = unmatchTransaction.preconditions(state, { transactionId: t.id });
+      if (refused) return refused;
     }
     return null;
   },
