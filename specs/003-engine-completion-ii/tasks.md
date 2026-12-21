@@ -290,3 +290,20 @@ on the Lab plan, SC-003 (L-121).
 - [x] T057 Export `resolvePayee` and `payeeSuggestions` from `packages/domain/src/index.ts`, which today exports only `foldText` from `engine/payees.ts`, though contracts/functions.md lists both as Functions screens and the API call, per contracts/functions.md, US3-AS9 (partial)
 - [x] T058 Reconcile the plan's "one committed SQL migration" with the five this feature committed (`packages/store/drizzle/0012_import_fields.sql` to `0016_matched_partner_entered_before_optional.sql`): squash them before the PR, or correct plan.md to say why they stay apart (a squash rewrites what local databases already applied), per plan: Storage (contradicts) (owner's list)
 - [x] T059 Correct spec.md's Edge Case "A file import dated before the account's starting date: left out unless the member includes it" to FR-006 and Lab L-122 (such a row is imported; ours imports it, `imports.ts` `earliestFileDate`), per EC:starting-date cut-off, FR-006 (contradicts) (owner's list)
+
+## Phase 14: Owner's list, closed after the feature (2026-12-21)
+
+- [x] T060 Hand-matching at another amount (Lab L-131, L-132): a split is refused as YNAB refuses it; a transfer takes the bank's amount and its other side moves; a reconciled entry takes it and stays reconciled (58ae5ab)
+- [x] T061 QIF dates: Quicken's space-padded day, month or year read; a two-digit year after "/" follows the POSIX pivot (932454f)
+- [x] T062 Rows of one import inheriting a category (Lab L-133): only an approved transaction sets a payee's default, approving one sets it, so an import's rows, awaiting approval, set none (8a9b71e, 6a66ad0)
+- [x] T063 A match against a scheduled occurrence takes its ids from the caller, kept: ids are client-generated (constitution V) and ordered (decision 0005); the caller runs the same engine (constitution IV), so it knows which rows match a schedule
+- [x] T064 Deleting or rejecting an import takes `blockedAt`, kept: the engine reads no clock (constitution IV)
+- [x] T065 A second correction moves the IS rule, as YNAB does (Lab L-134); the correction that creates it also renames the text's unapproved imports still under the old payee (fb8462f)
+- [x] T066 Suggested categories newest date first, as YNAB orders them (Lab L-135)
+- [x] T067 A migrated payee's default follows its latest-dated approved categorised transaction: YNAB's API lists by date and exposes neither the default nor entry order (YR-66)
+- [x] T068 Payees already in a database without a default: none in the local database (0 of 1,246 payees lack one their approved history implies, 2026-12-21); no backfill
+- [x] T069 Auto-assign's underfunded for a card counts a payment from another card out of its funded spending, as YNAB's client does (L-118; `autoAssign.test.ts`)
+- [x] T070 Net Worth blank cells read as zero by the comparator, kept: compared exactly, any figure of ours there is still reported
+- [x] T071 A display tie matches either neighbour, kept: matching it exactly needs YNAB's binary-float display, which constitution I rules out (YR-80)
+- [x] T072 A matched partner missing from YNAB's history refuses the run, kept as a guard: the migration reads the history from 1900 (YR-86), so it is not expected
+- [x] T073 Renaming rules the API does not expose are copied from Manage Payees at cutover (decision 0009; printed by the migration)
