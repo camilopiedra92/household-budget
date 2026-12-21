@@ -388,6 +388,19 @@ describe("bulk edits, one batch sharing a group id (US5, FR-017, research R9)", 
     check({ kind: "flag", flagColor: "red" }, "flagColor", "red");
     check({ kind: "memo", memo: "Groceries" }, "memo", "Groceries");
     check({ kind: "category", categoryId: null }, "categoryId", null);
+    const uncategorised = edited(
+      ten(),
+      planned(ten(), all, { kind: "category", categoryId: null }),
+    );
+    if (typeof uncategorised === "string") throw new Error(uncategorised);
+    const filed = edited(
+      uncategorised,
+      planned(uncategorised, all, { kind: "category", categoryId: food }),
+    );
+    if (typeof filed === "string") throw new Error(filed);
+    expect(
+      filed.transactions.filter((t) => all.includes(t.id)).every((t) => t.categoryId === food),
+    ).toBe(true);
   });
 
   it("moves a selection by US4's rules for each, one refusal refusing the whole step (US5-AS5)", () => {
