@@ -463,6 +463,24 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
             { ...category(22, id(11), names.card), activity: 30_000, balance: 30_000 },
           ],
         }),
+        // YNAB lists the month after the last it holds (YR-36): December carries food's 40 and
+        // the card's 30, Uncategorized's overspending is gone, and the target asks its 100.
+        month("2026-12-01", {
+          age_of_money: null,
+          categories: [
+            {
+              ...food,
+              balance: 40_000,
+              goal_months_to_budget: 1,
+              goal_under_funded: 100_000,
+              goal_overall_funded: 0,
+              goal_overall_left: 100_000,
+              goal_percentage_complete: 0,
+            },
+            { ...category(21, id(10), "Uncategorized", { internal: true }) },
+            { ...category(22, id(11), names.card), balance: 30_000 },
+          ],
+        }),
       ],
       transactions: [
         ...(p.transactions ?? []),
@@ -585,6 +603,17 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
     ).toEqual([["month", "month", "present", "missing"]]);
   });
 
+  it("reports once a month the engine covers that YNAB does not show (review of 40836f6)", () => {
+    const fewer = read((p) => {
+      p.months = (p.months ?? []).filter((m) => m.month !== "2026-11-01");
+    });
+    expect(
+      comparePublished(ours, fewer, today)
+        .filter((d) => d.month === "2026-11" && !d.subject.startsWith("target"))
+        .map((d) => [d.subject, d.figure, d.ynab, d.ours]),
+    ).toEqual([["month", "month", "missing", "present"]]);
+  });
+
   it("leaves YNAB's Ready to Assign category, a sum of entries, to the entry comparison", () => {
     // Its activity is every entry filed under Ready to Assign, card ones included, where the
     // engine counts card amounts as debt (L-7, L-8, L-31); compareFacts checks those entries.
@@ -620,7 +649,9 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
       Object.assign(monthCategory(p), balance);
     });
     const differences = comparePublished(migrated(withBalance), withBalance, today);
-    expect(differences.filter((d) => d.figure === "monthsToBudget")).toEqual([]);
+    expect(
+      differences.filter((d) => d.month === "2026-11" && d.figure === "monthsToBudget"),
+    ).toEqual([]);
   });
 
   it.each([
@@ -706,7 +737,10 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
         goal_percentage_complete: 75,
       });
     });
-    expect(comparePublished(migrated(snoozed), snoozed, today)).toEqual([]);
+    // November's figures: December's entry keeps the unsnoozed target's.
+    expect(
+      comparePublished(migrated(snoozed), snoozed, today).filter((d) => d.month === "2026-11"),
+    ).toEqual([]);
   });
 
   it("reports figures for a target YNAB's month does not list", () => {

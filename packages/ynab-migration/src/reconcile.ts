@@ -533,7 +533,11 @@ export function comparePublished(
   // counts card amounts as debt, is compared through to_be_budgeted.
   const inflowCategory = facts.categories.find((c) => c.kind === "readyToAssignInflow")?.id;
   const held = new Set(facts.categories.map((c) => c.id));
-  for (const m of (ynabPlan.months ?? []).filter((x) => !x.deleted)) {
+  const ynabMonths = (ynabPlan.months ?? []).filter((x) => !x.deleted);
+  const shownMonths = new Set(ynabMonths.map((m) => m.month.slice(0, 7)));
+  for (const month of computed.keys())
+    if (!shownMonths.has(month)) presence(month, "month", false, "month");
+  for (const m of ynabMonths) {
     const month = yearMonth(m.month.slice(0, 7));
     const figures = targetFigures(facts, today, month);
     const inYnab = new Map(m.categories.filter((c) => !c.deleted).map((c) => [c.id, c]));
