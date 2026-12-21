@@ -46,8 +46,8 @@ The decisions and the alternatives that lost are in [research.md](research.md).
 **Primary Dependencies**:
 
 - Unchanged: Zod 4.6, Drizzle ORM 0.45.4, the `ynab` SDK 5.1.0, PGlite 0.6.3.
-- `csv-parse` 7, already installed for the migration, becomes a dependency of `packages/domain` for CSV
-  bank files (research R2).
+- `csv-parse` 7, a new dependency of `packages/domain` for CSV bank files (owner-approved; research R2:
+  it was not installed before, as this plan first said).
 - No new dependency enters the workspace.
 
 **Storage**: Postgres (PGlite in tests and locally). Tables are derived from the ontology, with one

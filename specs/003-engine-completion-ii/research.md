@@ -48,7 +48,7 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
     `STMTTRN` records (`DTPOSTED`, `TRNAMT`, `NAME`, `MEMO`, `FITID`). QFX is OFX.
   - **QIF**: an own parser of `D`/`T`/`P`/`M`/`^` records, with the date order given as an option,
     because QIF dates are ambiguous.
-  - **CSV**: `csv-parse`'s synchronous parser (already installed), then YNAB's column mapping:
+  - **CSV**: `csv-parse`'s synchronous parser, then YNAB's column mapping:
     - date, payee, memo, outflow and inflow columns;
     - one signed column mapped to both inflow and outflow;
     - no header row;
