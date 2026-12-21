@@ -257,6 +257,17 @@ describe("what YNAB's editor cannot create is refused with a reason (FR-012, US1
     ).toMatchObject({ ok: false, error: { code: "target.invalid" } });
   });
 
+  it("refuses a weekly target repeating every 2 or more weeks, from a migration too (US8-AS2, L-119)", () => {
+    // Neither YNAB's editor nor its API can make one (C-18 settled), so the engine keeps no rule
+    // for it.
+    const everyTwo = { cadence: 2, cadenceFrequency: 2, day: 1, dueDate: null };
+    expect(refused(everyTwo)).toMatchObject({ ok: false, error: { code: "target.invalid" } });
+    expect(refused(everyTwo, at(facts(), migrationActor("owner")))).toMatchObject({
+      ok: false,
+      error: { code: "target.invalid" },
+    });
+  });
+
   it("refuses a yearly target without a date from a person, and keeps it from a migration", () => {
     const yearly = { cadence: 13, day: null, dueDate: null };
     expect(refused(yearly)).toMatchObject({ ok: false, error: { code: "target.invalid" } });

@@ -1,5 +1,4 @@
 import { add, neg, remainder, sub, sum, wholeMultiples, ZERO, type Money } from "../money/money.ts";
-import { roundHalfAwayToStep } from "../money/rounding.ts";
 import { stepOf } from "../money/precision.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
 import {
@@ -234,8 +233,6 @@ function totalUnderfunded(ctx: Context, category: RowOf<"Category">, cell: Categ
 /** One entry of the underfunded order: a category, or one week of a weekly target. */
 interface Entry {
   readonly category: RowOf<"Category">;
-  /** One of a weekly target's weeks that a cadence of several weeks only partly covers. */
-  readonly partial: boolean;
   readonly overspent: boolean;
   readonly card: boolean;
   readonly neededBy: IsoDate | null;
@@ -281,7 +278,7 @@ function underfundedProposal(
         // (client `qK`), and a card's pay-off target may have no amount to divide by.
         if (weekly) {
           const weeks = wholeMultiples(goal?.overallFunded ?? ZERO, target.amount);
-          if (weeks >= 1) dated = addDays(finish, 7 * (target.cadenceFrequency ?? 1) * weeks);
+          if (weeks >= 1) dated = addDays(finish, 7 * weeks);
         }
       }
     }
@@ -293,7 +290,7 @@ function underfundedProposal(
       order: [groups.get(category.groupId) ?? 0, category.sortOrder] as const,
     };
     const needed = dated === null ? first : first === null || dated < first ? dated : first;
-    entries.push({ ...base, partial: false, neededBy: needed });
+    entries.push({ ...base, neededBy: needed });
     // Each later week is an entry of its own, dated by its weekday: when the finish date, before
     // the weeks held move it on, is in the month, one per weekday left in the first entry's
     // month from its date (client `qK`'s `g` and `daysOfWeekInMonth`).
@@ -301,13 +298,9 @@ function underfundedProposal(
       const weekday =
         target.day ?? (target.dueDate === null ? SATURDAY : weekdayOf(target.dueDate));
       const count = weekdayCount(monthOf(needed), weekday, Number(needed.slice(8, 10)));
-      const later = Math.max(0, count - 1);
-      const cadence = target.cadenceFrequency ?? 1;
-      for (let week = 1; week <= later;) {
-        const partial = (later - week + 1) % cadence > 0;
-        const step = partial ? 1 : cadence;
-        entries.push({ ...base, partial, neededBy: addDays(dated, 7 * step * week) });
-        week += step;
+      // A weekly target repeats every week: no fact holds one every few (L-119, C-18).
+      for (let week = 1; week < count; week++) {
+        entries.push({ ...base, neededBy: addDays(dated, 7 * week) });
       }
     }
   }
@@ -320,13 +313,10 @@ function underfundedProposal(
       const already = funded.get(id) ?? ZERO;
       let wanted = sub(need.get(id) ?? ZERO, already);
       const target = ctx.targets.get(id);
-      // A weekly entry asks one week's amount at most (a partly covered week its share of the
-      // cadence), less on the first what the target holds past whole weeks. YNAB's client
-      // divides unrounded; the share is rounded half away from zero to the plan's step, so
-      // every assignment fits the currency (constitution I, register C-19).
+      // A weekly entry asks one week's amount at most, less on the first what the target holds
+      // past whole weeks.
       if (target?.cadence === WEEKLY && wanted > 0) {
-        const share = roundHalfAwayToStep(target.amount, target.cadenceFrequency ?? 1, ctx.step);
-        let cap = entry.partial ? share : target.amount;
+        let cap = target.amount;
         const held = ctx.goals.get(id)?.overallFunded ?? ZERO;
         if (already === 0 && held > 0) cap = sub(cap, remainder(held, target.amount));
         if (cap < wanted) wanted = cap;

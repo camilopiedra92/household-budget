@@ -394,25 +394,6 @@ describe("auto-assign's underfunded proposal (T027, FR-014, research R7)", () =>
       { categoryId: "c", assigned: 40_000, delta: 40_000 },
     ]);
   });
-
-  // Client `qK`: a target every 2 weeks gives a week its cadence leaves part-covered half its
-  // amount.
-  it("asks a partly covered week its share of a cadence of several weeks (FR-014)", () => {
-    const facts = planFacts("2026-11")
-      .account("checking", "checking")
-      .categoryNamed("w")
-      .categoryNamed("c")
-      .target("w", { amount: 50_000, cadence: 2, cadenceFrequency: 2, day: 1 })
-      .target("c", { amount: 40_000, day: 15, wholeAmount: true })
-      .transaction("checking", "2026-11-01", 100_000, "rta")
-      .build();
-    // The 7th's 50, the 14th's 25, then 25 of C's 40 by the 15th; whole two-week steps would
-    // reach the 21st only after C.
-    expect(autoAssignProposal(facts, today12, december, "underfunded", month).changes).toEqual([
-      { categoryId: "w", assigned: 75_000, delta: 75_000 },
-      { categoryId: "c", assigned: 25_000, delta: 25_000 },
-    ]);
-  });
 });
 
 describe("a weekly target's later weeks (T029 review F7b, client qK)", () => {
@@ -490,26 +471,6 @@ describe("weeks held count only for a weekly target (T029 re-check R1, client qK
       changes: [{ categoryId: "pay-card", assigned: 14_290, delta: 14_290 }],
       underfundedLeft: 0,
     });
-  });
-});
-
-describe("a weekly share on the plan's step (T029 review F2, constitution I)", () => {
-  it("rounds a partly covered week's share half away from zero to the plan's step", () => {
-    const facts = planFacts("2026-11")
-      .account("checking", "checking")
-      .categoryNamed("w")
-      .categoryNamed("c")
-      .target("w", { amount: 50_010, cadence: 2, cadenceFrequency: 2, day: 1 })
-      .target("c", { amount: 40_000, day: 15, wholeAmount: true })
-      .transaction("checking", "2026-11-01", 100_000, "rta")
-      .build();
-    // Half of 50.01 is 25.005: 25.01 on a two-decimal plan, so C gets the 24.98 left.
-    expect(
-      autoAssignProposal(facts, isoDate("2026-12-12"), december, "underfunded", month).changes,
-    ).toEqual([
-      { categoryId: "w", assigned: 75_020, delta: 75_020 },
-      { categoryId: "c", assigned: 24_980, delta: 24_980 },
-    ]);
   });
 });
 
