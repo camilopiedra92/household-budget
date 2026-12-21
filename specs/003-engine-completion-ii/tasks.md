@@ -279,3 +279,13 @@ on the Lab plan, SC-003 (L-121).
    reconciliation reports 0 differences (SC-001).
 4. Every story closes with its review before the next begins; the feature closes with the
    full checks, converge, and one whole-branch review.
+
+---
+
+## Phase 13: Convergence
+
+- [ ] T055 Settle FR-005's "no approved transaction returns to awaiting approval" against `updateTransaction` in `packages/domain/src/actions/transactions.ts`, which accepts `approved: false` on an approved transaction (and on both sides of a transfer, `transaction-edits.test.ts` "shares approved with a whole transfer's pair"), while register YR-32 records YNAB's web app and API unapproving (lab session 7, 2026-12-12): either refuse it outside the migration with a test seen red, or correct FR-005 and US1-AS8 to the register, per FR-005, US1-AS8 (contradicts) (owner's list)
+- [ ] T056 Remember a file import's mapping and options per account: nothing writes `Account.importSettings` today (only inserts of `null` in `packages/domain/src/actions/accounts.ts`, `facts-builder.ts`, `ynab-migration/src/parity/map.ts`; no Action input accepts it, and its schema is an untyped `z.record(z.string(), z.unknown())`). Give it the CSV mapping and the OFX/QIF options as its type, and an Action that stores the last ones used ([FBI] "Remember setting for this account"), with tests, per FR-001, research R15, data-model Account.importSettings (partial)
+- [ ] T057 Export `resolvePayee` and `payeeSuggestions` from `packages/domain/src/index.ts`, which today exports only `foldText` from `engine/payees.ts`, though contracts/functions.md lists both as Functions screens and the API call, per contracts/functions.md, US3-AS9 (partial)
+- [ ] T058 Reconcile the plan's "one committed SQL migration" with the five this feature committed (`packages/store/drizzle/0012_import_fields.sql` to `0016_matched_partner_entered_before_optional.sql`): squash them before the PR, or correct plan.md to say why they stay apart (a squash rewrites what local databases already applied), per plan: Storage (contradicts) (owner's list)
+- [ ] T059 Correct spec.md's Edge Case "A file import dated before the account's starting date: left out unless the member includes it" to FR-006 and Lab L-122 (such a row is imported; ours imports it, `imports.ts` `earliestFileDate`), per EC:starting-date cut-off, FR-006 (contradicts) (owner's list)
