@@ -4,7 +4,7 @@ import { isoDate, type IsoDate } from "../time/time.ts";
 import { accountBalances } from "./accountBalances.ts";
 import type { PlanFacts } from "../ontology/objects.ts";
 import { planFacts } from "./facts-builder.ts";
-import { cardPlan, cashPlan, months } from "./plan-arbitraries.ts";
+import { cardPlan, cashPlan, cents, months } from "./plan-arbitraries.ts";
 import { monthFigures } from "./monthFigures.ts";
 
 const today = isoDate("2026-06-28");
@@ -114,7 +114,7 @@ describe("a fully funded card's payment category holds its debt (H2/H3, YR-35)",
         fc.record({
           m: fc.integer({ min: 0, max: 5 }),
           day: fc.integer({ min: 1, max: 28 }),
-          amount: fc.integer({ min: -300_000, max: 100_000 }),
+          amount: cents(-300_000, 100_000),
           category: fc.constantFrom("a", "b"),
           card: fc.constantFrom("A", "B"),
         }),

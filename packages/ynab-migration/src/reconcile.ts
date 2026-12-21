@@ -19,9 +19,21 @@ import {
   type IsoDate,
   type Money,
   type PlanFacts,
+  type PlanState,
+  importOutcome,
+  incomeVsExpense,
+  netWorth,
+  resolveRange,
+  spendingBreakdown,
+  spendingTrends,
+  type MonthRange,
+  type RangePreset,
+  type Rational,
+  type ReportLine,
+  stepOf,
 } from "@ynab-v2/domain";
-import type { PlanDetail } from "ynab";
-import { withUuidTransactionIds } from "./map.ts";
+import type { PlanDetail, TransactionSummaryBase } from "ynab";
+import { withUuidIds, withUuidTransactionIds, ynabNames } from "./map.ts";
 
 /** What the reconciliation reads from an export folder (contracts/migration-cli.md). */
 export interface ExportFiles {
@@ -450,8 +462,30 @@ export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference
       ["approved", t.approved, o.approved],
       ["flagColor", t.flag_color, o.flagColor],
       ["debtTransactionType", t.debt_transaction_type, o.debtTransactionType],
+      // What the migration carries of imports and matches (R13, YR-86).
+      ["importId", t.import_id, o.importId],
+      ["importPayeeName", t.import_payee_name, o.importPayeeName],
+      ["importPayeeNameOriginal", t.import_payee_name_original, o.importPayeeNameOriginal],
+      ["matchedTransactionId", t.matched_transaction_id, o.matchedTransactionId],
     ]);
   }
+  // YNAB's Credit Card Interest category: its one internal category besides the fixed two (L-110).
+  const fixed: readonly string[] = [ynabNames.readyToAssign, ynabNames.uncategorized];
+  const interest = (plan.categories ?? []).filter(
+    (c) => c.internal && !c.deleted && !fixed.includes(c.name),
+  );
+  const ourInterest = facts.categories.filter((c) => c.kind === "creditCardInterest");
+  for (const c of interest) {
+    const o = ourInterest.find((k) => k.id === c.id);
+    if (o === undefined) presence("", c.name, true, "category");
+    else
+      compare("", c.name, [
+        ["name", c.name, o.name],
+        ["hidden", c.hidden, o.hidden],
+      ]);
+  }
+  for (const o of ourInterest)
+    if (!interest.some((c) => c.id === o.id)) presence("", o.name, false, "category");
   const inYnab = new Set(live.map((t) => t.id));
   for (const o of facts.transactions) {
     if (!inYnab.has(o.id))
@@ -660,4 +694,395 @@ export function comparePublished(
       );
   }
   return differences;
+}
+
+/**
+ * One import against YNAB's (T016, SC-002): the same rows imported in the Lab plan and in a plan
+ * migrated from it just before, paired by import id within the account. Each side makes its own
+ * ids for what it creates, so a payee is compared by name, and a match by the entered transaction
+ * the import folded into (an id both sides share), else "new".
+ */
+export function compareImports(
+  ours: PlanFacts,
+  ynabPlan: PlanDetail,
+  accountId: string,
+  entered: ReadonlySet<string>,
+): Difference[] {
+  const plan = withUuidTransactionIds(ynabPlan);
+  const { differences, compare, presence } = collector();
+  const ourPayee = new Map(ours.payees.map((p) => [p.id, p.name]));
+  const ynabPayee = new Map((plan.payees ?? []).map((p) => [p.id, p.name]));
+  const matchOf = (id: string) => (entered.has(id) ? id : "new");
+  // An import is keyed by its id; an API match, whose live row shows none (L-122), by the entered
+  // transaction it folded into.
+  const keyOf = (
+    accountOf: string,
+    importId: string | null | undefined,
+    id: string,
+    matched: boolean,
+  ) =>
+    accountOf !== accountId
+      ? null
+      : importId != null
+        ? `import ${accountId} ${importId}`
+        : matched && entered.has(id)
+          ? `match ${accountId} ${id}`
+          : null;
+  const ourImports = new Map(
+    ours.transactions.flatMap((t) => {
+      const key = keyOf(t.accountId, t.importId, t.id, t.matchedTransactionId !== null);
+      return key === null ? [] : [[key, t] as const];
+    }),
+  );
+  const ynabImports = (plan.transactions ?? []).flatMap((t) => {
+    const key = t.deleted
+      ? null
+      : keyOf(t.account_id, t.import_id, t.id, t.matched_transaction_id != null);
+    return key === null ? [] : [[key, t] as const];
+  });
+  for (const [subject, t] of ynabImports) {
+    const month = t.date.slice(0, 7);
+    const o = ourImports.get(subject);
+    if (o === undefined) {
+      presence(month, subject, true, "import");
+      continue;
+    }
+    compare(month, subject, [
+      ["date", t.date, o.date],
+      ["amount", t.amount, o.amount],
+      [
+        "payee",
+        t.payee_id == null ? null : ynabPayee.get(t.payee_id),
+        o.payeeId === null ? null : ourPayee.get(o.payeeId),
+      ],
+      ["categoryId", t.category_id, o.categoryId],
+      ["memo", t.memo, o.memo],
+      ["cleared", t.cleared, o.cleared],
+      ["approved", t.approved, o.approved],
+      ["flagColor", t.flag_color, o.flagColor],
+      ["importPayeeName", t.import_payee_name, o.importPayeeName],
+      ["importPayeeNameOriginal", t.import_payee_name_original, o.importPayeeNameOriginal],
+      ["match", matchOf(t.id), matchOf(o.id)],
+    ]);
+  }
+  const inYnab = new Set(ynabImports.map(([key]) => key));
+  for (const [key, o] of ourImports) {
+    if (!inYnab.has(key)) presence(o.date.slice(0, 7), key, false, "import");
+  }
+  return differences;
+}
+
+export type ReportName = "incomeVsExpense" | "spendingBreakdown" | "spendingTrends" | "netWorth";
+/** One report YNAB's Reflect exported for a preset range (L-121). */
+export interface ReportReading {
+  readonly report: ReportName;
+  readonly preset: RangePreset;
+  readonly csv: string;
+}
+
+/**
+ * Each report against YNAB's Reflect export of it (T022, SC-003, L-121): the range is resolved from
+ * the preset as YNAB resolves it, and every row is paired by its label (Spending reports: group and
+ * category) and the order it comes in among equal labels, every column by its header. YNAB shows
+ * each figure at the plan's step, so a cell matches when ours, exact, rounds to it; on an exact tie
+ * either neighbour matches, as YNAB's display rounds a tie either way (YR-80). A row one side lacks
+ * counts as zeros when its figures are all zero, as YNAB leaves out rows it has nothing for; a blank
+ * Net Worth cell (an account not yet open that month) reads as zero, since the plan's facts hold no
+ * opening date.
+ */
+export function compareReports(
+  facts: PlanFacts,
+  readings: readonly ReportReading[],
+  today: IsoDate,
+): Difference[] {
+  const f = facts.plan.currencyFormat;
+  const format: AmountFormat = {
+    currencySymbol: f.currencySymbol,
+    decimalSeparator: f.decimalSeparator,
+    groupSeparator: f.groupSeparator,
+  };
+  const step = BigInt(stepOf(facts.plan.currencyDecimals));
+  const differences: Difference[] = [];
+  for (const reading of readings) {
+    const range = resolveRange({ preset: reading.preset }, facts.plan.firstMonth, today);
+    if ("code" in range) throw new Error(`${reading.preset}: ${range.code}`);
+    const figure = `${reading.report} ${reading.preset}`;
+    const ours = reportRows(facts, reading.report, range, today);
+    const [header = [], ...rows] = parseCsv(reading.csv);
+    const labels =
+      reading.report === "spendingBreakdown" || reading.report === "spendingTrends" ? 2 : 1;
+    const heads = header.slice(labels).map((h) => exportMonth(h) ?? h.toLowerCase());
+    const theirs = keyed(
+      rows.map((row) => ({
+        label: row.slice(0, labels).join(" / "),
+        cells: row.slice(labels).map((cell) => {
+          if (cell.trim() === "") return exact(ZERO);
+          const parsed = parseAmount(cell, format);
+          if (!parsed.ok) throw new Error(`${figure}: "${cell}" ${parsed.reason}`);
+          return exact(parsed.value);
+        }),
+      })),
+    );
+    const mine = keyed(ours.rows);
+    if (ours.heads.join() !== heads.join()) {
+      differences.push({
+        month: "",
+        subject: "columns",
+        figure,
+        ynab: heads.join(),
+        ours: ours.heads.join(),
+      });
+      continue;
+    }
+    for (const key of new Set([...theirs.keys(), ...mine.keys()])) {
+      const a = theirs.get(key);
+      const b = mine.get(key);
+      const label = (a ?? b)?.label ?? key;
+      if (a === undefined || b === undefined) {
+        if ((a ?? b)?.cells.every((c) => c.num === 0n) !== true)
+          differences.push({
+            month: "",
+            subject: label,
+            figure,
+            ynab: a ? "present" : "missing",
+            ours: b ? "present" : "missing",
+          });
+        continue;
+      }
+      heads.forEach((head, i) => {
+        const y = a.cells[i] ?? exact(ZERO);
+        const o = b.cells[i] ?? exact(ZERO);
+        // |ours − shown| ≤ step / 2, in integers: 2·|o.num − y·o.den| ≤ step·o.den.
+        const gap = o.num - y.num * o.den;
+        if (2n * (gap < 0n ? -gap : gap) > step * o.den)
+          differences.push({ month: head, subject: label, figure, ynab: text(y), ours: text(o) });
+      });
+    }
+  }
+  return differences;
+}
+
+interface Row {
+  readonly label: string;
+  readonly cells: readonly Rational[];
+}
+
+const exact = (m: Money): Rational => ({ num: BigInt(m), den: 1n });
+
+/** Rows by label, the n-th row of a label keyed apart from the first. */
+function keyed(rows: readonly Row[]): Map<string, Row> {
+  const seen = new Map<string, number>();
+  const result = new Map<string, Row>();
+  for (const row of rows) {
+    const n = seen.get(row.label) ?? 0;
+    seen.set(row.label, n + 1);
+    result.set(`${row.label}#${String(n)}`, row);
+  }
+  return result;
+}
+
+/** A figure in milliunits as decimal text: exact, or cut at the milliunit and marked "…". */
+function text(r: Rational): string {
+  const units = r.num < 0n ? -r.num : r.num;
+  const whole = units / r.den;
+  const digits = `${String(whole / 1000n)}.${String(whole % 1000n).padStart(3, "0")}`;
+  return `${r.num < 0n ? "-" : ""}${digits}${units % r.den === 0n ? "" : "…"}`;
+}
+
+/** Our report laid out as YNAB's export lays it out: labels, then one cell per column. */
+function reportRows(
+  facts: PlanFacts,
+  report: ReportName,
+  range: MonthRange,
+  today: IsoDate,
+): { heads: string[]; rows: Row[] } {
+  const cells = (l: ReportLine) => [...l.months.map(exact), l.average, exact(l.total)];
+  const months = (list: readonly string[]) => [...list, "average", "total"];
+  const name = (list: readonly { readonly id: string; readonly name: string }[]) => {
+    const names = new Map(list.map((x) => [x.id, x.name]));
+    return (id: string | null) => (id === null ? "" : (names.get(id) ?? id));
+  };
+  const category = name(facts.categories);
+  const group = name(facts.categoryGroups);
+  if (report === "incomeVsExpense") {
+    const r = incomeVsExpense(facts, range);
+    const payee = name(facts.payees);
+    return {
+      heads: months(r.months),
+      rows: [
+        { label: "All Income Sources", cells: cells(r.totalIncome) },
+        ...r.income.map((l) => ({
+          label: l.id === null ? "[No Payee]" : payee(l.id),
+          cells: cells(l),
+        })),
+        { label: "Total Income", cells: cells(r.totalIncome) },
+        { label: "Uncategorized Transactions", cells: cells(r.uncategorized) },
+        ...r.expenses.flatMap((g) => [
+          { label: group(g.groupId), cells: cells(g.total) },
+          ...g.categories.map((l) => ({ label: category(l.id), cells: cells(l) })),
+        ]),
+        { label: "Total Expenses", cells: cells(r.totalExpenses) },
+        { label: "Net Income", cells: cells(r.netIncome) },
+      ],
+    };
+  }
+  if (report === "netWorth") {
+    const r = netWorth(facts, range, today);
+    const account = name(facts.accounts);
+    return {
+      heads: [...r.months],
+      rows: [
+        ...r.accounts.map((a) => ({ label: account(a.id), cells: a.balances.map(exact) })),
+        { label: "Net Worth", cells: r.net.map(exact) },
+      ],
+    };
+  }
+  const spending: {
+    months: readonly string[];
+    lines: readonly (ReportLine & { groupId: string | null })[];
+  } =
+    report === "spendingTrends"
+      ? (() => {
+          const r = spendingTrends(facts, range);
+          return {
+            months: r.months,
+            lines: r.groups.flatMap((g) => g.categories.map((l) => ({ ...l, groupId: g.groupId }))),
+          };
+        })()
+      : (() => {
+          const r = spendingBreakdown(facts, range);
+          return { months: r.months, lines: [...r.spending, ...r.positiveInflow] };
+        })();
+  return {
+    heads: months(spending.months),
+    rows: spending.lines.map((l) => ({
+      label: `${group(l.groupId)} / ${category(l.id)}`,
+      cells: cells(l),
+    })),
+  };
+}
+
+/**
+ * Each match's partner against YNAB's (R13, YR-86): the transactions history holds the import a
+ * match folded in, which names its live row as the live row names it. A match whose partner the
+ * history lacks is counted unread, not a difference: the migration carried it without one.
+ */
+export function comparePartners(
+  facts: PlanState,
+  ynabPlan: PlanDetail,
+  history: readonly TransactionSummaryBase[],
+): { differences: Difference[]; unread: number } {
+  const plan = withUuidTransactionIds(ynabPlan);
+  const live = (plan.transactions ?? []).filter((t) => !t.deleted);
+  const liveIds = new Set(live.map((t) => t.id));
+  const held = new Map(history.map((h) => withUuidIds(h)).map((h) => [h.id, h]));
+  const ours = new Map(facts.matchedPartners.map((p) => [p.id, p]));
+  const payeeIds = new Set(facts.payees.map((p) => p.id));
+  const { differences, compare, presence } = collector();
+  const read = new Set<string>();
+  let unread = 0;
+  for (const t of live) {
+    const partnerId = t.matched_transaction_id;
+    if (partnerId == null) continue;
+    const h = held.get(partnerId);
+    if (h === undefined || liveIds.has(partnerId) || h.matched_transaction_id !== t.id) {
+      unread += 1;
+      continue;
+    }
+    read.add(partnerId);
+    const month = h.date.slice(0, 7);
+    const subject = `partner ${partnerId}`;
+    const o = ours.get(partnerId);
+    if (o === undefined) {
+      presence(month, subject, true, "partner");
+      continue;
+    }
+    compare(month, subject, [
+      ["transactionId", t.id, o.transactionId],
+      ["date", h.date, o.fields.date],
+      ["amount", h.amount, o.fields.amount],
+      // A payee the plan does not hold is carried as none (YR-86, kept ours).
+      [
+        "payeeId",
+        h.payee_id != null && payeeIds.has(h.payee_id) ? h.payee_id : null,
+        o.fields.payeeId,
+      ],
+      ["categoryId", h.category_id, o.fields.categoryId],
+      ["memo", h.memo, o.fields.memo],
+      ["cleared", h.cleared, o.fields.cleared],
+      ["approved", h.approved, o.fields.approved],
+      ["flagColor", h.flag_color, o.fields.flagColor],
+      ["importId", h.import_id, o.fields.importId],
+      ["importPayeeName", h.import_payee_name, o.fields.importPayeeName],
+      ["importPayeeNameOriginal", h.import_payee_name_original, o.fields.importPayeeNameOriginal],
+    ]);
+  }
+  for (const o of facts.matchedPartners)
+    if (!read.has(o.id)) presence(o.fields.date.slice(0, 7), `partner ${o.id}`, false, "partner");
+  return { differences, unread };
+}
+
+/**
+ * Re-sends every import id YNAB holds, live and deleted, through the plan's own import as API rows,
+ * without applying it (SC-001, US9-AS2): each must come back a duplicate or blocked, as YNAB's API
+ * answers 409 `duplicate_import_ids`. Any row the import would create or match is a difference.
+ */
+export function resendImports(
+  state: PlanState,
+  ynabPlan: PlanDetail,
+  history: readonly TransactionSummaryBase[],
+  newId: () => string,
+): { sent: number; differences: Difference[] } {
+  const plan = withUuidTransactionIds(ynabPlan);
+  const byAccount = new Map<string, Map<string, TransactionSummaryBase>>();
+  // An account the plan does not hold is one YNAB deleted, which its whole read leaves out and
+  // the migration does not carry: it re-sends nothing. A missing live account is reported with
+  // the account balances, read from the export.
+  const held = new Set(state.accounts.map((a) => a.id));
+  for (const t of [...(plan.transactions ?? []), ...history.map((h) => withUuidIds(h))]) {
+    if (t.import_id == null || !held.has(t.account_id)) continue;
+    const ids = byAccount.get(t.account_id) ?? new Map<string, TransactionSummaryBase>();
+    if (!ids.has(t.import_id)) ids.set(t.import_id, t);
+    byAccount.set(t.account_id, ids);
+  }
+  const differences: Difference[] = [];
+  let sent = 0;
+  for (const [accountId, ids] of byAccount) {
+    const sentRows = [...ids.entries()];
+    sent += sentRows.length;
+    const result = importOutcome(state, {
+      accountId,
+      includeBeforeReconciled: true,
+      rows: sentRows.map(([importId, t]) => ({
+        transactionId: newId(),
+        payeeId: newId(),
+        date: t.date,
+        amount: t.amount,
+        payeeText: t.import_payee_name ?? "",
+        importId,
+      })),
+    });
+    if (!result.ok) {
+      differences.push({
+        month: "",
+        subject: `import ${accountId}`,
+        figure: "resent",
+        ynab: "duplicate",
+        ours: result.error.code,
+      });
+      continue;
+    }
+    result.rows.forEach((outcome, i) => {
+      const row = sentRows[i];
+      if (row === undefined || outcome === "duplicate" || outcome === "blocked") return;
+      differences.push({
+        month: row[1].date.slice(0, 7),
+        subject: `import ${accountId} ${row[0]}`,
+        figure: "resent",
+        ynab: "duplicate",
+        ours: outcome,
+      });
+    });
+  }
+  return { sent, differences };
 }

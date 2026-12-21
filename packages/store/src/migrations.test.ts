@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { schemaOf } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
 
 const folder = path.join(import.meta.dirname, "..", "drizzle");
@@ -77,5 +78,154 @@ describe("0011: an existing payee's role (research R10)", () => {
       "standard",
       "standard",
     ]);
+  });
+});
+
+describe("0015: an existing operation's place (research R10, T043 F2)", () => {
+  it("numbers each plan's operations in the order they were written, the numbered ones after", async () => {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0015");
+    await client.exec("SET session_replication_role = replica");
+    const op = (n: number, plan: number, at: string, sequence: number | null) =>
+      `('${uuid(n)}', '${uuid(plan)}', 'a${String(n)}', 'p', '{}', '[]', '${at}', ${sequence === null ? "null" : String(sequence)})`;
+    // Written in this order; ops 13 and 11 share one instant, as one batch's did. Op 14, numbered
+    // already, came last on a clock that ran behind.
+    await client.exec(`
+      insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence) values
+        ${op(12, 1, "2026-12-01T10:00:00Z", null)},
+        ${op(13, 1, "2026-12-01T11:00:00Z", null)},
+        ${op(11, 1, "2026-12-01T11:00:00Z", null)},
+        ${op(14, 1, "2026-11-30T10:00:00Z", 1)},
+        ${op(21, 2, "2026-12-01T09:00:00Z", null)},
+        ('${uuid(31)}', null, 'createPerson', 'p', '{}', '[]', '2026-12-01T08:00:00Z', null);
+    `);
+    await apply(client, (f) => f.startsWith("0015"));
+    const { rows } = await client.query<{ action: string; sequence: number | null }>(
+      "select action, sequence from operations order by plan_id nulls last, sequence",
+    );
+    expect(rows).toEqual([
+      { action: "a12", sequence: 1 },
+      { action: "a13", sequence: 2 },
+      { action: "a11", sequence: 3 },
+      { action: "a14", sequence: 4 },
+      { action: "a21", sequence: 1 },
+      { action: "createPerson", sequence: null },
+    ]);
+  });
+});
+
+describe("0017: a Payee recorded before its renaming and categorisation settings (branch review F7)", () => {
+  it("gives each recorded prior the values 0012 and 0013 gave existing payees, and leaves other types", async () => {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0012");
+    await client.exec("SET session_replication_role = replica");
+    const old = { id: uuid(2), planId: uuid(1), name: "Shop", kind: "standard" };
+    const changes = [
+      { op: "update", type: "Payee", row: { ...old, name: "Corner" }, prior: old },
+      { op: "insert", type: "Payee", row: old },
+      { op: "update", type: "Account", row: { id: uuid(3) }, prior: { id: uuid(3) } },
+    ];
+    await client.query(
+      `insert into operations (id, plan_id, action, actor, input, changes, applied_at)
+       values ($1, $2, 'updatePayee', 'p', '{}', $3, '2026-12-01T10:00:00Z')`,
+      [uuid(9), uuid(1), JSON.stringify(changes)],
+    );
+    await apply(client, (f) => f >= "0012");
+    await client.exec(`
+      insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence)
+      values ('${uuid(10)}', '${uuid(1)}', 'later', 'p', '{}',
+        '[{"op":"update","type":"Payee","row":{},"prior":{"renameOnImport":false,"categorization":"off"}}]',
+        '2026-12-02T10:00:00Z', 2)`);
+    await apply(client, (f) => f.startsWith("0017"));
+    const { rows } = await client.query<{ changes: unknown }>(
+      "select changes from operations order by sequence",
+    );
+    expect(rows.map((r) => r.changes)).toEqual([
+      [
+        {
+          ...changes[0],
+          prior: {
+            ...old,
+            renameOnImport: true,
+            categorization: "history",
+            defaultCategoryId: null,
+          },
+        },
+        // An inserted row is recorded whole too, so it is filled as well (re-check R2).
+        {
+          ...changes[1],
+          row: { ...old, renameOnImport: true, categorization: "history", defaultCategoryId: null },
+        },
+        changes[2],
+      ],
+      [
+        {
+          op: "update",
+          type: "Payee",
+          row: {},
+          // Recorded keys are kept; the one 0013 added is filled.
+          prior: { renameOnImport: false, categorization: "off", defaultCategoryId: null },
+        },
+      ],
+    ]);
+  });
+});
+
+describe("0017: a Payee row recorded whole before those settings, and shapes 0017 leaves alone", () => {
+  it("fills an inserted Payee row too, and leaves a prior that is not an object and changes that are not a list", async () => {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0017");
+    await client.exec("SET session_replication_role = replica");
+    const old = { id: uuid(2), planId: uuid(1), name: "Shop", kind: "standard" };
+    const changes = [
+      { op: "insert", type: "Payee", row: old },
+      { op: "update", type: "Payee", row: { id: uuid(2) }, prior: null },
+    ];
+    const insert = async (n: number, value: unknown) =>
+      client.query(
+        `insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence)
+         values ($1, $2, 'a', 'p', '{}', $3, '2026-12-01T10:00:00Z', $4)`,
+        [uuid(n), uuid(1), JSON.stringify(value), n],
+      );
+    await insert(1, changes);
+    await insert(2, { not: "a list" });
+    await apply(client, (f) => f.startsWith("0017"));
+    const { rows } = await client.query<{ changes: unknown }>(
+      "select changes from operations order by sequence",
+    );
+    expect(rows.map((r) => r.changes)).toEqual([
+      [
+        {
+          ...changes[0],
+          row: { ...old, renameOnImport: true, categorization: "history", defaultCategoryId: null },
+        },
+        changes[1],
+      ],
+      { not: "a list" },
+    ]);
+  });
+
+  it("fills an inserted Payee row into a whole one, as undo compares it with the live row (post-close review F1)", async () => {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0017");
+    await client.exec("SET session_replication_role = replica");
+    const old = { id: uuid(2), planId: uuid(1), name: "Shop", transferAccountId: null };
+    await client.query(
+      `insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence)
+       values ($1, $2, 'a', 'p', '{}', $3, '2026-12-01T10:00:00Z', 1)`,
+      [
+        uuid(1),
+        uuid(1),
+        JSON.stringify([
+          { op: "insert", type: "Payee", row: { ...old, hidden: false, kind: "standard" } },
+        ]),
+      ],
+    );
+    await apply(client, (f) => f.startsWith("0017"));
+    const { rows } = await client.query<{ changes: [{ row: unknown }] }>(
+      "select changes from operations",
+    );
+    const row = rows[0]?.changes[0].row;
+    expect(row).toEqual(schemaOf("Payee").parse(row));
   });
 });

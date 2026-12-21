@@ -34,10 +34,15 @@ describe("web-app recipes of feature 002 (research R12)", () => {
   const all = [...scenarios.map((s) => s.id), ...webRecipes.map((r) => r.id)];
   const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-  it("hold L-80 to L-105, each once, with ids unique across every lab scenario", () => {
+  it("hold L-80 to L-124 (features 002 and 003), each once, with ids unique across every lab scenario", () => {
     expect(new Set(all).size).toBe(all.length);
-    const expected = Array.from({ length: 26 }, (_, i) => `L-${String(80 + i)}`);
+    const expected = Array.from({ length: 45 }, (_, i) => `L-${String(80 + i)}`);
     expect(webRecipes.map((r) => r.id)).toEqual(expected);
+  });
+
+  it("mark Fresh Start (L-116) as running only with the owner's approval at that moment, and nothing else", () => {
+    const gated = webRecipes.filter((r) => r.ownerApproval !== undefined).map((r) => r.id);
+    expect(gated).toEqual(["L-116"]);
   });
 
   it("name their research row, run in the Lab plan only, and read something", () => {

@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { money as toMoney, type Money } from "../money/money.ts";
-import { isoDate, yearMonth, type IsoDate, type YearMonth } from "../time/time.ts";
+import { isoDate, utcTimestamp, yearMonth, type IsoDate, type YearMonth } from "../time/time.ts";
 
 /**
  * Field builders for the ontology (constitution III, research R5). Each field carries its
@@ -78,7 +78,12 @@ export const f = {
     ),
   date: (): FieldSpec<IsoDate> => field("date", fromParser(isoDate)),
   month: (): FieldSpec<YearMonth> => field("month", fromParser(yearMonth)),
-  timestamp: (): FieldSpec<string> => field("timestamp", z.iso.datetime({ offset: true })),
+  /**
+   * Any ISO 8601 time with an offset, held in one form (UTC, milliseconds, `Z`), the one Postgres
+   * hands back as normalised: two spellings of one instant are one value (T043 F1).
+   */
+  timestamp: (): FieldSpec<string> =>
+    field("timestamp", z.iso.datetime({ offset: true }).transform(utcTimestamp)),
   enum: <const V extends readonly [string, ...string[]]>(values: V): FieldSpec<V[number]> => ({
     ...field("enum", z.enum(values)),
     values,

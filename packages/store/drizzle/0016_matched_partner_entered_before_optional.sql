@@ -1,0 +1,1 @@
+ALTER TABLE "matched_partners" ALTER COLUMN "entered_before" DROP NOT NULL;

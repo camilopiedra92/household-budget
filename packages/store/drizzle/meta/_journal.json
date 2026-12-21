@@ -85,6 +85,48 @@
       "when": 1797774953144,
       "tag": "0011_payee_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797821878061,
+      "tag": "0012_import_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797865241964,
+      "tag": "0013_payee_categorization",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797871419534,
+      "tag": "0014_operation_sequence",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797872849447,
+      "tag": "0015_operation_sequence_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797874461073,
+      "tag": "0016_matched_partner_entered_before_optional",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797878961111,
+      "tag": "0017_payee_priors_backfill",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
+import { migrationActor } from "./actor.ts";
 import { runAction } from "./define.ts";
 import { recordTransaction } from "./transactions.ts";
 
@@ -27,6 +28,9 @@ function state() {
     transferAccountId: account,
     hidden: false,
     kind: "standard" as const,
+    renameOnImport: true,
+    categorization: "history" as const,
+    defaultCategoryId: null,
   });
   return stateOf(
     { ...facts, payees: [payee(21, checking), payee(22, savings), payee(23, brokerage)] },
@@ -117,6 +121,16 @@ describe("splits (FR-016)", () => {
         split([part(1, -200_005, { categoryId: food }), part(2, -99_995, { categoryId: fun })]),
       ),
     ).toMatchObject({ ok: false, error: { code: "amount.precision" } });
+  });
+
+  it("lets a migration carry amounts off the plan's step, as YNAB's API keeps them (YR-74)", () => {
+    const parts = [part(1, -200_005, { categoryId: food }), part(2, -99_995, { categoryId: fun })];
+    const result = runAction(
+      recordTransaction,
+      { ...state(), actor: migrationActor("owner") },
+      split(parts),
+    );
+    expect(result).toMatchObject({ ok: true });
   });
 
   it("refuses a category or a transfer on the parent of a split", () => {

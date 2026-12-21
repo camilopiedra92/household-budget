@@ -1,4 +1,4 @@
-import { defineAction, type FactChange } from "@ynab-v2/domain";
+import { defineAction, yearMonth, type FactChange } from "@ynab-v2/domain";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
@@ -15,13 +15,14 @@ const setNote = defineAction({
   input: z.object({ month: z.string(), note: z.string() }),
   preconditions: (_state: NoteState, input) =>
     input.note === "no" ? { code: "ref.missing" as const, message: "refused for the test" } : null,
-  apply: (state, input): FactChange[] => [
-    {
-      op: state.existing === null ? "insert" : "update",
-      type: "MonthNote",
-      row: { planId: ids.plan, month: input.month, note: input.note },
-    },
-  ],
+  apply: (state, input): FactChange[] => {
+    const row = { planId: ids.plan, month: yearMonth(input.month), note: input.note };
+    return [
+      state.existing === null
+        ? { op: "insert", type: "MonthNote", row }
+        : { op: "update", type: "MonthNote", row },
+    ];
+  },
 });
 const loadNote = async (tx: Transaction, envelope: Envelope): Promise<NoteState> => {
   const { month } = envelope.input as { month: string };
@@ -68,6 +69,12 @@ describe("applying Actions (FR-019 to FR-024, research R9)", () => {
     // draft asks (422 for a reused key), and nothing applied (review F2, 2026-12-12).
     const other = await applyAction(db, setNote, loadNote, envelope(op(2), "Different"));
     expect(other).toMatchObject({ ok: false, error: { code: "operation.reused" } });
+    // Nor is it under another group: undo by group would miss it (review of US5, F4).
+    const grouped = await applyAction(db, setNote, loadNote, {
+      ...envelope(op(2), "Bonus"),
+      groupId: op(90),
+    });
+    expect(grouped).toMatchObject({ ok: false, error: { code: "operation.reused" } });
     expect(await count("operations")).toBe(1);
     const note = await client.query<{ note: string }>("select note from month_notes");
     expect(note.rows).toEqual([{ note: "Bonus" }]);
@@ -132,7 +139,11 @@ describe("a broken reference the Action did not check (US3 review F1)", () => {
       input: z.object({}),
       preconditions: () => null,
       apply: (): FactChange[] => [
-        { op: "insert", type: "MonthNote", row: { planId: op(999), month: "2026-12", note: "x" } },
+        {
+          op: "insert",
+          type: "MonthNote",
+          row: { planId: op(999), month: yearMonth("2026-12"), note: "x" },
+        },
       ],
     });
     await expect(

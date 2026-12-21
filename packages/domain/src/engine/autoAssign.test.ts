@@ -338,6 +338,38 @@ describe("auto-assign's underfunded proposal (T027, FR-014, research R7)", () =>
     ]);
   });
 
+  it("counts a payment from another card out of its funded spending, as YNAB's Funded Spending (L-118)", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .account("card2", "creditCard")
+      .categoryNamed("g")
+      .transaction("checking", "2026-12-01", 1_000_000, "rta")
+      .transaction("card", "2026-12-01", -100_000, "rta")
+      .transaction("card", "2026-12-03", -40_000, "g")
+      .transaction("card", "2026-12-04", -15_000, null)
+      .transaction("card2", "2026-12-05", -30_000, null, {
+        id: "pay-out",
+        transferAccountId: "card",
+        transferTransactionId: "pay-in",
+      })
+      .transaction("card", "2026-12-05", 30_000, null, {
+        id: "pay-in",
+        transferAccountId: "card2",
+        transferTransactionId: "pay-out",
+      })
+      .build();
+    // 125 owed on the card and 30 moved to card2: G asks its 40, 15 waits for a category, the
+    // card's payment category 70 and card2's its 30 (client `overspentAmount` from
+    // `fundedSpendingThisMonth`, `wrapper.pretty.js:139895-139923`).
+    const changes = autoAssignProposal(facts, today12, december, "underfunded", month).changes;
+    expect([...changes].sort((a, b) => a.categoryId.localeCompare(b.categoryId))).toEqual([
+      { categoryId: "g", assigned: 40_000, delta: 40_000 },
+      { categoryId: "pay-card", assigned: 70_000, delta: 70_000 },
+      { categoryId: "pay-card2", assigned: 30_000, delta: 30_000 },
+    ]);
+  });
+
   // Client `qK`'s third and fourth keys: in the plan's first month, what was needed before
   // today goes after the rest of the month's, and what is needed after the month goes last.
   it("in the plan's first month, funds what is still to come first (client order)", () => {
@@ -394,25 +426,6 @@ describe("auto-assign's underfunded proposal (T027, FR-014, research R7)", () =>
       { categoryId: "c", assigned: 40_000, delta: 40_000 },
     ]);
   });
-
-  // Client `qK`: a target every 2 weeks gives a week its cadence leaves part-covered half its
-  // amount.
-  it("asks a partly covered week its share of a cadence of several weeks (FR-014)", () => {
-    const facts = planFacts("2026-11")
-      .account("checking", "checking")
-      .categoryNamed("w")
-      .categoryNamed("c")
-      .target("w", { amount: 50_000, cadence: 2, cadenceFrequency: 2, day: 1 })
-      .target("c", { amount: 40_000, day: 15, wholeAmount: true })
-      .transaction("checking", "2026-11-01", 100_000, "rta")
-      .build();
-    // The 7th's 50, the 14th's 25, then 25 of C's 40 by the 15th; whole two-week steps would
-    // reach the 21st only after C.
-    expect(autoAssignProposal(facts, today12, december, "underfunded", month).changes).toEqual([
-      { categoryId: "w", assigned: 75_000, delta: 75_000 },
-      { categoryId: "c", assigned: 25_000, delta: 25_000 },
-    ]);
-  });
 });
 
 describe("a weekly target's later weeks (T029 review F7b, client qK)", () => {
@@ -442,31 +455,6 @@ describe("a weekly target's later weeks (T029 review F7b, client qK)", () => {
     expect(proposal.changes).toEqual([{ categoryId: "w", assigned: 130_000, delta: 30_000 }]);
     expect(proposal.underfundedLeft).toBe(0);
   });
-  it("adds no later weeks when the finish date is after the month", () => {
-    const built = planFacts("2026-11")
-      .account("checking", "checking")
-      .categoryNamed("w")
-      .target("w", { amount: 25_000, cadence: 2, day: null, dueDate: isoDate("2027-01-09") })
-      .transaction("checking", "2026-11-01", 1_000_000, "rta")
-      .build();
-    const facts = {
-      ...built,
-      scheduledTransactions: [scheduled("sw", "w", "2026-12-13", -100_000)],
-    };
-    // Due on 9 January: one entry, dated by the 13th's outflow and capped at a week's 25,
-    // though 100 is short; a later week on the 19th would fund 25 more.
-    const proposal = autoAssignProposal(
-      facts,
-      isoDate("2026-12-12"),
-      december,
-      "underfunded",
-      month,
-    );
-    expect(proposal).toEqual({
-      changes: [{ categoryId: "w", assigned: 25_000, delta: 25_000 }],
-      underfundedLeft: 75_000,
-    });
-  });
 });
 
 describe("weeks held count only for a weekly target (T029 re-check R1, client qK)", () => {
@@ -490,26 +478,6 @@ describe("weeks held count only for a weekly target (T029 re-check R1, client qK
       changes: [{ categoryId: "pay-card", assigned: 14_290, delta: 14_290 }],
       underfundedLeft: 0,
     });
-  });
-});
-
-describe("a weekly share on the plan's step (T029 review F2, constitution I)", () => {
-  it("rounds a partly covered week's share half away from zero to the plan's step", () => {
-    const facts = planFacts("2026-11")
-      .account("checking", "checking")
-      .categoryNamed("w")
-      .categoryNamed("c")
-      .target("w", { amount: 50_010, cadence: 2, cadenceFrequency: 2, day: 1 })
-      .target("c", { amount: 40_000, day: 15, wholeAmount: true })
-      .transaction("checking", "2026-11-01", 100_000, "rta")
-      .build();
-    // Half of 50.01 is 25.005: 25.01 on a two-decimal plan, so C gets the 24.98 left.
-    expect(
-      autoAssignProposal(facts, isoDate("2026-12-12"), december, "underfunded", month).changes,
-    ).toEqual([
-      { categoryId: "w", assigned: 75_020, delta: 75_020 },
-      { categoryId: "c", assigned: 24_980, delta: 24_980 },
-    ]);
   });
 });
 

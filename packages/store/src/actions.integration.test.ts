@@ -8,6 +8,10 @@ import {
   createScheduledTransaction,
   deleteScheduledTransaction,
   enterScheduledOccurrence,
+  importTransactions,
+  matchTransactions,
+  rejectTransactions,
+  unmatchTransaction,
   deleteCategory,
   deleteCategoryGroup,
   deleteTransaction,
@@ -29,7 +33,7 @@ import {
   type PlanState,
 } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
-import { applyAction, type Envelope } from "./apply.ts";
+import { applyAction, applyBatch, batchItem, type Envelope } from "./apply.ts";
 import { freshDatabase } from "./testing.ts";
 import { planStateLoader } from "./load.ts";
 import { tableName } from "./schema.ts";
@@ -521,5 +525,95 @@ describe("every Action through the store (T035)", () => {
       createdAt: movedAt,
     });
     expect((await client.query(assigned)).rows).toEqual([]);
+  });
+});
+
+describe("imports through the store (T015)", () => {
+  const file = (first: number) => ({
+    accountId: checking,
+    includeBeforeReconciled: false,
+    rows: [
+      {
+        transactionId: uuid(first),
+        payeeId: uuid(first + 50),
+        date: "2026-12-10",
+        amount: -50_000,
+        payeeText: "MARKET",
+      },
+      {
+        transactionId: uuid(first + 1),
+        payeeId: uuid(first + 51),
+        date: "2026-12-11",
+        amount: -7_000,
+        payeeText: "KIOSK",
+      },
+    ],
+  });
+  /** The columns these tests read, as the database names them. */
+  interface Row {
+    id: string;
+    transaction_id: string;
+    amount: number;
+    import_id: string | null;
+    transfer_account_id: string | null;
+  }
+  const rows = async (client: Awaited<ReturnType<typeof setup>>["client"], table: string) =>
+    (await client.query<Row>(`select * from ${table} order by 1`)).rows;
+
+  it("round-trips an import, its match, unmatch, hand match, rejection and re-import", async () => {
+    const { ok, client } = await setup();
+    await ok(recordTransaction, tx(300, { date: "2026-12-03", amount: -50_000, categoryId: food }));
+    await ok(importTransactions, file(400));
+    const transactions = tableName("Transaction");
+    const partners = tableName("MatchedPartner");
+    const blocked = tableName("BlockedImportId");
+    expect((await rows(client, partners)).map((r) => [r.id, r.transaction_id])).toEqual([
+      [uuid(400), uuid(300)],
+    ]);
+    expect((await rows(client, transactions)).map((r) => [r.id, r.amount, r.import_id])).toEqual([
+      [uuid(300), -50_000, "YNAB:-50000:2026-12-10:1"],
+      [uuid(401), -7_000, "YNAB:-7000:2026-12-11:1"],
+    ]);
+
+    await ok(unmatchTransaction, { transactionId: uuid(300) });
+    await ok(matchTransactions, {
+      importedTransactionId: uuid(400),
+      enteredTransactionId: uuid(300),
+    });
+    await ok(unmatchTransaction, { transactionId: uuid(300) });
+    expect(await rows(client, partners)).toEqual([]);
+    expect((await rows(client, transactions)).map((r) => [r.id, r.import_id])).toEqual([
+      [uuid(300), null],
+      [uuid(400), "YNAB:-50000:2026-12-10:1"],
+      [uuid(401), "YNAB:-7000:2026-12-11:1"],
+    ]);
+
+    await ok(rejectTransactions, { transactionIds: [uuid(400)], blockedAt: movedAt });
+    expect((await rows(client, blocked)).map((r) => r.import_id)).toEqual([
+      "YNAB:-50000:2026-12-10:1",
+    ]);
+    await ok(importTransactions, file(500));
+    expect((await rows(client, transactions)).map((r) => r.id)).toEqual([uuid(300), uuid(401)]);
+  });
+
+  it("applies a batch whose second item reuses the first's id all or nothing", async () => {
+    const { db, client } = await setup();
+    const envelope = (input: unknown): Envelope => ({
+      operationId: nextOp(),
+      planId: plan,
+      actor: person,
+      input,
+    });
+    const result = await applyBatch(db, [
+      batchItem(importTransactions, load, envelope(file(600))),
+      batchItem(recordTransaction, load, envelope(tx(600))),
+    ]);
+    expect(result).toMatchObject({ ok: false, index: 1 });
+    expect(await rows(client, tableName("Transaction"))).toEqual([]);
+    expect(
+      await rows(client, tableName("Payee")).then((r) =>
+        r.filter((p) => p.transfer_account_id === null),
+      ),
+    ).toEqual([]);
   });
 });

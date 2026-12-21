@@ -29,7 +29,19 @@ export interface CategoryMonth {
   readonly creditSpending: Money;
   /** A card payment category's payments: minus the month's transfers into the card; else zero. */
   readonly paymentsMade: Money;
+  /**
+   * The part of paymentsMade that came from other cards: in Payments Made, but no cash, so not
+   * taken from Funded Spending (Lab L-118, YR-73). Zero for any other category.
+   */
+  readonly paymentsFromCards: Money;
 }
+
+/**
+ * A card payment category's Funded Spending: its activity less the payments that are not from
+ * another card (Lab L-118, YR-73; the client's `fundedSpendingThisMonth`).
+ */
+export const fundedSpending = (c: CategoryMonth): Money =>
+  sub(c.activity, sub(c.paymentsMade, c.paymentsFromCards, "funded spending"), "funded spending");
 
 export interface MonthResult {
   readonly month: YearMonth;
@@ -43,10 +55,16 @@ export interface MonthResult {
   /** The previous month's cash overspending, which this month's Ready to Assign covers. */
   readonly cashOverspendingBefore: Money;
   /**
-   * Everything the month brings to Ready to Assign (H5's income): YNAB lists it as Ready to
-   * Assign inflows, a card's income included (`immediate_income`; Lab L-101, YR-13).
+   * The month's income filed to Ready to Assign, a card's beyond its debt included: YNAB's Ready
+   * to Assign inflows (`immediate_income`; Lab L-101, L-118, YR-13, YR-73). With
+   * inflowFromDebtAccounts it is H5's income.
    */
   readonly readyToAssignInflows: Money;
+  /**
+   * What the month's transfers on cards add to Ready to Assign, on YNAB's own line (Lab L-118,
+   * YR-73): new debt moved into a budget account, a payment beyond a card's debt.
+   */
+  readonly inflowFromDebtAccounts: Money;
   readonly assigned: Money;
   /** The part of availableToBudget set aside for later months' assignments (`fundedInFuture`). */
   readonly assignedInFuture: Money;
@@ -121,12 +139,25 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
       .map((c) => [c.linkedAccountId, c.id]),
   );
   const paymentsMade = new Map<string, Money>();
-  for (const t of facts.transactions) {
+  const paymentsFromCards = new Map<string, Money>();
+  // A transfer part of a split on the card counts as the transfer it would be (YR-10, L-50).
+  const parents = new Map(facts.transactions.map((t) => [t.id, t]));
+  const legs = [
+    ...facts.transactions,
+    ...facts.subtransactions.flatMap((p) => {
+      const parent = parents.get(p.transactionId);
+      return parent === undefined ? [] : [{ ...p, accountId: parent.accountId, date: parent.date }];
+    }),
+  ];
+  for (const t of legs) {
     const id = paymentOf.get(t.accountId);
     if (id === undefined || t.amount <= 0) continue;
     if (t.transferAccountId === null || !onBudget.has(t.transferAccountId)) continue;
     const k = key(monthOf(t.date), id);
     paymentsMade.set(k, sub(paymentsMade.get(k) ?? ZERO, t.amount, `payment ${id}`));
+    if (paymentOf.has(t.transferAccountId)) {
+      paymentsFromCards.set(k, sub(paymentsFromCards.get(k) ?? ZERO, t.amount, `payment ${id}`));
+    }
   }
   const totalAssigned = new Map<YearMonth, Money>();
   for (const a of facts.assignments) {
@@ -183,6 +214,7 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
         payment: false,
         creditSpending: creditActivity.get(key(month, category.id)) ?? ZERO,
         paymentsMade: ZERO,
+        paymentsFromCards: ZERO,
       });
       previous.set(category.id, f.available);
     }
@@ -201,13 +233,14 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
         payment: true,
         creditSpending: ZERO,
         paymentsMade: paymentsMade.get(key(month, category.id)) ?? ZERO,
+        paymentsFromCards: paymentsFromCards.get(key(month, category.id)) ?? ZERO,
       });
       previous.set(category.id, f.available);
     }
     // H5 (YR-7): ATB(m) = ATB(m−1) − cash overspending of m−1 + income(m) − assigned(m);
-    // income is every amount categorised to Ready to Assign, signed, split parts included (C-3).
-    // Card amounts filed under Ready to Assign are debt, not income, and money moved out of a
-    // card arrives as income (L-7, L-8, L-31).
+    // income is every amount categorised to Ready to Assign, signed, split parts included (C-3),
+    // card debt filed there excepted (L-8, L-31), plus what transfers on cards add, shown on its
+    // own line (L-7, L-118).
     const income = add(
       activity.get(key(month, readyToAssignId)) ?? ZERO,
       card.readyToAssign,
@@ -216,7 +249,11 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
     const leftOver = availableToBudget;
     const monthAssigned = totalAssigned.get(month) ?? ZERO;
     availableToBudget = sub(
-      add(sub(availableToBudget, overSpentBefore, "Ready to Assign"), income, "Ready to Assign"),
+      add(
+        add(sub(availableToBudget, overSpentBefore, "Ready to Assign"), income, "Ready to Assign"),
+        card.fromDebt,
+        "Ready to Assign",
+      ),
       monthAssigned,
       "Ready to Assign",
     );
@@ -235,6 +272,7 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
       leftOver,
       cashOverspendingBefore: overSpentBefore,
       readyToAssignInflows: income,
+      inflowFromDebtAccounts: card.fromDebt,
       assigned: monthAssigned,
       assignedInFuture: fundedInFuture,
     });

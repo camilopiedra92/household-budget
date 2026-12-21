@@ -1,18 +1,25 @@
 import * as z from "zod";
 import { f } from "../ontology/fields.ts";
 import {
+  importFormatSettings,
   accountTypes,
   creditAccountTypes,
+  isOnBudget,
   loanAccountTypes,
   objectTypes,
   type AccountType,
   type PlanState,
 } from "../ontology/objects.ts";
 import { isMigration, migrationOnly } from "./actor.ts";
-import { defineAction, type FactChange } from "./define.ts";
+import { defineAction, type Action, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
-import { checkAmount } from "./transactions.ts";
+import { checkAmount, transactionChanges } from "./transactions.ts";
+import { applyChanges } from "./apply-changes.ts";
+import { createCategory } from "./categories.ts";
+import { deleteScheduledTransaction } from "./schedules.ts";
+import { accountBalances } from "../engine/accountBalances.ts";
+import { neg, ZERO } from "../money/money.ts";
 import { dayIn, monthOf, type IsoDate } from "../time/time.ts";
 
 const loanDetails = objectTypes.Account.fields.loanDetails.schema;
@@ -39,6 +46,10 @@ const createInput = z
     paymentCategoryId: f.id().schema.optional(),
     /** Used only when the plan has no Credit Card Payments group yet. */
     paymentGroupId: f.id().schema.optional(),
+    /** The opening entry; payeeId names the Starting Balance payee if the plan has none yet. */
+    startingBalance: z
+      .object({ transactionId: f.id().schema, payeeId: f.id().schema, amount: z.number() })
+      .optional(),
   })
   .superRefine((input, ctx) => {
     if (input.loanDetails != null && !isLoan(input.type)) {
@@ -57,6 +68,57 @@ const createInput = z
       });
     }
   });
+
+/**
+ * An account's opening entry, as YNAB's account creation records it (api.ynab.com's createAccount
+ * takes a balance; Lab L-82, L-100, register YR-57, YR-76): dated today, cleared and approved,
+ * under the plan's Starting Balance payee, made on first use; on a budget account filed to Ready
+ * to Assign, a card's starting debt included (L-31), elsewhere uncategorised.
+ */
+function startingBalanceChanges(
+  state: PlanState,
+  accountId: string,
+  opening: { readonly transactionId: string; readonly payeeId: string; readonly amount: number },
+): FactChange[] {
+  const existing = state.payees.find(
+    (p) => p.planId === state.plan.id && p.kind === "startingBalance",
+  );
+  const payee: FactChange[] =
+    existing === undefined
+      ? [
+          {
+            op: "insert",
+            type: "Payee",
+            row: {
+              id: opening.payeeId,
+              planId: state.plan.id,
+              name: "Starting Balance",
+              transferAccountId: null,
+              hidden: false,
+              kind: "startingBalance",
+              renameOnImport: true,
+              categorization: "history",
+              defaultCategoryId: null,
+            },
+          },
+        ]
+      : [];
+  const account = state.accounts.find((a) => a.id === accountId);
+  const readyToAssign = state.categories.find((c) => c.kind === "readyToAssignInflow")?.id ?? null;
+  return [
+    ...payee,
+    ...transactionChanges(state, {
+      transactionId: opening.transactionId,
+      accountId,
+      date: state.today,
+      amount: opening.amount,
+      payeeId: existing?.id ?? opening.payeeId,
+      categoryId: account !== undefined && isOnBudget(account.type) ? readyToAssign : null,
+      cleared: "cleared",
+      approved: true,
+    }),
+  ];
+}
 
 /** Creates an account, its transfer payee and, for credit, its payment category (FR-005, FR-006). */
 export const createAccount = defineAction<PlanState, z.infer<typeof createInput>>({
@@ -81,6 +143,9 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
         message: `a new loan's terms are keyed to ${thisMonth}, the current month's first day`,
       };
     }
+    const badAmount =
+      input.startingBalance === undefined ? null : checkAmount(state, input.startingBalance.amount);
+    if (badAmount) return badAmount;
     const hasGroup = state.categoryGroups.some((g) => g.kind === "creditCardPayments");
     if (isCredit(input.type) && !hasGroup && input.paymentGroupId === undefined) {
       return {
@@ -105,6 +170,7 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
           note: input.note ?? null,
           lastReconciledAt: null,
           loanDetails: input.loanDetails ?? null,
+          importSettings: null,
         },
       },
       {
@@ -117,6 +183,9 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
           transferAccountId: input.accountId,
           hidden: false,
           kind: "standard",
+          renameOnImport: true,
+          categorization: "history",
+          defaultCategoryId: null,
         },
       },
     ];
@@ -155,6 +224,15 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
         },
       });
     }
+    if (input.startingBalance !== undefined) {
+      changes.push(
+        ...startingBalanceChanges(
+          applyChanges(state, changes),
+          input.accountId,
+          input.startingBalance,
+        ),
+      );
+    }
     return changes;
   },
 });
@@ -162,7 +240,10 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
 const updateInput = z.object({
   accountId: f.id().schema,
   name: f.text().schema.optional(),
+  /** YNAB's closed state, which only a migration carries (FR-014). */
   closed: z.boolean().optional(),
+  /** Accepted only to be refused when it differs: an account keeps its type for life (FR-015). */
+  type: z.enum(accountTypes).optional(),
   note: z.string().min(1).nullable().optional(),
   loanDetails: loanDetails.optional(),
   /** Set by reconciling, a later feature; today only a migration carries it (FR-017a). */
@@ -176,6 +257,10 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
     const account = state.accounts.find((a) => a.id === input.accountId);
     if (account === undefined)
       return { code: "ref.missing", message: `no account ${input.accountId}` };
+    // YNAB keeps an account's type for life; replaceWithLoanAccount stands in (US4-AS5, [CHTYPE]).
+    if (input.type !== undefined && input.type !== account.type) {
+      return { code: "account.type", message: "an account's type never changes" };
+    }
     if (input.loanDetails != null && !isLoan(account.type)) {
       return { code: "input.invalid", message: "only loan accounts have loan details (FR-005)" };
     }
@@ -186,6 +271,11 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
     }
     if (input.lastReconciledAt !== undefined && !isMigration(state.actor)) {
       return migrationOnly("carries a last reconciliation time from YNAB");
+    }
+    // A person closes through closeAccount, which zeroes the balance first, and reopens through
+    // reopenAccount (FR-014); only the migration carries YNAB's closed state as it is.
+    if (input.closed !== undefined && !isMigration(state.actor)) {
+      return migrationOnly("carries YNAB's closed state; use closeAccount or reopenAccount");
     }
     // An account that is, or becomes, open must not share an open account's name: renaming and
     // reopening both count (review F3, 2026-12-12).
@@ -229,11 +319,24 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
 const deleteInput = z.object({ accountId: f.id().schema });
 
 /**
- * Deletes an account with its own transfer payee and, for credit, its payment category and
- * that category's money movements (contracts/actions.md). Refused while another fact refers
- * to any of them: a transaction, a schedule or its part, or the payment category's target or
- * snooze (feature 002 review).
+ * Deletes an account with its own transfer payee, its starting balance when that is its only
+ * transaction, its blocked import ids and, for credit, its payment category and that category's
+ * money movements (contracts/actions.md; US4-AS4, FR-015, research R8, YNAB's [CLOSE]:
+ * https://support.ynab.com/en_us/how-to-close-or-delete-an-account-in-ynab-ry_409Gko). Refused
+ * while another fact refers to any of them: another transaction, a schedule or its part, or the
+ * payment category's target or snooze (feature 002 review).
  */
+/**
+ * The account's starting balance, deleted with it: any other transaction still refuses the delete,
+ * as YNAB offers Delete only before an account holds more (US4-AS4, FR-015, research R8, L-111).
+ */
+const startingBalanceOf = (state: PlanState, accountId: string) =>
+  state.transactions.find(
+    (t) =>
+      t.accountId === accountId &&
+      state.payees.find((p) => p.id === t.payeeId)?.kind === "startingBalance",
+  );
+
 export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>>({
   name: "deleteAccount",
   input: deleteInput,
@@ -244,8 +347,11 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
     const payment = state.categories.find(
       (c) => c.kind === "creditCardPayment" && c.linkedAccountId === id,
     );
+    const starting = startingBalanceOf(state, id);
     const referenced =
-      state.transactions.some((t) => t.accountId === id || t.transferAccountId === id) ||
+      state.transactions.some(
+        (t) => t !== starting && (t.accountId === id || t.transferAccountId === id),
+      ) ||
       state.subtransactions.some((s) => s.transferAccountId === id) ||
       state.scheduledTransactions.some((t) => t.accountId === id || t.transferAccountId === id) ||
       state.scheduledSubtransactions.some((s) => s.transferAccountId === id) ||
@@ -271,6 +377,32 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
       (c) => c.kind === "creditCardPayment" && c.linkedAccountId === id,
     );
     const changes: FactChange[] = [];
+    const starting = startingBalanceOf(state, id);
+    if (starting !== undefined) {
+      // Its parts and its matched partner go first, as deleteTransaction takes them (review F1);
+      // it has no pair, since another account's transfer refuses the delete.
+      for (const part of state.subtransactions) {
+        if (part.transactionId === starting.id) {
+          changes.push({ op: "delete", type: "Subtransaction", key: { id: part.id } });
+        }
+      }
+      for (const partner of state.matchedPartners) {
+        if (partner.transactionId === starting.id) {
+          changes.push({ op: "delete", type: "MatchedPartner", key: { id: partner.id } });
+        }
+      }
+      changes.push({ op: "delete", type: "Transaction", key: { id: starting.id } });
+    }
+    // Its blocked import ids go with it; its import settings are its own row's (R8).
+    for (const b of state.blockedImportIds) {
+      if (b.accountId === id) {
+        changes.push({
+          op: "delete",
+          type: "BlockedImportId",
+          key: { accountId: id, importId: b.importId },
+        });
+      }
+    }
     if (payment !== undefined) {
       for (const m of state.moneyMovements) {
         if (m.fromCategoryId === payment.id || m.toCategoryId === payment.id) {
@@ -357,5 +489,325 @@ export const setLoanTerms = defineAction<PlanState, z.infer<typeof setLoanTermsI
       escrowAmounts: withEntry(details.escrowAmounts, input.escrowAmount),
     };
     return [{ op: "update", type: "Account", row: { id: account.id, loanDetails } }];
+  },
+});
+
+const closeInput = z.object({
+  accountId: f.id().schema,
+  adjustmentTransactionId: f.id().schema,
+  adjustmentPayeeId: f.id().schema,
+});
+
+/** The name YNAB gives the payee of its closing adjustments (research R8, Lab L-111). */
+const closingPayeeName = "Manual Balance Adjustment";
+
+/** An account of the plan that is open (`closed` false) or closed (true), or the reason not. */
+function checkClosed(state: PlanState, accountId: string, closed: boolean): ActionError | null {
+  const missing = checkRef(state.accounts, accountId, state.plan.id, "Account");
+  if (missing) return missing;
+  return state.accounts.find((a) => a.id === accountId)?.closed === closed
+    ? null
+    : {
+        code: "input.invalid",
+        message: `account ${accountId} is already ${closed ? "open" : "closed"}`,
+      };
+}
+
+/**
+ * Closes an account, first bringing its balance to zero with a cleared adjustment dated today:
+ * payee Manual Balance Adjustment, memo "Closed Account"; on a budget account, a card in debt
+ * included, categorised to Ready to Assign, so the money leaves the plan; on a tracking or loan
+ * account uncategorised, a loan's with debt type balanceAdjustment (FR-014, research R8, Lab L-111
+ * and L-112, register YR-69; https://support.ynab.com/en_us/how-to-close-or-delete-an-account-in-ynab-ry_409Gko). Kept ours: an
+ * account holding only its starting balance closes too, where YNAB's web app offers Delete (R8).
+ */
+export const closeAccount = defineAction<PlanState, z.infer<typeof closeInput>>({
+  name: "closeAccount",
+  input: closeInput,
+  preconditions: (state, input) => checkClosed(state, input.accountId, false),
+  apply: (state, input): FactChange[] => {
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    if (account === undefined) throw new Error("checked by the preconditions");
+    // Every entry counts, a later-dated one included, so the account ends at zero.
+    const balance = wholeBalance(state, account.id);
+    const close: FactChange = { op: "update", type: "Account", row: { ...account, closed: true } };
+    if (balance === 0) return [close];
+    const existing = state.payees.find(
+      (p) => p.planId === state.plan.id && p.kind === "manualBalanceAdjustment",
+    );
+    const payee: FactChange[] =
+      existing === undefined
+        ? [
+            {
+              op: "insert",
+              type: "Payee",
+              row: {
+                id: input.adjustmentPayeeId,
+                planId: state.plan.id,
+                name: closingPayeeName,
+                transferAccountId: null,
+                hidden: false,
+                kind: "manualBalanceAdjustment",
+                renameOnImport: true,
+                categorization: "history",
+                defaultCategoryId: null,
+              },
+            },
+          ]
+        : [];
+    const rta = state.categories.find((c) => c.kind === "readyToAssignInflow");
+    return [
+      ...payee,
+      ...transactionChanges(state, {
+        transactionId: input.adjustmentTransactionId,
+        accountId: account.id,
+        date: state.today,
+        amount: neg(balance),
+        payeeId: existing?.id ?? input.adjustmentPayeeId,
+        categoryId: isOnBudget(account.type) ? (rta?.id ?? null) : null,
+        memo: "Closed Account",
+        cleared: "cleared",
+        approved: true,
+        debtTransactionType: isLoan(account.type) ? "balanceAdjustment" : null,
+      }),
+      close,
+    ];
+  },
+});
+
+const reopenInput = z.object({ accountId: f.id().schema });
+
+/** Reopens a closed account, its history as it was, unless an open account took its name (R8). */
+export const reopenAccount = defineAction<PlanState, z.infer<typeof reopenInput>>({
+  name: "reopenAccount",
+  input: reopenInput,
+  preconditions: (state, input) => {
+    const refused = checkClosed(state, input.accountId, true);
+    if (refused) return refused;
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    return account === undefined ? null : nameTaken(state, account.name, account.id);
+  },
+  apply: (state, input): FactChange[] => {
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    if (account === undefined) throw new Error("checked by the preconditions");
+    return [{ op: "update", type: "Account", row: { ...account, closed: false } }];
+  },
+});
+
+const replaceInput = z.object({
+  accountId: f.id().schema,
+  loanAccountId: f.id().schema,
+  loanType: z.enum(loanAccountTypes as [AccountType, ...AccountType[]]),
+  loanDetails: loanDetails.optional(),
+  transferPayeeId: f.id().schema,
+  adjustmentTransactionId: f.id().schema,
+  adjustmentPayeeId: f.id().schema,
+  startingTransactionId: f.id().schema,
+  startingPayeeId: f.id().schema,
+  pairedCategory: z.union([
+    z.object({ categoryId: f.id().schema, groupId: f.id().schema, name: f.text().schema }),
+    z.object({ categoryId: f.id().schema }),
+  ]),
+});
+
+type ReplaceInput = z.infer<typeof replaceInput>;
+
+/** The account's balance over every entry, a later-dated one included. */
+function wholeBalance(state: PlanState, accountId: string) {
+  const last = state.transactions
+    .filter((t) => t.accountId === accountId)
+    .reduce<IsoDate>((d, t) => (t.date > d ? t.date : d), state.today);
+  return accountBalances(state, last).get(accountId)?.total ?? ZERO;
+}
+
+/** What replacing refuses before any step: the old account's type, and the category to pair. */
+function checkReplace(state: PlanState, input: ReplaceInput): ActionError | null {
+  const missing = checkRef(state.accounts, input.accountId, state.plan.id, "Account");
+  if (missing) return missing;
+  if (state.accounts.find((a) => a.id === input.accountId)?.type !== "otherLiability") {
+    return { code: "account.type", message: "only a liability tracking account is replaced" };
+  }
+  return null;
+}
+
+/**
+ * Its steps, each through its own Action on the state the steps before it left: rename the old
+ * account with " (Original)", close it with its zeroing adjustment, cancel its schedules, create
+ * the loan account under the old name, pair it with a new or existing category, and give it a
+ * starting balance of the old balance dated today ([CHTYPE]; FR-016, research R8, Lab L-113,
+ * register YR-70). A liability tracking account holds no payment category, so [CHTYPE]'s removal
+ * of that category's target has nothing to remove here.
+ */
+function planReplace(state: PlanState, input: ReplaceInput): FactChange[] | ActionError {
+  const refused = checkReplace(state, input);
+  if (refused) return refused;
+  const old = state.accounts.find((a) => a.id === input.accountId);
+  if (old === undefined) throw new Error("checked above");
+  const balance = wholeBalance(state, old.id);
+  let now = state;
+  const changes: FactChange[] = [];
+  const run = <I>(action: Action<PlanState, I>, given: I) => {
+    const error = action.preconditions(now, given);
+    if (error) return error;
+    const made = action.apply(now, given);
+    now = applyChanges(now, made);
+    changes.push(...made);
+    return null;
+  };
+  const steps: (() => ActionError | null)[] = [
+    () => run(updateAccount, { accountId: old.id, name: `${old.name} (Original)` }),
+    () =>
+      run(closeAccount, {
+        accountId: old.id,
+        adjustmentTransactionId: input.adjustmentTransactionId,
+        adjustmentPayeeId: input.adjustmentPayeeId,
+      }),
+    ...state.scheduledTransactions
+      .filter((t) => t.accountId === old.id)
+      .map((t) => () => run(deleteScheduledTransaction, { scheduledTransactionId: t.id })),
+    () =>
+      run(createAccount, {
+        accountId: input.loanAccountId,
+        name: old.name,
+        type: input.loanType,
+        transferPayeeId: input.transferPayeeId,
+        startingBalance: {
+          transactionId: input.startingTransactionId,
+          payeeId: input.startingPayeeId,
+          amount: balance,
+        },
+        ...(input.loanDetails === undefined ? {} : { loanDetails: input.loanDetails }),
+      }),
+    () =>
+      run(pairLoanCategory, {
+        accountId: input.loanAccountId,
+        pairedCategory: input.pairedCategory,
+      }),
+  ];
+  for (const next of steps) {
+    const error = next();
+    if (error) return error;
+  }
+  return changes;
+}
+
+/** Replaces a liability tracking account with a loan account, as one Action (US4-AS7, FR-016). */
+export const replaceWithLoanAccount = defineAction<PlanState, ReplaceInput>({
+  name: "replaceWithLoanAccount",
+  input: replaceInput,
+  preconditions: (state, input) => {
+    const planned = planReplace(state, input);
+    return "code" in planned ? planned : null;
+  },
+  apply: (state, input) => {
+    const planned = planReplace(state, input);
+    if ("code" in planned) throw new Error(planned.message);
+    return planned;
+  },
+});
+
+const pairInput = z.object({
+  accountId: f.id().schema,
+  pairedCategory: z.union([
+    z.object({ categoryId: f.id().schema, groupId: f.id().schema, name: f.text().schema }),
+    z.object({ categoryId: f.id().schema }),
+  ]),
+});
+
+type PairInput = z.infer<typeof pairInput>;
+const invalid = (message: string): ActionError => ({ code: "input.invalid", message });
+
+/** What pairing refuses: an account that is no loan, a loan paired already, a category not free. */
+function checkPair(state: PlanState, input: PairInput): ActionError | null {
+  const missing = checkRef(state.accounts, input.accountId, state.plan.id, "Account");
+  if (missing) return missing;
+  const account = state.accounts.find((a) => a.id === input.accountId);
+  if (account === undefined || !isLoan(account.type)) {
+    return { code: "account.type", message: "a category is paired with a loan account" };
+  }
+  if (state.categories.some((c) => c.linkedAccountId === account.id && !c.deleted)) {
+    return invalid("the loan has a paired category already");
+  }
+  if ("groupId" in input.pairedCategory) {
+    return createCategory.preconditions(state, {
+      ...input.pairedCategory,
+      hidden: false,
+      sortOrder: 0,
+    });
+  }
+  const { categoryId } = input.pairedCategory;
+  const category = state.categories.find((c) => c.id === categoryId);
+  if (category === undefined)
+    return checkRef(state.categories, categoryId, state.plan.id, "Category");
+  return category.kind === "standard" && !category.deleted && category.linkedAccountId === null
+    ? null
+    : invalid(`category ${categoryId} cannot be paired with the loan`);
+}
+
+/**
+ * Pairs a category with a loan account, a new one in a group or an existing one, as YNAB's loan
+ * account offers in its pair-a-category banner (its setting
+ * `dismissed_loan_account_pair_category_banner_for_account_ids`; [CHTYPE] for the replacement that
+ * pairs one; register YR-70). The category then carries the loan's link (`linkedAccountId`).
+ */
+export const pairLoanCategory = defineAction<PlanState, PairInput>({
+  name: "pairLoanCategory",
+  input: pairInput,
+  preconditions: checkPair,
+  apply: (state, input) => {
+    const made =
+      "groupId" in input.pairedCategory
+        ? createCategory.apply(state, { ...input.pairedCategory, hidden: false, sortOrder: 0 })
+        : [];
+    const now = applyChanges(state, made);
+    const category = now.categories.find((c) => c.id === input.pairedCategory.categoryId);
+    if (category === undefined) throw new Error("checked by the preconditions");
+    return [
+      ...made,
+      { op: "update", type: "Category", row: { ...category, linkedAccountId: input.accountId } },
+    ];
+  },
+});
+
+const rememberInput = z.discriminatedUnion("format", [
+  z.object({
+    accountId: f.id().schema,
+    format: z.literal("csv"),
+    options: importFormatSettings.csv,
+  }),
+  z.object({
+    accountId: f.id().schema,
+    format: z.literal("ofx"),
+    options: importFormatSettings.ofx,
+  }),
+  z.object({
+    accountId: f.id().schema,
+    format: z.literal("qif"),
+    options: importFormatSettings.qif,
+  }),
+]);
+
+/**
+ * Remembers the mapping and options a file import used for the account, keeping the other
+ * formats' ("Remember setting for this account", "File-Based Import: A Guide",
+ * https://support.ynab.com/en_us/file-based-import-a-guide-Bkj4Sszyo; FR-001, research R15).
+ */
+export const rememberImportSettings = defineAction<PlanState, z.infer<typeof rememberInput>>({
+  name: "rememberImportSettings",
+  input: rememberInput,
+  preconditions: (state, input) =>
+    checkRef(state.accounts, input.accountId, state.plan.id, "Account"),
+  apply: (state, input): FactChange[] => {
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    return [
+      {
+        op: "update",
+        type: "Account",
+        row: {
+          id: input.accountId,
+          importSettings: { ...(account?.importSettings ?? {}), [input.format]: input.options },
+        },
+      },
+    ];
   },
 });

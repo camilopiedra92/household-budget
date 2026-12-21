@@ -73,6 +73,17 @@ describe("tables derived from the ontology (constitution II and III)", () => {
          values ('0195c5a0-0000-7000-8000-000000000005', '${plan}', '${group}', 'Again', false, 1, 'readyToAssignInflow', false)`,
       ),
     ).rejects.toThrow(/unique/i);
+    // A second Credit Card Interest category in the same plan (one per plan, L-110).
+    await client.query(
+      `insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, deleted)
+       values ('0195c5a0-0000-7000-8000-000000000007', '${plan}', '${group}', 'Credit Card Interest', false, 2, 'creditCardInterest', false)`,
+    );
+    await expect(
+      client.query(
+        `insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, deleted)
+         values ('0195c5a0-0000-7000-8000-000000000008', '${plan}', '${group}', 'Interest 2', false, 3, 'creditCardInterest', false)`,
+      ),
+    ).rejects.toThrow(/unique/i);
     // A value outside an enumeration.
     await expect(
       client.query(
@@ -92,5 +103,37 @@ describe("tables derived from the ontology (constitution II and III)", () => {
         `insert into month_notes (plan_id, month, note) values ('0195c5a0-0000-7000-8000-0000000000ff', '2026-12', 'x')`,
       ),
     ).rejects.toThrow(/foreign key/i);
+  });
+  it("refuses a second transaction with an account's import id, and a second identical renaming rule", async () => {
+    const { client } = await freshDatabase();
+    const id = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+    const [plan, person, account, payee] = [id(1), id(2), id(3), id(4)];
+    await client.exec(`
+      insert into persons (id, display_name) values ('${person}', 'Ana');
+      insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+        values ('${plan}', 'Home', '${person}', 'COP', 2, '{}', 'DD/MM/YYYY', '{}', 'America/Bogota', '2026-01', '2026-01');
+      insert into accounts (id, plan_id, name, type, closed) values ('${account}', '${plan}', 'Checking', 'checking', false);
+      insert into payees (id, plan_id, name, hidden, kind, rename_on_import, categorization) values ('${payee}', '${plan}', 'Amazon', false, 'standard', true, 'history');
+      insert into transactions (id, plan_id, account_id, date, amount, cleared, approved, import_id)
+        values ('${id(5)}', '${plan}', '${account}', '2026-01-02', -1000, 'cleared', false, 'YNAB:-1000:2026-01-02:1');
+      insert into transactions (id, plan_id, account_id, date, amount, cleared, approved)
+        values ('${id(6)}', '${plan}', '${account}', '2026-01-02', -1000, 'cleared', true);
+      insert into transactions (id, plan_id, account_id, date, amount, cleared, approved)
+        values ('${id(7)}', '${plan}', '${account}', '2026-01-02', -1000, 'cleared', true);
+      insert into payee_rename_rules (id, plan_id, payee_id, operator, operand, operand_key)
+        values ('${id(8)}', '${plan}', '${payee}', 'contains', 'AMZN', 'amzn');
+    `);
+    await expect(
+      client.query(
+        `insert into transactions (id, plan_id, account_id, date, amount, cleared, approved, import_id)
+         values ('${id(9)}', '${plan}', '${account}', '2026-01-02', -1000, 'cleared', false, 'YNAB:-1000:2026-01-02:1')`,
+      ),
+    ).rejects.toThrow(/unique/i);
+    await expect(
+      client.query(
+        `insert into payee_rename_rules (id, plan_id, payee_id, operator, operand, operand_key)
+         values ('${id(10)}', '${plan}', '${payee}', 'contains', 'amzn', 'amzn')`,
+      ),
+    ).rejects.toThrow(/unique/i);
   });
 });

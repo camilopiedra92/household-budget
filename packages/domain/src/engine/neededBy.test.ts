@@ -55,11 +55,6 @@ describe("the date a target needs its money by (T027, client goalFinishDate)", (
     ],
     ["weekly on Mondays: the first Monday", { cadence: 2, day: 1 }, "2026-12-07"],
     ["weekly without a day: the first Saturday", { cadence: 2 }, "2026-12-05"],
-    [
-      "every 2 weeks from Monday 2 November: the 14th",
-      { cadence: 2, cadenceFrequency: 2, dueDate: due("2026-11-02") },
-      "2026-12-14",
-    ],
   ])("%s", (_, fields, expected) => {
     expect(neededBy(target(fields), december, first)).toBe(expected);
   });

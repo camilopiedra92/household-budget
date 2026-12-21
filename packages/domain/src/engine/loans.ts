@@ -2,7 +2,7 @@ import { stepOf } from "../money/precision.ts";
 import { byId } from "./entryOrder.ts";
 import { money, neg, sum, ZERO, type Money } from "../money/money.ts";
 import { ceilRationalToStep, rational, roundHalfUpToStep } from "../money/rounding.ts";
-import type { PlanFacts, RowOf } from "../ontology/objects.ts";
+import { notImported, type PlanFacts, type RowOf } from "../ontology/objects.ts";
 import {
   addMonths,
   dayIn,
@@ -210,6 +210,7 @@ function entryRow(accountId: string, planId: string, e: UnwrittenEstimate) {
     approved: true,
     debtTransactionType: e.debtTransactionType,
     flagColor: null,
+    ...notImported,
   };
 }
 

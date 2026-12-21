@@ -37,6 +37,14 @@ export interface YnabReader {
   /** YNAB's month figures, Ready to Assign included: the reconciliation's oracle. */
   months(planId: string): Promise<{ months: MonthSummary[]; serverKnowledge: number }>;
   currencyFormat(planId: string): Promise<CurrencyFormat | null>;
+  /**
+   * Every transaction the plan ever held: the list since server knowledge 0 and from 1900-01-01,
+   * which alone returns the imports folded into a match and the deleted transactions (observed
+   * 2026-12-21, R13).
+   */
+  everyTransaction(
+    planId: string,
+  ): Promise<{ transactions: TransactionDetail[]; serverKnowledge: number }>;
 }
 
 /** Reads the token from `local-data/.env` (loaded with `node --env-file`). */
@@ -88,6 +96,17 @@ export function createYnabReader(config: MigrationConfig): YnabReader {
     async months(planId) {
       const response = await call(() => months.getPlanMonths(planId));
       return { months: response.data.months, serverKnowledge: response.data.server_knowledge };
+    },
+    async everyTransaction(planId) {
+      // Without a start date YNAB lists about the last year only (324 of an archived plan's 5,594
+      // rows, observed 2026-12-21); from 1900-01-01 it listed every one.
+      const response = await call(() =>
+        transactions.getTransactions(planId, "1900-01-01", undefined, undefined, 0),
+      );
+      return {
+        transactions: response.data.transactions,
+        serverKnowledge: response.data.server_knowledge,
+      };
     },
     async currencyFormat(planId) {
       return (

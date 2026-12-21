@@ -1,12 +1,12 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { money, sum } from "../money/money.ts";
-import type { PlanFacts, RowOf } from "../ontology/objects.ts";
+import { notImported, type PlanFacts, type RowOf } from "../ontology/objects.ts";
 import { isoDate, yearMonth } from "../time/time.ts";
 import { availableBreakdown, readyToAssignBreakdown } from "./breakdowns.ts";
 import { planFacts } from "./facts-builder.ts";
 import { monthFigures } from "./monthFigures.ts";
-import { cardPlan, cashPlan } from "./plan-arbitraries.ts";
+import { cardPlanAnyAmount, cashPlanAnyAmount } from "./plan-arbitraries.ts";
 
 const today = isoDate("2026-12-14");
 const line = (amount: number) => ({ amount, applies: amount !== 0 });
@@ -34,6 +34,7 @@ describe("Ready to Assign broken down (T022, FR-001, research R13)", () => {
     expect(breakdown).toEqual({
       leftOverFromLastMonth: line(700_000),
       readyToAssignInflows: line(230_000),
+      inflowFromDebtAccounts: line(0),
       cashOverspendingLastMonth: line(-50_000),
       assignedThisMonth: line(-100_000),
       assignedInFuture: line(-40_000),
@@ -47,6 +48,7 @@ describe("Ready to Assign broken down (T022, FR-001, research R13)", () => {
     expect(breakdown).toEqual({
       leftOverFromLastMonth: line(780_000),
       readyToAssignInflows: line(0),
+      inflowFromDebtAccounts: line(0),
       cashOverspendingLastMonth: line(0),
       assignedThisMonth: line(-40_000),
       assignedInFuture: line(0),
@@ -93,6 +95,55 @@ describe("Ready to Assign broken down (T022, FR-001, research R13)", () => {
     expect(readyToAssignBreakdown(monthFigures(card, today), yearMonth("2026-12"))).toMatchObject({
       readyToAssignInflows: line(15_000),
       readyToAssign: 15_000,
+    });
+  });
+});
+
+describe("the inflow from debt accounts line (US8-AS1, C-16 settled by Lab L-118, YR-73)", () => {
+  // A card owing 200 from November's spending, a card owing nothing, a loan and checking.
+  const base = () =>
+    planFacts("2026-11")
+      .account("checking", "checking")
+      .account("owing", "creditCard")
+      .account("clear", "creditCard")
+      .account("loan", "mortgage")
+      .categoryNamed("x")
+      .transaction("owing", "2026-11-05", -200_000, "x");
+  const lines = (facts: PlanFacts) =>
+    readyToAssignBreakdown(monthFigures(facts, today), yearMonth("2026-12"));
+
+  it("holds a cash advance and a payment beyond a card's debt", () => {
+    const advance = base()
+      .transaction("owing", "2026-12-03", -2_180, null, { transferAccountId: "checking" })
+      .transaction("checking", "2026-12-03", 2_180, null, { transferAccountId: "owing" })
+      .build();
+    expect(lines(advance)).toMatchObject({
+      inflowFromDebtAccounts: line(2_180),
+      readyToAssignInflows: line(0),
+    });
+    const beyond = base()
+      .transaction("checking", "2026-12-03", -1_180, null, { transferAccountId: "clear" })
+      .transaction("clear", "2026-12-03", 1_180, null, { transferAccountId: "checking" })
+      .build();
+    expect(lines(beyond)).toMatchObject({
+      inflowFromDebtAccounts: line(1_180),
+      readyToAssignInflows: line(0),
+    });
+  });
+
+  it("leaves a loan draw filed to Ready to Assign on the inflows line, and card income in debt on neither", () => {
+    const draw = base()
+      .transaction("loan", "2026-12-03", -3_180, null, { transferAccountId: "checking" })
+      .transaction("checking", "2026-12-03", 3_180, "rta", { transferAccountId: "loan" })
+      .build();
+    expect(lines(draw)).toMatchObject({
+      inflowFromDebtAccounts: line(0),
+      readyToAssignInflows: line(3_180),
+    });
+    const income = base().transaction("owing", "2026-12-03", 1_180, "rta").build();
+    expect(lines(income)).toMatchObject({
+      inflowFromDebtAccounts: line(0),
+      readyToAssignInflows: line(0),
     });
   });
 });
@@ -171,11 +222,65 @@ describe("a category's available broken down (T023, FR-002, research R13)", () =
   });
 });
 
+describe("a card payment category's lines (US8-AS1, Lab L-118, YR-73)", () => {
+  it("leaves a card-to-card payment out of Funded Spending and a tracking payment out of both", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .account("other", "creditCard")
+      .account("tracking", "otherAsset")
+      .categoryNamed("a")
+      .transaction("checking", "2026-12-01", 100_000, "rta")
+      .assign("a", "2026-12", 10_000)
+      .transaction("card", "2026-12-02", -10_000, "a")
+      .transaction("tracking", "2026-12-05", -1_190, null, { transferAccountId: "card" })
+      .transaction("card", "2026-12-05", 1_190, null, { transferAccountId: "tracking" })
+      .transaction("other", "2026-12-06", -1_290, null, { transferAccountId: "card" })
+      .transaction("card", "2026-12-06", 1_290, null, { transferAccountId: "other" })
+      .transaction("checking", "2026-12-07", -1_390, null, { transferAccountId: "card" })
+      .transaction("card", "2026-12-07", 1_390, null, { transferAccountId: "checking" })
+      .build();
+    const figures = monthFigures(facts, today);
+    const activity = figures.months
+      .find((m) => m.month === "2026-12")
+      ?.categories.get("pay-card")?.activity;
+    expect(availableBreakdown(figures, yearMonth("2026-12"), "pay-card")).toMatchObject({
+      kind: "payment",
+      fundedSpending: (activity ?? 0) + 1_390,
+      paymentsMade: -2_680,
+    });
+  });
+});
+
+describe("a payment held as a split part on the card (YR-56, YR-10)", () => {
+  it("counts a transfer part into the card in Payments Made", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .categoryNamed("a")
+      .transaction("checking", "2026-12-01", 100_000, "rta")
+      .assign("a", "2026-12", 10_000)
+      .transaction("card", "2026-12-02", -10_000, "a")
+      .transaction("checking", "2026-12-05", -3_000, null, { transferAccountId: "card" })
+      .transaction("card", "2026-12-05", 4_000, null, { id: "split" })
+      .split("split", [
+        { amount: 3_000, category: null, transferAccountId: "checking" },
+        { amount: 1_000, category: "a" },
+      ])
+      .build();
+    expect(
+      availableBreakdown(monthFigures(facts, today), yearMonth("2026-12"), "pay-card"),
+    ).toMatchObject({
+      paymentsMade: -3_000,
+    });
+  });
+});
+
 describe("the breakdowns add up (SC-004, research R13)", () => {
   // Card plans gain income filed to Ready to Assign on the cards, which the inflows line carries.
   const withCardIncome = fc
     .tuple(
-      cardPlan,
+      cardPlanAnyAmount,
       fc.array(
         fc.record({
           card: fc.constantFrom("A", "B"),
@@ -204,13 +309,14 @@ describe("the breakdowns add up (SC-004, research R13)", () => {
           approved: true,
           debtTransactionType: null,
           flagColor: null,
+          ...notImported,
         })),
       ],
     }));
 
   it("gives Ready to Assign's lines summing to it, every month", () => {
     fc.assert(
-      fc.property(fc.oneof(cashPlan, withCardIncome), (facts) => {
+      fc.property(fc.oneof(cashPlanAnyAmount, withCardIncome), (facts) => {
         const figures = monthFigures(facts, today);
         for (const { month, readyToAssign } of figures.months) {
           const { readyToAssign: total, ...lines } = readyToAssignBreakdown(figures, month);
@@ -230,7 +336,7 @@ describe("the breakdowns add up (SC-004, research R13)", () => {
 
   it("gives each category's lines summing to its available, every month", () => {
     fc.assert(
-      fc.property(fc.oneof(cashPlan, withCardIncome), (facts) => {
+      fc.property(fc.oneof(cashPlanAnyAmount, withCardIncome), (facts) => {
         const figures = monthFigures(facts, today);
         for (const { month, categories } of figures.months) {
           for (const [id, { available }] of categories) {

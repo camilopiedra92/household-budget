@@ -30,6 +30,9 @@ function state() {
     transferAccountId: account,
     hidden: false,
     kind: "standard" as const,
+    renameOnImport: true,
+    categorization: "history" as const,
+    defaultCategoryId: null,
   });
   return stateOf(
     {
@@ -138,7 +141,8 @@ describe("transfers (FR-015)", () => {
       ],
     });
     expect(
-      split.ok && split.changes.find((c) => c.op === "insert" && c.row["id"] === pair),
+      split.ok &&
+        split.changes.find((c) => c.op === "insert" && "id" in c.row && c.row.id === pair),
     ).toMatchObject({
       row: { approved: false },
     });

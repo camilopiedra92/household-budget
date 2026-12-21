@@ -121,6 +121,7 @@ const read = (plan: Partial<PlanDetail>, serverKnowledge = 8) => ({
   serverKnowledge,
   moneyMovements: [],
   moneyMovementGroups: [],
+  transactionHistory: [],
 });
 
 function stored(): PlanState {
@@ -156,7 +157,7 @@ describe("a later run applies exactly YNAB's differences (T042, FR-023)", () => 
     expect(shape(planToSteps(read(plan), options, again))).toEqual([run]);
     const deleted = { id: id(2), transactions: [{ ...tx(0, -7_000), id: ynabId, deleted: true }] };
     expect(shape(planToSteps(read(deleted as Partial<PlanDetail>), options, again))).toEqual([
-      ["deleteTransaction", { transactionId: derived }],
+      ["deleteTransaction", { transactionId: derived, blockedAt: now }],
       run,
     ]);
   });
@@ -188,7 +189,7 @@ describe("a later run applies exactly YNAB's differences (T042, FR-023)", () => 
         "updateTransaction",
         { transactionId: id(50), amount: -12_000, memo: "más", sideOnly: true },
       ],
-      ["deleteTransaction", { transactionId: id(51) }],
+      ["deleteTransaction", { transactionId: id(51), blockedAt: now }],
       ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 8, ranAt: now }],
     ]);
   });

@@ -4,6 +4,8 @@ import {
   createCategory,
   createCategoryGroup,
   createPlan,
+  freshStart,
+  freshStartCarries,
   isoDate,
   monthFigures,
   recordTransaction,
@@ -12,9 +14,9 @@ import {
   type PlanState,
 } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
-import { applyAction } from "./apply.ts";
+import { applyAction, applyBatch, batchItem } from "./apply.ts";
 import { freshDatabase } from "./testing.ts";
-import { loadPlanFacts, planStateLoader } from "./load.ts";
+import { loadPlanFacts, planStateLoader, readPlanState } from "./load.ts";
 
 /** Synthetic ids only (constitution VII). */
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -92,7 +94,7 @@ async function setup() {
       cleared: "uncleared",
       approved: true,
     });
-  return { database, run, plan, spend };
+  return { database, run, ok, plan, spend };
 }
 
 describe("plans are isolated, and membership is the owner's (US3, T038)", () => {
@@ -176,5 +178,68 @@ describe("plans are isolated, and membership is the owner's (US3, T038)", () => 
     });
     expect((await spend(yen, 301, -11_000)).ok).toBe(true);
     expect((await spend(eur, 302, -10_500)).ok).toBe(true);
+  });
+});
+
+describe("a Fresh Start through the store (T044, US7)", () => {
+  it("writes the new plan, archives the old one, and a later write in the batch sees the old plan only", async () => {
+    const { database, plan } = await setup();
+    const home = await plan(100, "COP");
+    const state = await database.db.transaction((tx) =>
+      load(tx, { operationId: uuid(1), planId: home.planId, actor: ana, input: null }),
+    );
+    const carries = freshStartCarries(state);
+    let n = 900;
+    const ids = Object.fromEntries(carries.rows.map((id) => [id, uuid(n++)]));
+    const input = {
+      newPlanId: uuid(899),
+      name: "Home again",
+      ids,
+      startingBalanceIds: Object.fromEntries(carries.openAccounts.map((id) => [id, uuid(n++)])),
+      startingBalancePayeeId: uuid(n++),
+    };
+    const envelope = (operationId: string, payload: unknown) => ({
+      operationId,
+      planId: home.planId,
+      actor: ana,
+      input: payload,
+    });
+    let seen: PlanState | undefined;
+    const result = await applyBatch(database.db, [
+      batchItem(freshStart, load, envelope(uuid(++op), input)),
+      // The old plan stays fully usable (US7-AS2), in the same batch too.
+      batchItem(
+        recordTransaction,
+        load,
+        envelope(uuid(++op), {
+          transactionId: uuid(898),
+          accountId: home.account,
+          date: "2026-12-10",
+          amount: -1_000,
+          categoryId: home.food,
+          cleared: "uncleared",
+          approved: true,
+        }),
+      ),
+      // What the next Action in the batch is handed: the old plan, as stored.
+      async (tx) => {
+        seen = await load(tx, envelope(uuid(++op), null));
+        return { ok: true, operationId: uuid(op), changes: [] };
+      },
+    ]);
+    expect(result).toMatchObject({ ok: true });
+    expect(seen).toEqual(
+      await database.db.transaction((tx) => load(tx, envelope(uuid(++op), null))),
+    );
+    const archived = await readPlanState(database.db, home.planId);
+    expect(archived.plan.name).toBe("COP (Archived on 2026-12-12)");
+    expect(archived.accounts).toHaveLength(1);
+    expect(archived.transactions.map((t) => t.id)).toEqual([uuid(898)]);
+    const fresh = await readPlanState(database.db, uuid(899));
+    expect(fresh.plan).toMatchObject({ name: "Home again", ownerId: ana, currency: "COP" });
+    expect(fresh.accounts.map((a) => a.id)).toEqual([ids[home.account]]);
+    expect(fresh.transactions).toEqual([
+      expect.objectContaining({ accountId: ids[home.account], amount: 0, cleared: "cleared" }),
+    ]);
   });
 });

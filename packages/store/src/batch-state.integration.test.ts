@@ -6,12 +6,14 @@ import {
   createPlan,
   deleteTransaction,
   moveMoney,
+  planBulkEdit,
   recordMoneyMovement,
   recordTransaction,
   setMonthNote,
   updatePlanSettings,
   updateTransaction,
   type Action,
+  type BulkStep,
   type PlanState,
 } from "@ynab-v2/domain";
 import { describe, expect, it, vi } from "vitest";
@@ -208,5 +210,32 @@ describe("a batch's plan state (SC-006)", () => {
     const result = await applyBatch(database.db, [...setupItems, ...assigns]);
     expect(result.ok).toBe(true);
     expect(sent.filter((sql) => sql.includes('from "transactions"'))).toHaveLength(1);
+  });
+});
+
+describe("a bulk edit (US5, research R9)", () => {
+  it("applies as one batch whose Operations share one group id", async () => {
+    const database = await freshDatabase();
+    await database.client.query("insert into persons (id, display_name) values ($1, 'Ana')", [
+      person,
+    ]);
+    const recorded = [300, 301, 302].map((n) =>
+      step(recordTransaction, tx(n, { approved: false })),
+    );
+    expect((await applyBatch(database.db, [...setupItems, ...recorded])).ok).toBe(true);
+    const groupId = uuid(399);
+    const asBatch = (steps: readonly BulkStep[]) =>
+      steps.map((s) =>
+        s((action, input) => batchItem(action, load, { ...envelope(input), groupId })),
+      );
+    const ids = [uuid(300), uuid(301), uuid(302)];
+    const state = await database.db.transaction((t) => load(t, envelope(null)));
+    const flagged = planBulkEdit(state, ids, { kind: "flag", flagColor: "red" });
+    if ("code" in flagged) throw new Error(flagged.message);
+    expect((await applyBatch(database.db, asBatch(flagged))).ok).toBe(true);
+    const rows = await database.client.query<{ group_id: string | null }>(
+      "select group_id from operations where action = 'updateTransaction'",
+    );
+    expect(rows.rows.map((r) => r.group_id)).toEqual([groupId, groupId, groupId]);
   });
 });

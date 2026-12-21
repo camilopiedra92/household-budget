@@ -27,6 +27,26 @@ export const errorCodes = [
   "autoAssign.changed",
   "reconcile.account",
   "transaction.reconciled",
+  // Feature 003 (contracts/actions.md, New error codes).
+  "import.format",
+  "import.duplicate",
+  "match.account",
+  "match.taken",
+  "match.notImported",
+  "match.partnerUnknown",
+  "transaction.approved",
+  "payee.system",
+  "account.type",
+  "transfer.self",
+  "move.target",
+  "bulk.payeeRename",
+  "bulk.cardPayment",
+  "range.invalid",
+  "undo.changed",
+  "undo.done",
+  "undo.notOwn",
+  "undo.unsupported",
+  "plan.notOwner",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 

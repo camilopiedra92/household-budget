@@ -1,4 +1,12 @@
-import { addMonths, money, neg, scheduleFrequencies, sub, ZERO } from "@ynab-v2/domain";
+import {
+  addMonths,
+  money,
+  neg,
+  notImported,
+  scheduleFrequencies,
+  sub,
+  ZERO,
+} from "@ynab-v2/domain";
 import type { AccountType, IsoDate, Money, PlanFacts, RowOf, YearMonth } from "@ynab-v2/domain";
 import { z } from "zod";
 import { targetKinds } from "../map.ts";
@@ -233,6 +241,7 @@ export function factsFromSync(
       note: null,
       lastReconciledAt: null,
       loanDetails: null,
+      importSettings: null,
     })),
     categoryGroups: entities.be_master_categories.map((g, index) => ({
       id: g.id,
@@ -285,6 +294,7 @@ export function factsFromSync(
       approved: t.accepted,
       debtTransactionType: null,
       flagColor: null,
+      ...notImported,
     })),
     subtransactions: entities.be_subtransactions.map((s) => ({
       id: s.id,

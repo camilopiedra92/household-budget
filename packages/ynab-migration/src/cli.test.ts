@@ -1,7 +1,7 @@
 import { freshDatabase } from "@ynab-v2/store/testing";
 import { RateLimited } from "@ynab-v2/ynab-api";
 import { describe, expect, it } from "vitest";
-import type { MoneyMovement, PlanDetail } from "ynab";
+import type { MoneyMovement, PlanDetail, TransactionDetail } from "ynab";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -27,6 +27,9 @@ function fakeYnab() {
     // The delta's own knowledge, where a test makes YNAB move between the two reads.
     deltaKnowledge: null as number | null,
     failure: null as Error | null,
+    /** What YNAB's list since server knowledge 0 adds: matched partners, deleted rows. */
+    history: [] as TransactionDetail[],
+    historyKnowledge: null as number | null,
   };
   const reader: YnabReader = {
     plan: (_planId, knowledge) => {
@@ -47,6 +50,11 @@ function fakeYnab() {
         serverKnowledge: state.knowledge,
       } as unknown as Awaited<ReturnType<YnabReader["months"]>>),
     currencyFormat: () => Promise.resolve(state.full.currency_format ?? null),
+    everyTransaction: () =>
+      Promise.resolve({
+        transactions: state.history,
+        serverKnowledge: state.historyKnowledge ?? state.knowledge,
+      }),
   };
   return { state, reader };
 }
@@ -155,6 +163,82 @@ describe("pnpm migrate (T043, contracts/migration-cli.md)", () => {
     expect(await query("select server_knowledge from migration_sources")).toEqual([
       { server_knowledge: 7 },
     ]);
+  });
+
+  it("carries YNAB's deleted imports, read with the plan (R13)", async () => {
+    const { ynab, run, query } = await setup();
+    ynab.state.history = [
+      tx(61, 30, -5_000, { import_id: "YNAB:-5000:2026-11-02:1", deleted: true }),
+    ] as unknown as TransactionDetail[];
+    expect((await run()).code).toBe(0);
+    expect(await query("select import_id from blocked_import_ids")).toEqual([
+      { import_id: "YNAB:-5000:2026-11-02:1" },
+    ]);
+  });
+
+  // Matches and unmatches a member makes in YNAB between two runs, through the store's unique
+  // and foreign keys (re-check of the US9 review).
+  const later = "YNAB:-4000:2026-11-05:1";
+  const entered = tx(75, 31, -4_000);
+  const theImport = tx(70, 31, -4_000, { import_id: later, approved: false });
+  const withRows = (p: PlanDetail, rows: object[]) =>
+    ({ ...p, transactions: [...(p.transactions ?? []), ...rows] }) as unknown as PlanDetail;
+
+  it.each([
+    ["sends the import deleted", true],
+    ["leaves the import out", false],
+  ])(
+    "folds an import matched by file since the last run, both rows carrying its id, when the delta %s",
+    async (_n, sent) => {
+      const { ynab, run, query } = await setup();
+      const base = ynab.state.full;
+      ynab.state.full = withRows(base, [entered, theImport]);
+      expect((await run()).code).toBe(0);
+      ynab.state.knowledge = 8;
+      const matched = { ...entered, import_id: later, matched_transaction_id: id(70) };
+      const partner = { ...theImport, matched_transaction_id: id(75), deleted: sent };
+      ynab.state.full = withRows(base, [matched]);
+      ynab.state.delta = {
+        id: planId,
+        transactions: sent ? [matched, partner] : [matched],
+      } as unknown as PlanDetail;
+      ynab.state.history = [partner] as unknown as TransactionDetail[];
+      const again = await run({});
+      expect(again.stderr).toBe("");
+      expect(again.code).toBe(0);
+      expect(await query(`select id from transactions where id = '${id(70)}'`)).toEqual([]);
+      expect(await query("select id, transaction_id from matched_partners")).toEqual([
+        { id: id(70), transaction_id: id(75) },
+      ]);
+      expect(await query("select import_id from blocked_import_ids")).toEqual([]);
+    },
+  );
+
+  it("blocks an import a member unmatched and then deleted since the last run (R3)", async () => {
+    const { ynab, run, query } = await setup();
+    const base = ynab.state.full;
+    const matched = { ...entered, import_id: later, matched_transaction_id: id(70) };
+    const partner = { ...theImport, matched_transaction_id: id(75), deleted: true };
+    ynab.state.full = withRows(base, [matched]);
+    ynab.state.history = [partner] as unknown as TransactionDetail[];
+    expect((await run()).code).toBe(0);
+    ynab.state.knowledge = 8;
+    const deleted = { ...theImport, deleted: true };
+    ynab.state.full = withRows(base, [entered]);
+    ynab.state.delta = { id: planId, transactions: [entered, deleted] } as unknown as PlanDetail;
+    ynab.state.history = [deleted] as unknown as TransactionDetail[];
+    expect((await run({})).code).toBe(0);
+    expect(await query("select id from matched_partners")).toEqual([]);
+    expect(await query("select import_id from blocked_import_ids")).toEqual([{ import_id: later }]);
+  });
+
+  it("refuses a run whose history was read at another server knowledge, writing nothing", async () => {
+    const { ynab, run, query } = await setup();
+    ynab.state.historyKnowledge = 8;
+    const result = await run();
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(/changed while the plan was read.*run again/);
+    expect(await query("select id from plans")).toEqual([]);
   });
 
   it("leaves the plan and its server knowledge as they were when an Action is refused (US2-AS5)", async () => {
@@ -306,6 +390,53 @@ describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
       { reader: ynab.reader, db, clock: () => now },
     );
     expect(result.stdout.split("\n")).toContain("2026-11, Age of Money, ageOfMoney, 12, none");
+  });
+
+  const rulesLine =
+    "rules: 0 implied (YNAB's API publishes no CONTAINS rule, hand-made IS rule or \"don't rename\" setting: copy them from Manage Payees at cutover)";
+
+  it("prints the unread partners and the implied rules beside the differences (R13)", async () => {
+    const { ynab, run, db } = await setup();
+    await run();
+    const result = await reconcileCommand(
+      { ynabPlanId: planId, exportDir: await exportFolder(7) },
+      { reader: ynab.reader, db, clock: () => now },
+    );
+    expect(result.stdout.split("\n")).toEqual(
+      expect.arrayContaining(["partners: 0 unread", rulesLine]),
+    );
+  });
+
+  it("refuses to judge when YNAB's history moved since the export (exit 3)", async () => {
+    const { ynab, run, db } = await setup();
+    await run();
+    ynab.state.historyKnowledge = 8;
+    const result = await reconcileCommand(
+      { ynabPlanId: planId, exportDir: await exportFolder(7) },
+      { reader: ynab.reader, db, clock: () => now },
+    );
+    expect(result.code).toBe(3);
+    expect(result.stderr).toMatch(/changed since the export/);
+  });
+
+  it("re-sends every import id with --resend-imports, and prints what it would create (US9-AS2)", async () => {
+    const { ynab, run, db } = await setup();
+    await run();
+    // A deleted import YNAB lists only after the migration ran: nothing blocks it here.
+    ynab.state.history = [
+      tx(61, 30, -5_000, { import_id: "YNAB:-5000:2026-11-02:1", deleted: true }),
+    ] as unknown as TransactionDetail[];
+    const result = await reconcileCommand(
+      { ynabPlanId: planId, exportDir: await exportFolder(7), resendImports: true },
+      { reader: ynab.reader, db, clock: () => now },
+    );
+    expect(result.stdout.split("\n")).toEqual(
+      expect.arrayContaining([
+        `2026-11, import ${id(30)} YNAB:-5000:2026-11-02:1, resent, duplicate, created`,
+        "imports resent: 1",
+      ]),
+    );
+    expect(result.code).toBe(1);
   });
 
   it("prints one line per difference and their total, and exits 1 (US2-AS6)", async () => {

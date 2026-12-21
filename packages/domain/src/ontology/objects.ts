@@ -104,8 +104,19 @@ export const scheduleFrequencies = [
   "everyOtherYear",
 ] as const;
 
-/** A payee's role: YNAB's own Starting Balance and Reconciliation Balance Adjustment payees. */
-export const payeeKinds = ["standard", "startingBalance", "reconciliationAdjustment"] as const;
+/** A payee's categorisation setting, as Manage Payees offers it (R6, L-109). */
+export const payeeCategorizations = ["history", "chosen", "off"] as const;
+
+/**
+ * A payee's role: YNAB's own Starting Balance, Reconciliation Balance Adjustment and Manual
+ * Balance Adjustment payees, the last for closing an account with a balance (research R8).
+ */
+export const payeeKinds = [
+  "standard",
+  "startingBalance",
+  "reconciliationAdjustment",
+  "manualBalanceAdjustment",
+] as const;
 export type PayeeKind = (typeof payeeKinds)[number];
 
 /** YNAB's goal_type NEED, TB, TBD, MF and DEBT (data-model Target, research R2). */
@@ -116,6 +127,42 @@ export const targetKinds = [
   "monthlySavings",
   "debtPayment",
 ] as const;
+
+/**
+ * The file import settings YNAB's dialog remembers per account ("Remember setting for this
+ * account", "File-Based Import: A Guide", https://support.ynab.com/en_us/file-based-import-a-guide-Bkj4Sszyo;
+ * research R15): for CSV, the columns and date format (the amount format is the plan's own); for
+ * OFX, QFX and QIF, the options; QIF adds its date order. One set per format, the last used.
+ */
+const column = z.number().int().min(0);
+const fileOptions = z.object({
+  importMemos: z.boolean(),
+  swapPayeeMemo: z.boolean(),
+  swapInflowOutflow: z.boolean(),
+});
+export const importFormatSettings = {
+  csv: z
+    .object({
+      date: column,
+      payee: column.optional(),
+      memo: column.optional(),
+      outflow: column.optional(),
+      inflow: column.optional(),
+      header: z.boolean(),
+      swapInflowOutflow: z.boolean(),
+      dateFormat: z.string().min(1),
+    })
+    .refine((m) => m.outflow !== undefined || m.inflow !== undefined, {
+      error: "a column holds the amount",
+    }),
+  ofx: fileOptions,
+  qif: fileOptions.extend({ dateOrder: z.enum(["MDY", "DMY"]) }),
+} as const;
+const importSettings = z.object({
+  csv: importFormatSettings.csv.optional(),
+  ofx: importFormatSettings.ofx.optional(),
+  qif: importFormatSettings.qif.optional(),
+});
 
 const currencyFormat = z.object({
   isoCode: z.string().min(1),
@@ -134,6 +181,33 @@ const loanDetails = z.object({
   interestRates: datedSeries(z.int()),
   minimumPayments: datedSeries(f.money().schema),
   escrowAmounts: datedSeries(f.money().schema),
+});
+
+export const clearedStates = ["uncleared", "cleared", "reconciled"] as const;
+
+/** YNAB's `import_id`: at most 36 characters, unique per account (api.ynab.com). */
+const importIdField = optional({ ...f.text(), schema: z.string().min(1).max(36) });
+
+/** An imported row as it was when matched, re-created when unmatched (data-model MatchedPartner). */
+const matchedFields = z.object({
+  date: f.date().schema,
+  amount: f.money().schema,
+  payeeId: optional(f.ref("Payee")).schema,
+  categoryId: optional(f.ref("Category")).schema,
+  memo: optional(f.text()).schema,
+  cleared: f.enum(clearedStates).schema,
+  approved: f.bool().schema,
+  flagColor: optional(f.enum(flagColors)).schema,
+  importId: importIdField.schema,
+  importPayeeName: optional(f.text()).schema,
+  importPayeeNameOriginal: optional(f.text()).schema,
+});
+
+/** What a match changed on the live transaction, restored when unmatched (FR-005, L-107). */
+const enteredBefore = z.object({
+  amount: f.money().schema,
+  cleared: f.enum(clearedStates).schema,
+  approved: f.bool().schema,
 });
 
 export const objectTypes = {
@@ -170,6 +244,8 @@ export const objectTypes = {
       note: optional(f.text()),
       lastReconciledAt: optional(f.timestamp()),
       loanDetails: optional(f.json(loanDetails)),
+      /** The last file mapping and options used for this account (research R15). */
+      importSettings: optional(f.json(importSettings)),
     },
     {
       // data-model Account.name: unique among open accounts in the plan.
@@ -195,7 +271,17 @@ export const objectTypes = {
       name: f.text(),
       hidden: f.bool(),
       sortOrder: f.int(),
-      kind: f.enum(["standard", "readyToAssignInflow", "uncategorized", "creditCardPayment"]),
+      /**
+       * `creditCardInterest`: YNAB's undeletable Credit Card Interest category, one per plan, created
+       * the first time a card transaction uses it (research R15; Lab L-110).
+       */
+      kind: f.enum([
+        "standard",
+        "readyToAssignInflow",
+        "uncategorized",
+        "creditCardPayment",
+        "creditCardInterest",
+      ]),
       linkedAccountId: optional(f.ref("Account")),
       note: optional(f.text()),
       /**
@@ -206,8 +292,12 @@ export const objectTypes = {
     },
     {
       unique: [
-        // data-model Category.kind: one Ready to Assign inflow and one Uncategorized per plan.
-        { fields: ["planId", "kind"], when: { kind: ["readyToAssignInflow", "uncategorized"] } },
+        // data-model Category.kind: one Ready to Assign inflow, one Uncategorized and at most one
+        // Credit Card Interest per plan (L-110).
+        {
+          fields: ["planId", "kind"],
+          when: { kind: ["readyToAssignInflow", "uncategorized", "creditCardInterest"] },
+        },
         // FR-006: exactly one payment category per credit card or line of credit.
         { fields: ["linkedAccountId"], when: { kind: ["creditCardPayment"] } },
       ],
@@ -262,44 +352,103 @@ export const objectTypes = {
        * and the reconciliation adjustment's payee. Any other payee is standard.
        */
       kind: f.enum(payeeKinds),
+      /** False marks "don't rename as": imports of its name keep it, and no rule is made (R5). */
+      renameOnImport: f.bool(),
+      /**
+       * How a new transaction of the payee is categorised (R6, L-109): `history` follows the
+       * category last entered or edited with it, `chosen` keeps the member's, `off` gives none.
+       */
+      categorization: f.enum(payeeCategorizations),
+      /** The category `history` last wrote or `chosen` holds; a fact, as entry order is (R6). */
+      defaultCategoryId: optional(f.ref("Category")),
     },
     {
       // One of each of YNAB's own payees per plan.
       unique: [
         {
           fields: ["planId", "kind"],
-          when: { kind: ["startingBalance", "reconciliationAdjustment"] },
+          when: {
+            kind: ["startingBalance", "reconciliationAdjustment", "manualBalanceAdjustment"],
+          },
         },
       ],
     },
   ),
-  Transaction: objectType("Transaction", {
-    id: f.id(),
-    planId: f.ref("Plan"),
-    accountId: f.ref("Account"),
-    date: f.date(),
-    amount: f.money(),
-    payeeId: optional(f.ref("Payee")),
-    categoryId: optional(f.ref("Category")),
-    transferAccountId: optional(f.ref("Account")),
-    transferTransactionId: optional(f.ref("Transaction")),
-    memo: optional(f.text()),
-    cleared: f.enum(["uncleared", "cleared", "reconciled"]),
-    approved: f.bool(),
-    debtTransactionType: optional(
-      f.enum([
-        "payment",
-        "refund",
-        "fee",
-        "interest",
-        "escrow",
-        "balanceAdjustment",
-        "credit",
-        "charge",
-      ]),
-    ),
-    flagColor: optional(f.enum(flagColors)),
-  }),
+  PayeeRenameRule: objectType(
+    "PayeeRenameRule",
+    {
+      id: f.id(),
+      planId: f.ref("Plan"),
+      payeeId: f.ref("Payee"),
+      operator: f.enum(["is", "contains"]),
+      operand: f.text(),
+      /** The operand as rules compare it (lower-cased, `foldText`), so the store's uniqueness agrees (R15). */
+      operandKey: f.text(),
+    },
+    { unique: [{ fields: ["payeeId", "operator", "operandKey"] }] },
+  ),
+  Transaction: objectType(
+    "Transaction",
+    {
+      id: f.id(),
+      planId: f.ref("Plan"),
+      accountId: f.ref("Account"),
+      date: f.date(),
+      amount: f.money(),
+      payeeId: optional(f.ref("Payee")),
+      categoryId: optional(f.ref("Category")),
+      transferAccountId: optional(f.ref("Account")),
+      transferTransactionId: optional(f.ref("Transaction")),
+      memo: optional(f.text()),
+      cleared: f.enum(clearedStates),
+      approved: f.bool(),
+      debtTransactionType: optional(
+        f.enum([
+          "payment",
+          "refund",
+          "fee",
+          "interest",
+          "escrow",
+          "balanceAdjustment",
+          "credit",
+          "charge",
+        ]),
+      ),
+      flagColor: optional(f.enum(flagColors)),
+      importId: importIdField,
+      /** The payee text as imported, before renaming rules (YNAB's `import_payee_name`). */
+      importPayeeName: optional(f.text()),
+      /** The statement's original text (YNAB's `import_payee_name_original`). */
+      importPayeeNameOriginal: optional(f.text()),
+      /** The import this transaction was matched with (YNAB's `matched_transaction_id`, R4). */
+      matchedTransactionId: optional(f.id()),
+    },
+    { unique: [{ fields: ["accountId", "importId"] }] },
+  ),
+  /** An import id that a rejection or deletion keeps from being imported again (R3). */
+  BlockedImportId: objectType(
+    "BlockedImportId",
+    {
+      planId: f.ref("Plan"),
+      accountId: f.ref("Account"),
+      importId: { ...f.text(), schema: z.string().min(1).max(36) },
+      blockedAt: f.timestamp(),
+    },
+    { key: ["accountId", "importId"] },
+  ),
+  /** The imported row a match folded into a live transaction, kept so unmatching restores it (R4). */
+  MatchedPartner: objectType(
+    "MatchedPartner",
+    {
+      id: f.id(),
+      planId: f.ref("Plan"),
+      transactionId: f.ref("Transaction"),
+      fields: f.json(matchedFields),
+      /** Null for a migrated match: YNAB's API does not publish it (R13, YR-86). */
+      enteredBefore: optional(f.json(enteredBefore)),
+    },
+    { unique: [{ fields: ["transactionId"] }] },
+  ),
   Subtransaction: objectType("Subtransaction", {
     id: f.id(),
     transactionId: f.ref("Transaction"),
@@ -374,16 +523,30 @@ export const objectTypes = {
       key: ["planId", "month"],
     },
   ),
-  Operation: objectType("Operation", {
-    id: f.id(),
-    /** None for an Action on no plan, such as createPerson. */
-    planId: optional(f.ref("Plan")),
-    action: f.text(),
-    actor: f.text(),
-    input: f.json(z.unknown()),
-    changes: f.json(z.unknown()),
-    appliedAt: f.timestamp(),
-  }),
+  Operation: objectType(
+    "Operation",
+    {
+      id: f.id(),
+      /** None for an Action on no plan, such as createPerson. */
+      planId: optional(f.ref("Plan")),
+      action: f.text(),
+      actor: f.text(),
+      input: f.json(z.unknown()),
+      changes: f.json(z.unknown()),
+      appliedAt: f.timestamp(),
+      /** Shared by the Operations of one bulk step, so they undo as one (R9, R10). */
+      groupId: optional(f.id()),
+      /** The operation or group this Operation reversed (R10). */
+      undoes: optional(f.id()),
+      /**
+       * Its place among the plan's Operations, 1 up, assigned under the plan's lock: the order an
+       * undo takes a group back in, which appliedAt's clock cannot give within one batch (R10).
+       * None for an Action on no plan, and for Operations recorded before it existed.
+       */
+      sequence: optional(f.int()),
+    },
+    { unique: [{ fields: ["planId", "sequence"] }] },
+  ),
   MigrationSource: objectType(
     "MigrationSource",
     {
@@ -397,6 +560,14 @@ export const objectTypes = {
 } as const;
 
 export type ObjectTypeName = keyof typeof objectTypes;
+
+/** The import fields of a transaction no import created (data-model Transaction). */
+export const notImported = {
+  importId: null,
+  importPayeeName: null,
+  importPayeeNameOriginal: null,
+  matchedTransactionId: null,
+} as const;
 
 /** The whole-row validator of an Object Type, derived from its field declarations. */
 export function schemaOf(name: ObjectTypeName): z.ZodObject {
@@ -452,6 +623,12 @@ export interface PlanState extends PlanFacts {
   readonly migrationSource: RowOf<"MigrationSource"> | null;
   /** The plan's members besides its owner, who is implicit (data-model PlanMember). */
   readonly members: readonly RowOf<"PlanMember">[];
+  /** The payees' renaming rules (data-model PayeeRenameRule). */
+  readonly payeeRenameRules: readonly RowOf<"PayeeRenameRule">[];
+  /** Import ids a rejection or deletion blocked, per account (data-model BlockedImportId). */
+  readonly blockedImportIds: readonly RowOf<"BlockedImportId">[];
+  /** Imported rows folded into live transactions by a match (data-model MatchedPartner). */
+  readonly matchedPartners: readonly RowOf<"MatchedPartner">[];
   /** Today in the plan's time zone (FR-014), supplied by the caller; the domain reads no clock. */
   readonly today: IsoDate;
   /**

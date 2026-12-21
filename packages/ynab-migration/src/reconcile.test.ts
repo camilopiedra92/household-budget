@@ -1,13 +1,18 @@
-import { isoDate, monthFigures, type PlanFacts } from "@ynab-v2/domain";
+import { isoDate, money, monthFigures, type PlanFacts, type PlanState } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
 import { applySteps } from "./in-memory-plan.ts";
 import { planToSteps } from "./map.ts";
-import type { PlanDetail } from "ynab";
+import type { PlanDetail, TransactionDetail } from "ynab";
 import {
   compareExport,
   compareFacts,
+  compareImports,
+  comparePartners,
   comparePublished,
+  compareReports,
+  type ReportReading,
   parseCsv,
+  resendImports,
   type ExportFiles,
 } from "./reconcile.ts";
 import { category, id, month, names, part, richPlan, tx } from "./ynab-fixtures.ts";
@@ -33,7 +38,13 @@ function facts(): PlanFacts {
   const { p, movements } = richPlan();
   p.currency_format = currencyFormat;
   const steps = planToSteps(
-    { plan: p, serverKnowledge: 7, moneyMovements: movements, moneyMovementGroups: [] },
+    {
+      plan: p,
+      serverKnowledge: 7,
+      moneyMovements: movements,
+      moneyMovementGroups: [],
+      transactionHistory: [],
+    },
     { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
   );
   return applySteps(steps, `migration:ynab:${id(1)}`, "2026-11-20");
@@ -385,6 +396,7 @@ describe("compareFacts: every transaction and part against YNAB's read (FR-025, 
           serverKnowledge: 7,
           moneyMovements: richPlan().movements,
           moneyMovementGroups: [],
+          transactionHistory: [],
         },
         { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
       ),
@@ -526,6 +538,7 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
           serverKnowledge: 7,
           moneyMovements: richPlan().movements,
           moneyMovementGroups: [],
+          transactionHistory: [],
         },
         { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
       ),
@@ -982,5 +995,494 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
         ours: "-10000",
       },
     ]);
+  });
+});
+
+/**
+ * One import compared with YNAB's (T016, SC-002): the same rows imported in the Lab plan and in
+ * a plan migrated from it, paired by account and import id. Payees are compared by name, each
+ * side creating its own; a match by the entered transaction the import folded into.
+ */
+describe("compareImports: an import against YNAB's (T016, SC-002)", () => {
+  const account = id(31);
+  const entered = new Set([id(51)]);
+  const ours = (): PlanFacts => {
+    const f = facts();
+    return {
+      ...f,
+      payees: [
+        ...f.payees,
+        {
+          id: id(900),
+          planId: f.plan.id,
+          name: "Kiosk",
+          transferAccountId: null,
+          hidden: false,
+          kind: "standard",
+          renameOnImport: true,
+          categorization: "history",
+          defaultCategoryId: null,
+        },
+      ],
+      transactions: [
+        ...f.transactions.map((t) =>
+          t.id === id(51)
+            ? {
+                ...t,
+                importId: "bank-1",
+                importPayeeName: "Shop",
+                importPayeeNameOriginal: "SHOP 1",
+                matchedTransactionId: id(901),
+              }
+            : t,
+        ),
+        {
+          id: id(902),
+          planId: f.plan.id,
+          accountId: account,
+          date: isoDate("2026-11-06"),
+          amount: money(-7_000),
+          payeeId: id(900),
+          categoryId: null,
+          transferAccountId: null,
+          transferTransactionId: null,
+          memo: null,
+          cleared: "cleared",
+          approved: false,
+          debtTransactionType: null,
+          flagColor: null,
+          importId: "YNAB:-7000:2026-11-06:1",
+          importPayeeName: "Kiosk",
+          importPayeeNameOriginal: "KIOSK",
+          matchedTransactionId: null,
+        },
+      ],
+    };
+  };
+  const ynab = (
+    edit: (t: Record<string, unknown>) => Record<string, unknown> = (t) => t,
+  ): PlanDetail => {
+    const p = richPlan().p;
+    return {
+      ...p,
+      payees: [
+        ...(p.payees ?? []),
+        { id: "ynab-payee", name: "Kiosk", transfer_account_id: null, deleted: false },
+      ],
+      transactions: [
+        ...(p.transactions ?? []).map((t) =>
+          t.id === id(51)
+            ? {
+                ...t,
+                import_id: "bank-1",
+                import_payee_name: "Shop",
+                import_payee_name_original: "SHOP 1",
+                matched_transaction_id: "ynab-hidden",
+              }
+            : t,
+        ),
+        edit(
+          tx(903, 31, -7_000, {
+            date: "2026-11-06",
+            payee_id: "ynab-payee",
+            approved: false,
+            import_id: "YNAB:-7000:2026-11-06:1",
+            import_payee_name: "Kiosk",
+            import_payee_name_original: "KIOSK",
+          }),
+        ),
+      ],
+    } as PlanDetail;
+  };
+
+  it("finds no difference when every imported field and match is YNAB's", () => {
+    expect(compareImports(ours(), ynab(), account, entered)).toEqual([]);
+  });
+
+  it("names a differing field, and an import only one side holds", () => {
+    const read = ynab((t) => ({ ...t, approved: true, import_id: "YNAB:-7000:2026-11-06:2" }));
+    expect(compareImports(ours(), read, account, entered)).toEqual([
+      {
+        month: "2026-11",
+        subject: `import ${account} YNAB:-7000:2026-11-06:2`,
+        figure: "import",
+        ynab: "present",
+        ours: "missing",
+      },
+      {
+        month: "2026-11",
+        subject: `import ${account} YNAB:-7000:2026-11-06:1`,
+        figure: "import",
+        ynab: "missing",
+        ours: "present",
+      },
+    ]);
+    const approved = ynab((t) => ({ ...t, approved: true }));
+    expect(compareImports(ours(), approved, account, entered)).toEqual([
+      {
+        month: "2026-11",
+        subject: `import ${account} YNAB:-7000:2026-11-06:1`,
+        figure: "approved",
+        ynab: "true",
+        ours: "false",
+      },
+    ]);
+  });
+
+  it("pairs an API match, whose live row shows no import id, by the entered transaction (L-122)", () => {
+    const withoutId = (f: PlanFacts): PlanFacts => ({
+      ...f,
+      transactions: f.transactions.map((t) => (t.id === id(51) ? { ...t, importId: null } : t)),
+    });
+    const read = (name: string): PlanDetail => {
+      const p = ynab();
+      return {
+        ...p,
+        transactions: (p.transactions ?? []).map((t) =>
+          t.id === id(51) ? { ...t, import_id: null, import_payee_name: name } : t,
+        ),
+      };
+    };
+    expect(compareImports(withoutId(ours()), read("Shop"), account, entered)).toEqual([]);
+    expect(compareImports(withoutId(ours()), read("Other"), account, entered)).toEqual([
+      {
+        month: "2026-11",
+        subject: `match ${account} ${id(51)}`,
+        figure: "importPayeeName",
+        ynab: "Other",
+        ours: "Shop",
+      },
+    ]);
+  });
+});
+
+describe("compareReports (T022, SC-003, L-121)", () => {
+  // richPlan in November 2026: +2,000.00 from the shop to Ready to Assign on Checking; −80.00 of
+  // food on the card; −50.00 from Checking to the card; −30.00 of food split on Checking.
+  const today = isoDate("2026-11-20");
+  const readings = (): ReportReading[] => [
+    {
+      report: "incomeVsExpense",
+      preset: "thisMonth",
+      csv: [
+        '"Category","Nov 2026","Average","Total"',
+        '"All Income Sources",2000.00,2000.00,2000.00',
+        `"${names.shop}",2000.00,2000.00,2000.00`,
+        '"Total Income",2000.00,2000.00,2000.00',
+        '"Uncategorized Transactions",0.00,0.00,0.00',
+        `"${names.group}",-110.00,-110.00,-110.00`,
+        `"${names.food}",-110.00,-110.00,-110.00`,
+        '"Total Expenses",-110.00,-110.00,-110.00',
+        '"Net Income",1890.00,1890.00,1890.00',
+      ].join("\r\n"),
+    },
+    {
+      report: "spendingBreakdown",
+      preset: "last3",
+      csv: [
+        '\uFEFF"Category Group","Category","Nov 2026","Average","Total"',
+        `"${names.group}","${names.food}",-110.00,-110.00,-110.00`,
+        // A row with nothing in it, which YNAB may list and ours leaves out: not a difference.
+        '"Other","Idle",0.00,0.00,0.00',
+      ].join("\n"),
+    },
+    {
+      report: "spendingTrends",
+      preset: "allDates",
+      csv: [
+        '"Category Group","Category","Nov 2026","Average","Total"',
+        `"${names.group}","${names.food}",-110.00,-110.00,-110.00`,
+      ].join("\n"),
+    },
+    {
+      report: "netWorth",
+      preset: "thisMonth",
+      csv: [
+        '"Account","Nov 2026"',
+        '"Checking",1920.00',
+        `"${names.card}",-30.00`,
+        '"Home loan",',
+        '"Net Worth",1890.00',
+      ].join("\n"),
+    },
+  ];
+
+  it("reports no difference when every report equals its reading (SC-003)", () => {
+    expect(compareReports(facts(), readings(), today)).toEqual([]);
+  });
+
+  it("reports a differing cell by report, range, row and column, and a row one side lacks", () => {
+    const changed = readings().map((r) =>
+      r.report === "incomeVsExpense"
+        ? { ...r, csv: r.csv.replace('"Net Income",1890.00', '"Net Income",1891.00') }
+        : r.report === "netWorth"
+          ? { ...r, csv: `${r.csv}\n"Savings",5.00` }
+          : r,
+    );
+    expect(compareReports(facts(), changed, today)).toEqual([
+      {
+        month: "2026-11",
+        subject: "Net Income",
+        figure: "incomeVsExpense thisMonth",
+        ynab: "1891.000",
+        ours: "1890.000",
+      },
+      {
+        month: "",
+        subject: "Savings",
+        figure: "netWorth thisMonth",
+        ynab: "present",
+        ours: "missing",
+      },
+    ]);
+  });
+
+  it("matches a cell YNAB shows at the plan's step, a tie either way (YR-80)", () => {
+    // −0.005 more food on the card: food −110.005 and net income 1,889.995, each a tie at the cent,
+    // which YNAB's display rounds either way (L-121: 1.075 shown 1.07, −1,683.505 shown −1,683.51).
+    const base = facts();
+    const offStep: PlanFacts = {
+      ...base,
+      transactions: [
+        ...base.transactions,
+        ...base.transactions
+          .filter((t) => t.amount === -80_000)
+          .map((t) => ({ ...t, id: id(99), amount: money(-5) })),
+      ],
+    };
+    const shown = (food: string, net: string): ReportReading[] =>
+      readings()
+        .filter((r) => r.report === "incomeVsExpense")
+        .map((r) => ({ ...r, csv: r.csv.replaceAll("-110.00", food).replaceAll("1890.00", net) }));
+    expect(compareReports(offStep, shown("-110.00", "1890.00"), today)).toEqual([]);
+    expect(compareReports(offStep, shown("-110.01", "1889.99"), today)).toEqual([]);
+    expect(
+      compareReports(offStep, shown("-110.02", "1890.00"), today).map((d) => [d.subject, d.month]),
+    ).toEqual(
+      [names.group, names.food, "Total Expenses"].flatMap((row) => [
+        [row, "2026-11"],
+        [row, "average"],
+        [row, "total"],
+      ]),
+    );
+  });
+});
+
+describe("the imports a migration carries (T048, US9, research R13)", () => {
+  const importId = "YNAB:-80000:2026-11-05:1";
+  const deletedImport = "YNAB:-5000:2026-11-02:1";
+  /** The rich plan with its card spending imported and matched, and a deleted import. */
+  const ynab = () => {
+    const { p, movements } = richPlan();
+    p.transactions = (p.transactions ?? []).map((t) =>
+      t.id === id(51)
+        ? {
+            ...t,
+            import_id: importId,
+            import_payee_name: "SHOP 77",
+            matched_transaction_id: id(60),
+          }
+        : t,
+    );
+    const history = [
+      tx(60, 31, -80_000, {
+        date: "2026-11-06",
+        cleared: "uncleared",
+        approved: false,
+        import_id: importId,
+        import_payee_name: "SHOP 77",
+        matched_transaction_id: id(51),
+        deleted: true,
+      }),
+      tx(61, 30, -5_000, { import_id: deletedImport, deleted: true }),
+    ] as unknown as TransactionDetail[];
+    return { p, movements, history };
+  };
+  const migrated = (withHistory = true) => {
+    const { p, movements, history } = ynab();
+    return applySteps(
+      planToSteps(
+        {
+          plan: p,
+          serverKnowledge: 7,
+          moneyMovements: movements,
+          moneyMovementGroups: [],
+          transactionHistory: withHistory ? history : [],
+        },
+        { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
+      ),
+      `migration:ynab:${id(1)}`,
+      "2026-11-20",
+    );
+  };
+
+  it("compares every import field, the match included (US9-AS1)", () => {
+    const { p } = ynab();
+    expect(compareFacts(migrated(), p)).toEqual([]);
+    const renamed = {
+      ...p,
+      transactions: (p.transactions ?? []).map((t) =>
+        t.id === id(51) ? { ...t, import_payee_name: "SHOP 78" } : t,
+      ),
+    } as PlanDetail;
+    expect(compareFacts(migrated(), renamed)).toEqual([
+      {
+        month: "2026-11",
+        subject: `transaction ${id(51)}`,
+        figure: "importPayeeName",
+        ynab: "SHOP 78",
+        ours: "SHOP 77",
+      },
+    ]);
+  });
+
+  it("compares each match's partner, and counts the ones YNAB did not return (R13)", () => {
+    const { p, history } = ynab();
+    expect(comparePartners(migrated(), p, history)).toEqual({ differences: [], unread: 0 });
+    const moved = history.map((h) => (h.id === id(60) ? { ...h, date: "2026-11-07" } : h));
+    expect(comparePartners(migrated(), p, moved).differences).toEqual([
+      {
+        month: "2026-11",
+        subject: `partner ${id(60)}`,
+        figure: "date",
+        ynab: "2026-11-07",
+        ours: "2026-11-06",
+      },
+    ]);
+    expect(comparePartners(migrated(false), p, history).differences).toEqual([
+      {
+        month: "2026-11",
+        subject: `partner ${id(60)}`,
+        figure: "partner",
+        ynab: "present",
+        ours: "missing",
+      },
+    ]);
+    expect(comparePartners(migrated(false), p, [])).toEqual({ differences: [], unread: 1 });
+    // A payee the plan does not hold is carried as none (YR-86, kept ours): no difference.
+    const unlisted = history.map((h) => (h.id === id(60) ? { ...h, payee_id: id(199) } : h));
+    const { movements } = ynab();
+    const carried = applySteps(
+      planToSteps(
+        {
+          plan: p,
+          serverKnowledge: 7,
+          moneyMovements: movements,
+          moneyMovementGroups: [],
+          transactionHistory: unlisted,
+        },
+        { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
+      ),
+      `migration:ynab:${id(1)}`,
+      "2026-11-20",
+    );
+    expect(comparePartners(carried, p, unlisted).differences).toEqual([]);
+    // A row that names another transaction is not this match's partner.
+    const elsewhere = history.map((h) =>
+      h.id === id(60) ? { ...h, matched_transaction_id: id(99) } : h,
+    );
+    expect(comparePartners(migrated(), p, elsewhere)).toEqual({
+      differences: [
+        {
+          month: "2026-11",
+          subject: `partner ${id(60)}`,
+          figure: "partner",
+          ynab: "missing",
+          ours: "present",
+        },
+      ],
+      unread: 1,
+    });
+  });
+
+  it("finds YNAB's Credit Card Interest category among ours (L-110)", () => {
+    const { p } = ynab();
+    const listed = {
+      ...p,
+      categories: [
+        ...(p.categories ?? []),
+        category(24, id(10), "Credit Card Interest", { internal: true }),
+      ],
+    } as PlanDetail;
+    expect(compareFacts(migrated(), listed)).toEqual([
+      {
+        month: "",
+        subject: "Credit Card Interest",
+        figure: "category",
+        ynab: "present",
+        ours: "missing",
+      },
+    ]);
+  });
+
+  it("compares the Credit Card Interest category's name and hidden state (review of US9)", () => {
+    const { p, movements } = ynab();
+    const listed = {
+      ...p,
+      categories: [
+        ...(p.categories ?? []),
+        category(24, id(10), "Credit Card Interest", { internal: true }),
+      ],
+    } as PlanDetail;
+    const ours = applySteps(
+      planToSteps(
+        {
+          plan: listed,
+          serverKnowledge: 7,
+          moneyMovements: movements,
+          moneyMovementGroups: [],
+          transactionHistory: [],
+        },
+        { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
+      ),
+      `migration:ynab:${id(1)}`,
+      "2026-11-20",
+    );
+    const hidden = {
+      ...listed,
+      categories: (listed.categories ?? []).map((c) =>
+        c.id === id(24) ? { ...c, name: "Interest", hidden: true } : c,
+      ),
+    } as PlanDetail;
+    expect(compareFacts(ours, hidden)).toEqual([
+      {
+        month: "",
+        subject: "Interest",
+        figure: "name",
+        ynab: "Interest",
+        ours: "Credit Card Interest",
+      },
+      { month: "", subject: "Interest", figure: "hidden", ynab: "true", ours: "false" },
+    ]);
+  });
+
+  it("re-sends every import id YNAB holds and creates nothing (US9-AS2, SC-001)", () => {
+    const { p, history } = ynab();
+    let n = 700;
+    const newId = () => id(++n);
+    const state = (migratedState: PlanState) => ({ ...migratedState, actor: "person-1" });
+    expect(resendImports(state(migrated()), p, history, newId)).toEqual({
+      sent: 2,
+      differences: [],
+    });
+    // An account the plan does not hold is one YNAB deleted, which its whole read leaves out
+    // and the migration does not carry: nothing of it is re-sent (re-check of US9).
+    const stray = [tx(62, 99, -1_000, { import_id: "YNAB:-1000:2026-11-03:1", deleted: true })];
+    expect(
+      resendImports(state(migrated()), p, stray as unknown as TransactionDetail[], newId),
+    ).toEqual({ sent: 1, differences: [] });
+    // A deleted import the migration did not block would import again.
+    expect(resendImports(state(migrated(false)), p, history, newId)).toEqual({
+      sent: 2,
+      differences: [
+        {
+          month: "2026-11",
+          subject: `import ${id(30)} ${deletedImport}`,
+          figure: "resent",
+          ynab: "duplicate",
+          ours: "created",
+        },
+      ],
+    });
   });
 });

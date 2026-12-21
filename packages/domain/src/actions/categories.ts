@@ -347,9 +347,24 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
       type: "Category",
       row: { ...category, deleted: true, hidden: true },
     };
-    if (isMigration(state.actor)) return [tombstone];
     const target = input.reassignTo ?? null;
-    const changes: FactChange[] = [];
+    // A payee's default follows its category to the replacement, or to none, so no new entry
+    // takes a deleted category (FR-013, research R6; US3 review F2).
+    const defaults: FactChange[] = state.payees
+      .filter((p) => p.defaultCategoryId === id)
+      .map((p) => ({ op: "update", type: "Payee", row: { ...p, defaultCategoryId: target } }));
+    if (isMigration(state.actor)) return [tombstone, ...defaults];
+    const changes: FactChange[] = [...defaults];
+    // A match's import keeps its category for an unmatch to re-create; it follows the
+    // transactions to the replacement, or to none (branch review F2). The migration keeps YNAB's.
+    for (const p of state.matchedPartners) {
+      if (p.fields.categoryId === id)
+        changes.push({
+          op: "update",
+          type: "MatchedPartner",
+          row: { ...p, fields: { ...p.fields, categoryId: target } },
+        });
+    }
     if (target !== null) {
       for (const t of state.transactions) {
         if (t.categoryId === id)
@@ -396,11 +411,14 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
     }
     for (const [index, a] of moved.entries()) {
       const positive = a.amount > 0;
+      const movementId = input.movementIds[index];
+      // The preconditions refused fewer ids than movements.
+      if (movementId === undefined) throw new Error("a movement without an id");
       changes.push({
         op: "insert",
         type: "MoneyMovement",
         row: {
-          id: input.movementIds[index],
+          id: movementId,
           planId: state.plan.id,
           month: a.month,
           fromCategoryId: positive ? id : target,
@@ -411,6 +429,7 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
           groupId: null,
           performedBy: null,
           source: "category_deletion",
+          assignedAfter: null,
         },
       });
     }

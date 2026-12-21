@@ -8,12 +8,15 @@ import {
   isoDate,
   type PlanFacts,
   type PlanState,
+  type RecordedChange,
+  type RecordedOperation,
   type RowOf,
+  type UndoState,
 } from "@ynab-v2/domain";
-import { eq, getTableColumns, inArray } from "drizzle-orm";
+import { asc, eq, getTableColumns, inArray, or } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import type { Database, Envelope, StateLoader, Transaction } from "./apply.ts";
-import { tables } from "./schema.ts";
+import { operations, tables } from "./schema.ts";
 
 function column(table: PgTable, name: string): AnyPgColumn {
   const found = getTableColumns(table)[name];
@@ -150,6 +153,74 @@ export function planStateLoader(clock: () => Date): StateLoader<PlanState> {
 }
 
 /**
+ * What undo and redo run on: the plan, and the operations its target names, an operation or a
+ * group, with every operation that reversed one of them, and so on, in the order applied (R10).
+ * Each recorded prior passes back through its type's schema, as every stored row does.
+ */
+export function undoStateLoader(clock: () => Date): StateLoader<UndoState> {
+  const planState = planStateLoader(clock);
+  return async (tx: Transaction, envelope: Envelope): Promise<UndoState> => {
+    const state = await planState(tx, envelope);
+    const { target } = envelope.input as { target?: unknown };
+    if (typeof target !== "string") return { ...state, history: [] };
+    const found = new Map<string, StoredOperation>();
+    const read = async (where: ReturnType<typeof or>) => {
+      const rows = (await tx
+        .select()
+        .from(operations)
+        .where(where)
+        .orderBy(asc(column(operations, "sequence")))) as Record<string, unknown>[];
+      // Another plan's operation, or a person's own with no plan, is not this plan's to undo.
+      const fresh = rows
+        .filter((row) => row["planId"] === state.plan.id && !found.has(String(row["id"])))
+        .map(asOperation);
+      for (const op of fresh) found.set(op.id, op);
+      return fresh.map((o) => o.id);
+    };
+    let frontier = [
+      target,
+      ...(await read(
+        or(eq(column(operations, "id"), target), eq(column(operations, "groupId"), target)),
+      )),
+    ];
+    while (frontier.length > 0) {
+      frontier = await read(inArray(column(operations, "undoes"), frontier));
+    }
+    const history = [...found.values()].sort((a, b) => a.sequence - b.sequence);
+    return { ...state, history };
+  };
+}
+
+type StoredOperation = RecordedOperation & { planId: string | null; sequence: number };
+
+/** Every plan's Operation has its place, written with it or numbered by migration 0015. */
+function sequenceOf(row: Record<string, unknown>): number {
+  const sequence = row["sequence"];
+  if (typeof sequence !== "number")
+    throw new Error(`Operation ${String(row["id"])} has no sequence`);
+  return sequence;
+}
+
+/** A stored Operation as undo reads it, each prior row parsed as its type. */
+function asOperation(row: Record<string, unknown>): StoredOperation {
+  const changes = (row["changes"] as RecordedChange[]).map((c): RecordedChange => {
+    if (c.prior === undefined) return c;
+    const prior = schemaOf(c.type).parse(normaliseTimestamps(c.type, c.prior));
+    return { ...c, prior };
+  });
+  return {
+    id: row["id"] as string,
+    planId: row["planId"] as string | null,
+    action: row["action"] as string,
+    actor: row["actor"] as string,
+    groupId: (row["groupId"] as string | null) ?? null,
+    undoes: (row["undoes"] as string | null) ?? null,
+    sequence: sequenceOf(row),
+    changes,
+  };
+}
+
+/**
  * The plans read in each open transaction, kept current by `keepCurrent` as each Action's
  * changes are written: a batch reads a plan once instead of once per Action, which made a
  * full migration quadratic (307 s for the archived plan, observed 2026-12-12; SC-006).
@@ -157,10 +228,16 @@ export function planStateLoader(clock: () => Date): StateLoader<PlanState> {
  */
 const held = new WeakMap<Transaction, Map<string, PlanContents>>();
 
+/** Whether a change creates a plan, or a row of a plan other than this one. */
+const writesElsewhere = (change: FactChange, planId: string): boolean =>
+  change.op === "insert" &&
+  (change.type === "Plan" || ("planId" in change.row && change.row.planId !== planId));
+
 /**
  * Brings a plan held in `tx` up to date with the changes an Action on it just wrote, as the
- * database now stores them. Every write in a transaction is an Action on its envelope's plan
- * (FR-004), and `applyOne` calls this after each, so a held plan never falls behind.
+ * database now stores them; `applyOne` calls this after each, so a held plan never falls behind.
+ * An Action that writes another plan, as a Fresh Start does, drops the held copy instead, to be
+ * read again.
  */
 export function keepCurrent(
   tx: Transaction,
@@ -170,6 +247,12 @@ export function keepCurrent(
   const plans = held.get(tx);
   const stored = planId === null ? undefined : plans?.get(planId);
   if (plans === undefined || planId === null || stored === undefined) return;
+  // A Fresh Start writes another plan's rows, which this copy must not take in: the next
+  // Action on this plan reads it again from the database instead.
+  if (changes.some((c) => writesElsewhere(c, planId))) {
+    plans.delete(planId);
+    return;
+  }
   plans.set(planId, applyChanges(stored, changes.map(asStored)));
 }
 
@@ -186,7 +269,8 @@ function asStored(change: FactChange): FactChange {
     if (spec.column === "timestamp" && typeof value === "string")
       row[field] = new Date(value).toISOString();
   }
-  return { ...change, row };
+  // The same row with its timestamps rewritten in place: no field is added or removed.
+  return { ...change, row } as FactChange;
 }
 
 /** Reads one plan's facts and history from the database. */
@@ -204,6 +288,9 @@ export async function readPlanState(
     ),
     monthNotes: parseRows("MonthNote", await rowsOf(tx, "MonthNote", planId)),
     members: parseRows("PlanMember", await rowsOf(tx, "PlanMember", planId)),
+    payeeRenameRules: parseRows("PayeeRenameRule", await rowsOf(tx, "PayeeRenameRule", planId)),
+    blockedImportIds: parseRows("BlockedImportId", await rowsOf(tx, "BlockedImportId", planId)),
+    matchedPartners: parseRows("MatchedPartner", await rowsOf(tx, "MatchedPartner", planId)),
     migrationSource:
       parseRows("MigrationSource", await rowsOf(tx, "MigrationSource", planId))[0] ?? null,
   };

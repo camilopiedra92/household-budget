@@ -140,3 +140,34 @@ export function weekdayCount(month: YearMonth, weekday: number, fromDay = 1): nu
   const before = Math.ceil(Math.max(0, fromDay - 1 - offset) / 7);
   return Math.max(0, total - before);
 }
+
+const timestampPattern =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(?:Z|([+-])(\d{2}):?(\d{2}))$/;
+const dayMs = 86_400_000;
+
+/**
+ * An ISO 8601 time with an offset, written as UTC with milliseconds and `Z`, the form the store
+ * reads back: one instant, one spelling. Digits past the millisecond are dropped, as the platform
+ * does. Pure arithmetic, no Date object (constitution IV).
+ */
+export function utcTimestamp(text: string): string {
+  const match = timestampPattern.exec(text);
+  if (match === null) throw new Error(`not an ISO 8601 time with an offset: ${text}`);
+  const [, y, mo, d, h, mi, sec, fraction, sign, offH, offM] = match;
+  const offset =
+    sign === undefined ? 0 : (sign === "-" ? -1 : 1) * (Number(offH) * 60 + Number(offM));
+  const millis = Number((fraction ?? "").padEnd(3, "0").slice(0, 3));
+  const total =
+    daysFromCivil(Number(y), Number(mo), Number(d)) * dayMs +
+    (Number(h) * 60 + Number(mi) - offset) * 60_000 +
+    Number(sec ?? "0") * 1000 +
+    millis;
+  const days = Math.floor(total / dayMs);
+  const rest = total - days * dayMs;
+  const time = [
+    pad(Math.floor(rest / 3_600_000), 2),
+    pad(Math.floor(rest / 60_000) % 60, 2),
+    pad(Math.floor(rest / 1000) % 60, 2),
+  ].join(":");
+  return `${civilFromDays(days)}T${time}.${pad(rest % 1000, 3)}Z`;
+}

@@ -6,6 +6,7 @@ import {
   flagColors,
   isOnBudget,
   loanAccountTypes,
+  notImported,
   objectTypes,
   type PlanState,
   type RowOf,
@@ -14,6 +15,8 @@ import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
+import { foldText } from "../engine/payees.ts";
+import { defaultCategoryOf, withDefaultUpkeep } from "./payee-defaults.ts";
 
 const debtTypes = objectTypes.Transaction.fields.debtTransactionType.schema;
 
@@ -73,7 +76,7 @@ function pairedLoan(state: PlanState, categoryId: string): string | null {
   return account !== undefined && loanAccountTypes.includes(account.type) ? account.id : null;
 }
 
-function checkCategory(state: PlanState, categoryId: string): ActionError | null {
+export function checkCategory(state: PlanState, categoryId: string): ActionError | null {
   const missing = checkRef(state.categories, categoryId, state.plan.id, "Category");
   if (missing) return missing;
   const category = state.categories.find((c) => c.id === categoryId);
@@ -100,7 +103,9 @@ export function checkAmount(state: PlanState, amount: number): ActionError | nul
       message: "the amount is not a safe integer number of milliunits",
     };
   }
-  if (!fitsStep(money(amount), state.plan.currencyDecimals)) {
+  // YNAB's API accepts and keeps amounts off the plan's step, so a migration carries them as YNAB
+  // holds them; a member's write keeps refusing them (docs/ynab-reference.md YR-74).
+  if (!fitsStep(money(amount), state.plan.currencyDecimals) && !isMigration(state.actor)) {
     return { code: "amount.precision", message: "the amount does not fit the plan's precision" };
   }
   return null;
@@ -308,7 +313,8 @@ function pairRow(
       cleared: "uncleared",
       approved: input.approved,
       debtTransactionType: debtTypeOf(state, leg.otherId, -leg.amount, true),
-      flagColor: leg.flagColor,
+      flagColor: leg.flagColor ?? null,
+      ...notImported,
     },
   };
 }
@@ -327,7 +333,7 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
       planId: state.plan.id,
       accountId: input.accountId,
       date: input.date,
-      amount: input.amount,
+      amount: money(input.amount),
       payeeId: otherId === null ? (input.payeeId ?? null) : transferPayee(state, otherId),
       categoryId: otherId === null || thisOnBudget ? category : null,
       transferAccountId: otherId,
@@ -341,6 +347,7 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
           ? debtTypeOf(state, input.accountId, input.amount, otherId !== null)
           : input.debtTransactionType,
       flagColor: input.flagColor ?? null,
+      ...notImported,
     },
   };
   if (otherId !== null && pairId !== null) {
@@ -381,7 +388,7 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
       row: {
         id: part.subtransactionId,
         transactionId: input.transactionId,
-        amount: part.amount,
+        amount: money(part.amount),
         categoryId: partOther === null || thisOnBudget ? partCategory : null,
         transferAccountId: partOther,
         transferTransactionId: partPair,
@@ -408,12 +415,25 @@ function checkGivenDebtType(
 }
 
 /** Records a transaction: one category, a transfer and its pair, or a split (FR-014 to FR-017). */
+/**
+ * A whole, non-transfer entry brought without a category takes its payee's default (FR-013); one
+ * given as null stays uncategorised, as the member chose.
+ */
+function withDefault(state: PlanState, input: TransactionInput): TransactionInput {
+  const whole = (input.subtransactions ?? []).length === 0 && input.transferAccountId == null;
+  return input.categoryId === undefined && whole
+    ? { ...input, categoryId: defaultCategoryOf(state, input.payeeId, input.accountId) }
+    : input;
+}
+
 export const recordTransaction = defineAction<PlanState, TransactionInput>({
   name: "recordTransaction",
   input: transactionInput,
   preconditions: (state, input) =>
-    checkTransaction(state, input) ?? checkGivenDebtType(state, input.debtTransactionType),
-  apply: transactionChanges,
+    checkTransaction(state, withDefault(state, input)) ??
+    checkGivenDebtType(state, input.debtTransactionType),
+  apply: (state, input) =>
+    withDefaultUpkeep(state, transactionChanges(state, withDefault(state, input))),
 });
 
 type TransactionRow = RowOf<"Transaction">;
@@ -447,11 +467,14 @@ function ownedRows(state: PlanState, tx: TransactionRow) {
 }
 
 /** The input that would record this transaction as it stands, to merge an edit into. */
-function currentInput(state: PlanState, tx: TransactionRow): TransactionInput {
+export function currentInput(state: PlanState, tx: TransactionRow): TransactionInput {
   const { parts, pairs } = ownedRows(state, tx);
   const pairOf = (id: string | null) => pairs.find((p) => p.id === id);
+  // A split part's pair names the split, whose part pointing back at it holds the budget side's
+  // category (review F3).
+  const partOfSplit = state.subtransactions.find((p) => p.transferTransactionId === tx.id);
   const budgetSideCategory = (own: string | null, pairId: string | null) =>
-    onBudget(state, tx.accountId) ? own : (pairOf(pairId)?.categoryId ?? null);
+    onBudget(state, tx.accountId) ? own : ((partOfSplit ?? pairOf(pairId))?.categoryId ?? null);
   const isTransfer = tx.transferAccountId !== null;
   return {
     transactionId: tx.id,
@@ -503,8 +526,13 @@ const transactionPatch = transactionInput
      * them: the migration's write. Without it the edit behaves as the web app's.
      */
     sideOnly: z.literal(true).optional(),
+    /**
+     * The id of the IS renaming rule a correction of an imported payee writes, when it writes a new
+     * one (research R5): ids come from the client (constitution V).
+     */
+    renameRuleId: f.id().schema.optional(),
   });
-type TransactionPatch = z.infer<typeof transactionPatch>;
+type TransactionPatch = Omit<z.infer<typeof transactionPatch>, "renameRuleId">;
 
 function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): TransactionInput {
   const { subtransactions, ...fields } = patch;
@@ -569,7 +597,7 @@ function diff(
   const old = new Map<string, Row>(
     [before, ...pairs, ...parts].map((r) => [r.id, r as unknown as Row]),
   );
-  const keep = new Set(after.map((c) => (c.op === "insert" ? String(c.row["id"]) : "")));
+  const keep = new Set(after.map((c) => (c.op === "insert" && "id" in c.row ? c.row.id : "")));
   const deletes: FactChange[] = [
     ...parts
       .filter((p) => !keep.has(p.id))
@@ -580,8 +608,8 @@ function diff(
   ];
   const writes: FactChange[] = [];
   for (const change of after) {
-    if (change.op !== "insert") continue;
-    const id = String(change.row["id"]);
+    if (change.op !== "insert" || !("id" in change.row)) continue;
+    const id = change.row.id;
     const prior = old.get(id);
     if (prior === undefined) {
       writes.push(change);
@@ -591,10 +619,14 @@ function diff(
     // Its role after the edit decides: a split part's pair keeps its own flag, also when it
     // was a whole transfer's pair before; a whole transfer's pair shares the flag.
     const ofPart = after.some(
-      (c) =>
-        c.op === "insert" && c.type === "Subtransaction" && c.row["transferTransactionId"] === id,
+      (c) => c.op === "insert" && c.type === "Subtransaction" && c.row.transferTransactionId === id,
     );
     const row: Record<string, unknown> = { ...change.row };
+    // The rebuilt row carries no import fields: only an import, a match or an unmatch writes
+    // them (FR-002, R4), so an edit keeps what the row holds.
+    if (change.type === "Transaction") {
+      for (const field of Object.keys(notImported)) row[field] = prior[field];
+    }
     if (isPair) for (const field of pairOwnFields) row[field] = prior[field];
     // An entry keeps its stored debt type, none included, until an edit moves it or gives
     // it one (lab L-55, sessions 7 and 8, YR-38).
@@ -660,7 +692,7 @@ function partPairEdit(state: PlanState, patch: TransactionPatch): FactChange[] {
 }
 
 /** Folds later updates of a row into its first, so an Action writes each row once. */
-function oneUpdatePerRow(changes: readonly FactChange[]): FactChange[] {
+export function oneUpdatePerRow(changes: readonly FactChange[]): FactChange[] {
   const out: FactChange[] = [];
   const first = new Map<string, number>();
   for (const change of changes) {
@@ -719,10 +751,56 @@ function asGiven(state: PlanState, patch: TransactionPatch): TransactionPatch {
 }
 
 /** Edits a transaction, its parts and its pairs together (FR-015, FR-016, FR-017). */
-export const updateTransaction = defineAction<PlanState, TransactionPatch>({
+/**
+ * The IS rule a correction of an imported payee writes (FR-011; How to Rename Payees: IS rules "are
+ * automatically created when you edit the payee", https://support.ynab.com/en_us/how-to-rename-payees-BkotNUSyo):
+ * on the imported text, for a standard payee. The text's IS rule moves to the new payee rather than
+ * one more being added, so the latest correction is the one later imports follow (US3-AS1); none is
+ * written while the text is a payee marked "don't rename" (US3-AS5), nor for a manual transaction.
+ */
+function correctionRule(
+  state: PlanState,
+  tx: TransactionRow,
+  patch: TransactionPatch,
+  ruleId: string | undefined,
+): { changes: FactChange[]; needsId: boolean } {
+  const none = { changes: [], needsId: false };
+  const text = tx.importPayeeName;
+  const target = state.payees.find((p) => p.id === patch.payeeId);
+  if (text === null || target === undefined || target.id === tx.payeeId) return none;
+  if (target.kind !== "standard" || target.transferAccountId !== null) return none;
+  const key = foldText(text);
+  const own = state.payees.find((p) => p.kind === "standard" && foldText(p.name) === key);
+  if (own?.renameOnImport === false) return none;
+  const rules = state.payeeRenameRules.filter((r) => r.operator === "is" && r.operandKey === key);
+  const kept = rules.find((r) => r.payeeId === target.id) ?? rules[0];
+  const others: FactChange[] = rules
+    .filter((r) => r !== kept)
+    .map((r) => ({ op: "delete", type: "PayeeRenameRule", key: { id: r.id } }));
+  if (kept !== undefined) {
+    const moved: FactChange[] =
+      kept.payeeId === target.id
+        ? []
+        : [{ op: "update", type: "PayeeRenameRule", row: { ...kept, payeeId: target.id } }];
+    return { changes: [...others, ...moved], needsId: false };
+  }
+  if (ruleId === undefined) return { changes: [], needsId: true };
+  const row = {
+    id: ruleId,
+    planId: state.plan.id,
+    payeeId: target.id,
+    operator: "is" as const,
+    operand: text,
+    operandKey: key,
+  };
+  return { changes: [{ op: "insert", type: "PayeeRenameRule", row }], needsId: false };
+}
+
+export const updateTransaction = defineAction<PlanState, z.infer<typeof transactionPatch>>({
   name: "updateTransaction",
   input: transactionPatch,
-  preconditions: (state, input) => {
+  preconditions: (state, given) => {
+    const { renameRuleId, ...input } = given;
     const stored = state.transactions.find((t) => t.id === input.transactionId);
     // A reconciled entry stays reconciled (FR-022, US5-AS4); the migration carries whatever
     // state YNAB holds.
@@ -791,9 +869,14 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
     }
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) return tx;
-    return checkTransaction(state, merged(state, tx, patch));
+    const invalidEntry = checkTransaction(state, merged(state, tx, patch));
+    if (invalidEntry) return invalidEntry;
+    return correctionRule(state, tx, patch, renameRuleId).needsId && renameRuleId === undefined
+      ? invalid("correcting an imported payee writes an IS rule, which needs renameRuleId (R5)")
+      : null;
   },
-  apply: (state, input) => {
+  apply: (state, given) => {
+    const { renameRuleId, ...input } = given;
     const patch = asGiven(state, input);
     if (isSplitPartPair(state, patch.transactionId)) {
       const { accountId, ...own } = patch;
@@ -820,24 +903,82 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
     }
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) throw new Error(tx.message);
-    return diff(state, tx, transactionChanges(state, merged(state, tx, patch)), {
-      sideOnly: patch.sideOnly === true,
-      debtTypeGiven: patch.debtTransactionType !== undefined,
-    });
+    return withDefaultUpkeep(state, [
+      ...diff(state, tx, transactionChanges(state, merged(state, tx, patch)), {
+        sideOnly: patch.sideOnly === true,
+        debtTypeGiven: patch.debtTransactionType !== undefined,
+      }),
+      ...correctionRule(state, tx, patch, renameRuleId).changes,
+    ]);
   },
 });
 
 /** Deletes a transaction with its parts and every pair they made (FR-015, FR-016). */
-export const deleteTransaction = defineAction<PlanState, { transactionId: string }>({
+/** The import id a transaction carries, or its partner holds when an API row matched it (L-122). */
+export function importIdOf(state: PlanState, tx: TransactionRow): string | null {
+  return (
+    tx.importId ??
+    state.matchedPartners.find((p) => p.transactionId === tx.id)?.fields.importId ??
+    null
+  );
+}
+
+/** The transactions a deletion takes: the transaction and its transfer pairs, its parts' included. */
+const gone = (state: PlanState, tx: TransactionRow): TransactionRow[] => [
+  tx,
+  ...ownedRows(state, tx).pairs,
+];
+
+const deleteInput = z.object({
+  transactionId: f.id().schema,
+  /** When the import id of an imported transaction is blocked; required for one (R3). */
+  blockedAt: f.timestamp().schema.optional(),
+});
+
+/**
+ * Deletes a transaction with its parts and transfer pairs. Each imported one's import id is blocked
+ * in its account, so it never imports again, and each matched one's partner goes with it ("Approving
+ * and Matching Transactions": "Once a transaction is rejected or deleted, it won't import again",
+ * https://support.ynab.com/en_us/approving-and-matching-transactions-a-guide-ByYNZaQ1i; data-model
+ * MatchedPartner).
+ */
+export const deleteTransaction = defineAction<PlanState, z.infer<typeof deleteInput>>({
   name: "deleteTransaction",
-  input: z.object({ transactionId: f.id().schema }),
+  input: deleteInput,
   preconditions: (state, input) => {
     const tx = findTransaction(state, input.transactionId);
-    return "code" in tx ? tx : null;
+    if ("code" in tx) return tx;
+    if (
+      gone(state, tx).some((t) => importIdOf(state, t) !== null) &&
+      input.blockedAt === undefined
+    ) {
+      return invalid("deleting an imported transaction blocks its import id: give blockedAt");
+    }
+    return null;
   },
-  apply: (state, input) => {
+  apply: (state, input): FactChange[] => {
     const tx = findTransaction(state, input.transactionId);
     if ("code" in tx) throw new Error(tx.message);
-    return diff(state, tx, []);
+    const rows = gone(state, tx);
+    const ids = new Set(rows.map((t) => t.id));
+    const blockedAt = input.blockedAt;
+    return [
+      ...state.matchedPartners
+        .filter((p) => ids.has(p.transactionId))
+        .map((p): FactChange => ({ op: "delete", type: "MatchedPartner", key: { id: p.id } })),
+      ...diff(state, tx, []),
+      ...rows.flatMap((t): FactChange[] => {
+        const importId = importIdOf(state, t);
+        return importId === null || blockedAt === undefined
+          ? []
+          : [
+              {
+                op: "insert",
+                type: "BlockedImportId",
+                row: { planId: state.plan.id, accountId: t.accountId, importId, blockedAt },
+              },
+            ];
+      }),
+    ];
   },
 });

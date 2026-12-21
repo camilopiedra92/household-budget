@@ -40,6 +40,9 @@ function state(today = "2026-12-12") {
     transferAccountId: account,
     hidden: false,
     kind: "standard" as const,
+    renameOnImport: true,
+    categorization: "history" as const,
+    defaultCategoryId: null,
   });
   return stateOf(
     {
@@ -445,6 +448,13 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
       ...input,
     });
 
+  it("makes its category its payee's default, as an entry does (FR-013, US3 review F5)", () => {
+    const result = enter(plan());
+    if (!result.ok) throw new Error(result.error.message);
+    const after = applyChanges(plan(), result.changes);
+    expect(after.payees.find((p) => p.id === grocer)?.defaultCategoryId).toBe(due.categoryId);
+  });
+
   it("enters it on its date, uncleared and awaiting approval, and moves the schedule on (US2-AS4)", () => {
     expect(enter(plan())).toMatchObject({
       ok: true,
@@ -466,6 +476,8 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
           },
         },
         { op: "update", type: "ScheduledTransaction", row: { ...due, dateNext: "2027-01-10" } },
+        // Its category becomes its payee's default (FR-013).
+        { op: "update", type: "Payee", row: { id: grocer, defaultCategoryId: food } },
       ],
     });
   });
@@ -481,7 +493,11 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
   it("enters it cleared in a cash account, and approved in a loan account (R6)", () => {
     expect(enter(plan({ ...due, accountId: wallet }))).toMatchObject({
       ok: true,
-      changes: [{ row: { cleared: "cleared", approved: false } }, { type: "ScheduledTransaction" }],
+      changes: [
+        { row: { cleared: "cleared", approved: false } },
+        { type: "ScheduledTransaction" },
+        { op: "update", type: "Payee", row: { id: grocer, defaultCategoryId: food } },
+      ],
     });
     expect(
       enter(plan({ ...due, accountId: mortgage, categoryId: null, amount: money(50_000) })),
@@ -505,6 +521,7 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
       changes: [
         { row: { date: "2026-12-12", approved: true, cleared: "uncleared" } },
         { row: { dateNext: "2027-01-20" } },
+        { op: "update", type: "Payee", row: { id: grocer, defaultCategoryId: food } },
       ],
     });
   });
@@ -559,13 +576,32 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
     });
   });
 
-  it("refuses an occurrence in a closed account (FR-006)", () => {
-    const closed = plan();
-    const facts = {
-      ...closed,
-      accounts: closed.accounts.map((a) => (a.id === checking ? { ...a, closed: true } : a)),
-    };
+  const closing = (at: PlanState, id: string): PlanState => ({
+    ...at,
+    accounts: at.accounts.map((a) => (a.id === id ? { ...a, closed: true } : a)),
+  });
+
+  it("enters no occurrence of a closed account on its date, but enters it now (US4-AS3, L-124)", () => {
+    const facts = closing(plan(), checking);
     expect(enter(facts)).toMatchObject({ ok: false, error: { code: "schedule.closedAccount" } });
+    const out = enter(facts, { now: true });
+    if (!out.ok) throw new Error(out.error.message);
+    expect(
+      applyChanges(facts, out.changes).transactions.find((t) => t.id === uuid(40)),
+    ).toMatchObject({ accountId: checking, date: "2026-12-12", approved: true });
+  });
+
+  it("enters a transfer into a closed account, on its date or now (L-124)", () => {
+    const toSavings = closing(
+      plan({ ...due, transferAccountId: savings, payeeId: uuid(22), categoryId: null }),
+      savings,
+    );
+    for (const now of [false, true]) {
+      const out = enter(toSavings, { now, transferTransactionId: uuid(41) });
+      if (!out.ok) throw new Error(out.error.message);
+      const after = applyChanges(toSavings, out.changes);
+      expect(after.transactions.find((t) => t.id === uuid(41))?.accountId).toBe(savings);
+    }
   });
 
   it("refuses a date that is not the schedule's next one, as a second entry finds (R6)", () => {

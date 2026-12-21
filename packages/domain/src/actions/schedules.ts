@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { money } from "../money/money.ts";
 import { f } from "../ontology/fields.ts";
 import {
   flagColors,
@@ -12,6 +13,7 @@ import { addMonthsToDate, isoDate, type IsoDate } from "../time/time.ts";
 import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
+import { withDefaultUpkeep } from "./payee-defaults.ts";
 import { checkRef } from "./refs.ts";
 import {
   checkAmount,
@@ -97,15 +99,19 @@ const payeeOf = (state: PlanState, leg: PayeeLeg) =>
 type Part = z.infer<typeof partInput>;
 type Row = Readonly<Record<string, unknown>>;
 
-function scheduleRow(state: PlanState, input: CreateInput, dateFirst: string | undefined): Row {
+function scheduleRow(
+  state: PlanState,
+  input: CreateInput,
+  dateFirst: string | undefined,
+): RowOf<"ScheduledTransaction"> {
   return {
     id: input.scheduledTransactionId,
     planId: state.plan.id,
     accountId: input.accountId,
     frequency: input.frequency,
-    dateFirst: dateFirst ?? input.date,
-    dateNext: input.date,
-    amount: input.amount,
+    dateFirst: isoDate(dateFirst ?? input.date),
+    dateNext: isoDate(input.date),
+    amount: money(input.amount),
     payeeId: payeeOf(state, input),
     categoryId: input.categoryId ?? null,
     transferAccountId: input.transferAccountId ?? null,
@@ -114,10 +120,14 @@ function scheduleRow(state: PlanState, input: CreateInput, dateFirst: string | u
   };
 }
 
-const partRow = (state: PlanState, scheduleId: string, part: Part): Row => ({
+const partRow = (
+  state: PlanState,
+  scheduleId: string,
+  part: Part,
+): RowOf<"ScheduledSubtransaction"> => ({
   id: part.subtransactionId,
   scheduledTransactionId: scheduleId,
-  amount: part.amount,
+  amount: money(part.amount),
   categoryId: part.categoryId ?? null,
   transferAccountId: part.transferAccountId ?? null,
   payeeId: payeeOf(state, part),
@@ -269,7 +279,7 @@ export const deleteScheduledTransaction = defineAction<PlanState, DeleteInput>({
   ],
 });
 
-const enterInput = z.object({
+export const enterInput = z.object({
   scheduledTransactionId: f.id().schema,
   /** The occurrence entered: the schedule's next date, so a second entry of it is refused. */
   occurrenceDate: f.date().schema,
@@ -315,8 +325,13 @@ function entering(state: PlanState, input: EnterInput): Entering | ActionError {
   const account = state.accounts.find((a) => a.id === held.accountId);
   if (account === undefined)
     return { code: "ref.missing", message: `no Account ${held.accountId}` };
-  if (account.closed) {
-    return { code: "schedule.closedAccount", message: "a closed account takes no entry" };
+  // A closed account's occurrences wait for no date, but a person may still enter one now
+  // ([CLOSE], US4-AS3; Lab L-124).
+  if (account.closed && !input.now) {
+    return {
+      code: "schedule.closedAccount",
+      message: "a closed account's occurrence is entered only now",
+    };
   }
   if (!input.now && held.dateNext < addMonthsToDate(state.today, -12)) {
     return { held, transaction: null };
@@ -385,7 +400,8 @@ export const enterScheduledOccurrence = defineAction<PlanState, EnterInput>({
     if ("code" in entry) throw new Error(entry.message);
     const { held, transaction } = entry;
     const next = nextDate(held, held.dateNext);
-    return [
+    // An entered occurrence is a transaction entered with its category (FR-013; US3 review F5).
+    return withDefaultUpkeep(state, [
       ...(transaction === null ? [] : transactionChanges(state, transaction)),
       ...(next === null
         ? [
@@ -403,6 +419,6 @@ export const enterScheduledOccurrence = defineAction<PlanState, EnterInput>({
               row: { ...held, dateNext: next },
             } as const,
           ]),
-    ];
+    ]);
   },
 });

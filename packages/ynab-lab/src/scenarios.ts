@@ -15,6 +15,11 @@ export interface WebRecipe {
   readonly hypothesis: string;
   /** What was read, per reading, once observed; until then pending. */
   readonly expected: "pending" | Readonly<Record<string, string>>;
+  /**
+   * Why this recipe runs only with the owner's explicit approval at the moment it runs: it
+   * changes the Lab plan in a way that cannot be undone by deleting what it created.
+   */
+  readonly ownerApproval?: string;
 }
 
 /**
@@ -2487,6 +2492,427 @@ export const webRecipes: readonly WebRecipe[] = [
       "Cost to Be Me": "745.00 shown and hidden",
       "next month's total": "893.34 shown and hidden",
       "the month's Underfunded": "215.00 shown, 70.00 hidden",
+    },
+  },
+  {
+    id: "L-106",
+    question:
+      "R4: the matching window, a tie between candidates, a split and a reconciled transaction",
+    steps: [
+      "In the Lab plan, enter by hand in Lab Checking, approved, memos 'lab: L-106 ...': A -10.06 dated today minus 10 days; B -11.06 dated today minus 11 days; C1 -12.06 dated today minus 3 days and C2 -12.06 dated today minus 1 day; S a split of -13.06 (two parts) dated today; R -14.06 dated today minus 2 days, then reconcile Lab Checking so R is reconciled",
+      "Through the API, create imports dated today with import ids 'lab-L106-A' -10.06, 'lab-L106-B' -11.06, 'lab-L106-C' -12.06, 'lab-L106-S' -13.06 and 'lab-L106-R' -14.06",
+      "Read each import through the API (matched_transaction_id) and in the register",
+    ],
+    readings: ["A", "B", "C", "S", "R"],
+    hypothesis:
+      "FR-004: within 10 days inclusive matches (A), 11 days does not (B); a tie goes to the closest date (C2); a split matches by its total (S); a reconciled transaction is no candidate (R)",
+    // Observed 2026-12-20 through the API; every matched live row became cleared and awaited approval.
+    expected: {
+      A: "matched (10 days apart)",
+      B: "not matched (11 days apart)",
+      C: "matched C2, the closer date",
+      S: "matched by its total",
+      R: "matched, and stayed reconciled",
+    },
+  },
+  {
+    id: "L-107",
+    question: "R4: what a match changes on the live row, and what unmatching restores",
+    steps: [
+      "In the Lab plan, enter by hand in Lab Checking, uncleared and approved, M1 -20.07 and M2 -21.07 dated today, memos 'lab: L-107 ...'",
+      "Through the API, import 'lab-L107-1' -20.17 and 'lab-L107-2' -21.07 dated today; match the first by hand in the web app (different amounts)",
+      "Read both live rows: amount, cleared, approved, import id",
+      "Edit M1's memo; unmatch both in the web app; read every row again, the re-created imports included",
+      "Import 'lab-L107-3' -22.07, approve it, enter M3 -22.07 by hand, match them by hand, unmatch and read",
+    ],
+    readings: ["match cleared", "unmatch live", "unmatch import", "after edit", "approved import"],
+    hypothesis:
+      "FR-005: the live row takes the bank's amount and cleared state; unmatching keeps it approved, restores its amount and cleared state unless edited, and re-creates the import as it was when matched",
+    // Observed 2026-12-20; the imports went through the API, the match and unmatch in the web app.
+    expected: {
+      "match cleared":
+        "a hand match keeps the entered row's cleared state and approval and takes the bank's amount; an API auto-match leaves it cleared and awaiting approval",
+      "unmatch live": "the entered rows get back their prior amount, cleared state and approval",
+      "unmatch import":
+        "each import comes back as when matched: uncleared, its own amount and import id, awaiting approval",
+      "after edit": "a cleared state edited after the match is reverted; a memo edit stays",
+      "approved import": "an import approved before the hand match comes back approved",
+    },
+  },
+  {
+    id: "L-108",
+    question: "R5, R15: IS against CONTAINS, rules after combining payees, case and accents",
+    steps: [
+      "In the Lab plan, create payees 'L-108 Alpha' with rule IS 'LAB108 SHOP' and 'L-108 Beta' with rule CONTAINS 'lab108', in Manage Payees",
+      "Through the API, import 'LAB108 SHOP' and 'lab108 SHOP' (different import ids, -1.08 each) into Lab Checking; read their payees",
+      "Combine L-108 Beta into L-108 Alpha; import 'xx LAB108 yy'; read its payee and the rules Manage Payees shows",
+      "Add a rule CONTAINS 'café108' on Alpha; import 'CAFÉ108', 'cafe108' and 'cafe\u0301108' (decomposed); read their payees; import 'L-108 ALPHA' and read its payee",
+    ],
+    readings: ["IS vs CONTAINS", "after combine", "case", "accents", "decomposed", "name match"],
+    hypothesis:
+      "R5: the most recent matching rule wins; combining moves rules; matching folds case (NFC, lower-case) with accents significant; a payee's own name matches the same way",
+    expected: {
+      "IS vs CONTAINS":
+        "an IS rule wins over any CONTAINS rule; of different CONTAINS operands, the first in folded order; of identical ones, the rule of the payee created most recently",
+      "after combine":
+        "the kept payee holds its own rules and the combined payee's, duplicates included",
+      case: "case-insensitive, accented capitals included: 'CAFÉ108' matches 'café108'",
+      accents: "significant: 'cafe108' does not match 'café108'",
+      decomposed:
+        "no normalisation: a decomposed 'café108' does not match, and its new payee keeps the decomposed name",
+      "name match": "'L-108 ALPHA' resolves to the payee L-108 Alpha",
+    },
+  },
+  {
+    id: "L-109",
+    question: "R6: what choosing a payee fills in, and which categories it suggests",
+    steps: [
+      "In the Lab plan, enter for payee 'L-109 Shop' in Lab Checking: -1.09 in L-90 B today minus 5 days; a split -2.09 (L-90 B and L-90 Hold) today minus 4 days; a transfer to Lab Savings with payee left as is today minus 3 days; +3.09 to Ready to Assign today minus 2 days; -4.09 uncategorised today minus 1 day; and, entered last, -5.09 in L-95 A dated today minus 10 days",
+      "Start a new transaction in the web app and choose 'L-109 Shop'; read the amount, memo and category filled in, and the recent categories the category menu lists",
+    ],
+    readings: ["amount", "memo", "category", "recent list"],
+    hypothesis:
+      "FR-013: no amount or memo; the most recent category by date then entry order; Ready to Assign counted, uncategorised and transfers not, split parts counted; five distinct at most",
+    expected: {
+      amount: "not filled in; the web app offers no amount or memo auto-fill",
+      memo: "not filled in",
+      category:
+        "the payee's stored default: the category of its transaction last entered or edited, whatever its date; Ready to Assign sets it, a split or an uncategorised entry does not; Manage Payees can fix it ('Always use my choice') or turn it off; a transaction created without a category through the API takes it",
+      "recent list":
+        "up to five other distinct categories used with the payee, Ready to Assign included, uncategorised left out; order open (date order once, frequency once)",
+    },
+  },
+  {
+    id: "L-110",
+    question:
+      "R7, R15: report averages over a partial month, Trends' inflow categories, the Credit Card Interest category",
+    steps: [
+      "In the Lab plan, open Reflect, Income v Expense, Last 3 Months; read a category's total and average",
+      "Open Spending Trends for the same range; read the average and whether a category with more inflow than outflow is listed apart",
+      "Through the API, enter interest charges of -1.10 on Lab Card A and Lab Card B, categorised in the web app to the Credit Card Interest category it offers; read whether one category or one per card exists, and list categories through the API",
+    ],
+    readings: [
+      "IvE average",
+      "Trends average",
+      "Trends inflows",
+      "interest categories",
+      "API lists",
+    ],
+    hypothesis:
+      "R7: average = total ÷ months in the range, the current month included, half away from zero; Trends lists no inflow categories apart; one hidden Credit Card Interest category per plan",
+    expected: {
+      "IvE average":
+        "total ÷ the 3 months, the unfinished one included, to the cent (−35.00 → −11.67); uncategorised is a row of its own",
+      "Trends average": "total ÷ 3 (250.62 → 83.54); uncategorised left out",
+      "Trends inflows": "not listed apart: a month nets to −5.00",
+      "interest categories":
+        "one per plan, in the internal group, created on first use and shared by both cards; balance −2.20, not covered by the payment categories; left out of every report and the plan screen",
+      "API lists": "nothing before the first charge; the category afterwards",
+    },
+  },
+  {
+    id: "L-111",
+    question: "R7: Net Worth with a future-dated transaction and a closed account",
+    steps: [
+      "In the Lab plan, enter -1.11 in Lab Cash 100 dated next month, memo 'lab: L-111'; read Net Worth for this month and next",
+      "Create account 'L-111 Closed' with 50.00, close it; read Net Worth for this month and for months before the close",
+    ],
+    readings: ["future", "closed"],
+    hypothesis:
+      "R7: a month counts the transactions dated in or before it; a closed account counts in the months it held a balance",
+    // Observed 2026-12-20. The recipe first named Lab Savings, which the Lab plan lacks.
+    expected: {
+      future:
+        "cannot exist: the API refuses a future date; the web app makes a future-dated entry a scheduled transaction",
+      closed:
+        "counted with its balance, zero once closed: closing recorded a −40.00 Manual Balance Adjustment to Ready to Assign, and net worth fell by 50.00; each account counts by its balance's sign",
+    },
+  },
+  {
+    id: "L-112",
+    question: "R8: closing accounts that hold a balance",
+    steps: [
+      "In the Lab plan, create 'L-112 Checking' with 100.00, 'L-112 Card' with -40.00, 'L-112 Loan' (auto loan) with -500.00 and 'L-112 Asset' (tracking) with 70.00",
+      "Close each in the web app; read through the API the adjustment it records: payee, category, debt type, cleared, amount, date; read Ready to Assign before and after",
+    ],
+    readings: ["checking", "card", "loan", "tracking", "Ready to Assign"],
+    hypothesis:
+      "R8: an adjustment of minus the balance, dated today, cleared, payee Manual Balance Adjustment; Ready to Assign on budget accounts of either sign; no category on loan or tracking, a loan's debt type balance adjustment",
+    // Observed 2026-12-20. The API cannot create a loan, so L-112 Loan was added in the web app; each
+    // account got a −1.00 outflow first, as the web app offers Close only then (L-111).
+    expected: {
+      checking:
+        "−99.00, Manual Balance Adjustment, memo 'Closed Account', Ready to Assign, cleared, today",
+      card: "+41.00, the same, Ready to Assign",
+      loan: "+501.00, the same, no category, debt type balanceAdjustment",
+      tracking: "−69.00, the same, no category",
+      "Ready to Assign":
+        "−37.16 → −136.16: the checking's −99.00; the card's +41.00 left it unchanged",
+    },
+  },
+  {
+    id: "L-113",
+    question: "R8: replacing a liability tracking account with a loan account",
+    steps: [
+      "In the Lab plan, create tracking account 'L-113 Debt' (other liability) with -300.00",
+      "Use the web app's option to replace it with a loan account; read the old account's name, state and balance, and the new account",
+    ],
+    readings: ["old name", "old state", "new account"],
+    hypothesis: "R8: the old account is zeroed, closed and renamed with ' (Original)' appended",
+    // Observed 2026-12-20.
+    expected: {
+      "old name": "L-113 Debt (Original)",
+      "old state":
+        "closed, zeroed by a +300.00 Manual Balance Adjustment, memo 'Closed Account', no category",
+      "new account":
+        "L-113 Debt, other debt, starting balance −300.00 dated today, paired with a category the step requires",
+    },
+  },
+  {
+    id: "L-114",
+    question: "R9, R8: duplicating and moving transactions",
+    steps: [
+      "In the Lab plan, import 'lab-L114-1' -1.14 into Lab Checking, approve it, flag it red, reconcile it; duplicate it in the web app; read the copy",
+      "Duplicate a transfer Lab Checking → Lab Cash 100 of 2.14, and a Lab Loan payment with its debt type; read the copies",
+      "Move a reconciled transaction to Lab Cash 100; move the Lab Checking side of one transfer Lab Checking → Lab Cash 100 to Lab Card B, and of another into Lab Tracking; move a matched transaction; read each result or refusal",
+    ],
+    readings: [
+      "imported copy",
+      "transfer copy",
+      "loan copy",
+      "reconciled move",
+      "transfer to third",
+      "transfer into tracking",
+      "matched move",
+    ],
+    hypothesis:
+      "FR-015, FR-017: copies keep date, amount, payee, category, memo, flag, parts and debt type, start uncleared, approved, not imported; a reconciled move is refused; the other side is re-pointed; into tracking the other side needs a category; a matched one moves with its partner",
+    expected: {
+      "imported copy":
+        "same date, amount, payee, category, memo and red flag; cleared (the original was reconciled), approved, no import id",
+      "transfer copy":
+        "a new transfer with both sides; the copied side keeps its cleared state, the other side in the cash account starts cleared",
+      "loan copy": "a new transfer; the loan side keeps debt type payment, uncleared",
+      "reconciled move": "moved, no refusal; still reconciled, import id kept",
+      "transfer to third":
+        "moved to the card; the other side re-pointed to it, cleared in the cash account",
+      "transfer into tracking":
+        "moved; the other side re-pointed, cleared, left uncategorised; nothing asked",
+      "matched move":
+        "moved with its partner, still matched; the menu offers no loan or closed account",
+    },
+  },
+  {
+    id: "L-115",
+    question: "R10: undoing a manual assignment",
+    steps: [
+      "In the Lab plan, assign 11.50 to L-90 B in the web app, then undo it (Ctrl+Z or the undo button)",
+      "Read Recent Moves for the month and L-90 B's assigned",
+    ],
+    readings: ["recent moves", "assigned"],
+    hypothesis: "R10: the undo records a reversing move, so Recent Moves shows both",
+    expected: {
+      "recent moves":
+        "the assignment's entry is gone after the undo, no reversing entry; redo lists it again",
+      assigned: "back to its amount before, Ready to Assign with it",
+    },
+  },
+  {
+    id: "L-116",
+    question: "R11: Fresh Start on the Lab plan, what is archived and what is carried",
+    steps: [
+      "In the Lab plan, with the owner's approval given at that moment, read its accounts (open and closed), hidden categories, targets, schedules, notes, payees, renaming rules and members",
+      "Run Fresh Start in the web app",
+      "Read the archived plan's name and the new plan's contents against the list above",
+    ],
+    readings: ["archive name", "accounts", "categories", "notes", "rules", "members"],
+    hypothesis:
+      "FR-019: the old plan renamed '<name> Archived on YYYY MM DD'; the new plan carries open accounts at 0.00, categories with their hidden state, targets, schedules, account and category notes, payees, rules and members; closed accounts not carried",
+    expected: {
+      "archive name":
+        "the old plan, same id, renamed 'YNAB_V2 Lab (Archived on 2026-12-21)'; the new plan's name is typed by the person",
+      accounts:
+        "all 22 carried with new ids, the 7 closed still closed; 15 Starting Balance entries of 0.00, cleared, approved, dated today, one per open account, budget ones to Ready to Assign; loan terms kept",
+      categories:
+        "141 categories in 7 groups, new ids; L-120 W still hidden; targets and the category note kept; nothing assigned",
+      notes: "Lab Checking's account note and Lab Card A's category note carried",
+      rules:
+        "renaming rules carried (L-108 Alpha IS 'LAB108 SHOP'); payees carried with no transactions behind them; the 4 schedules carried, Lab Closed 100's included",
+      members: "not observed: the Lab plan has no members",
+    },
+    ownerApproval:
+      "Fresh Start archives the Lab plan and creates a new one: the plan every other recipe uses changes for good",
+  },
+  {
+    id: "L-117",
+    question:
+      "R3, R15: how an import arrives, a zero amount, a closed account, the cut-offs on the API path",
+    steps: [
+      "In the Lab plan, import through the API 'lab-L117-1' -1.17 into Lab Checking without cleared or approved; read both",
+      "In the web app, import a synthetic OFX file with a 0.00 row; read whether it is created",
+      "Through the API, import 'lab-L117-2' into a closed account; read the response",
+      "Reconcile Lab Checking; import 'lab-L117-3' dated 10 days before the last reconciled transaction and 'lab-L117-4' dated before the starting balance; read whether each is created",
+    ],
+    readings: ["arrival", "zero row", "closed account", "before reconciled", "before start"],
+    hypothesis:
+      "FR-003, FR-006: cleared and awaiting approval; a zero row imported; a closed account refused; the API path applies neither cut-off",
+    // Observed 2026-12-20: the API steps through the API, the file through the web app's File Import.
+    expected: {
+      arrival:
+        "a file row: cleared, awaiting approval, title-cased payee; an API row without values: uncleared, awaiting approval",
+      "zero row": "imported",
+      "closed account": "created; the account stays closed",
+      "before reconciled": "created (API path)",
+      "before start": "created (API path)",
+    },
+  },
+  {
+    id: "L-118",
+    question:
+      "C-16 (R12): what fills the Ready to Assign breakdown's inflow from debt accounts line",
+    steps: [
+      "In the Lab plan, through the API, enter +1.18 to Ready to Assign on Lab Card C (in debt) and on Lab Loan, memos 'lab: L-118'",
+      "Read the month's Ready to Assign breakdown in the web app; delete both",
+      "Then, one at a time, a cash advance Lab Card C → Lab Checking, an overpayment of Lab Card B, and a draw from Lab Loan into Lab Checking filed to Ready to Assign; read the breakdown after each",
+      "Pay Lab Card C from Lab Tracking, then from Lab Card A, then from Lab Checking; read its payment category's inspector after each; delete all",
+    ],
+    readings: ["card", "loan", "funded spending"],
+    hypothesis: "C-16: income onto a debt account is shown on its own line",
+    expected: {
+      card: "income to Ready to Assign onto a card in debt changes no line and not Ready to Assign; a cash advance and a payment beyond what the card owes fill the Inflow from Debt Account line",
+      loan: "income onto a loan is uncategorised and changes nothing; a draw from the loan into checking filed to Ready to Assign is on the inflows line",
+      "funded spending":
+        "activity less payments from non-card budget accounts; Payments Made counts every budget-account transfer in, another card's included; a tracking account's payment is in neither",
+    },
+  },
+  {
+    id: "L-119",
+    question: "C-18 (R12): a weekly target repeating every 2 weeks",
+    steps: [
+      "In the Lab plan, give L-119 T a 50.00 weekly target repeating every 2 weeks on today's weekday",
+      "Read its underfunded this month and next, and the auto-assign Underfunded preview",
+    ],
+    readings: ["this month", "next month", "preview"],
+    hypothesis: "C-18: the target asks 50.00 once per two weeks, counted on its weekday",
+    expected: {
+      "this month":
+        "cannot be read: the web app's weekly target takes only a weekday, its custom target repeats by months or years, and the API's weekly frequency takes no interval",
+      "next month": "the same",
+      preview: "the same",
+    },
+  },
+  {
+    id: "L-120",
+    question: "C-19 (R12): a weekly target's partial week that does not divide on the step",
+    steps: [
+      "In the Lab plan, give L-120 W a 10.00 weekly target created mid-week, so its first week is partial",
+      "Read its needed amount and underfunded",
+    ],
+    readings: ["needed", "underfunded"],
+    hypothesis: "C-19: the partial amount rounds up to the currency's step",
+    expected: {
+      needed:
+        "cannot arise: a partly covered week needs a weekly target every 2 or more weeks, which YNAB no longer lets anyone make (L-119)",
+      underfunded: "the same",
+    },
+  },
+  {
+    id: "L-121",
+    question: "SC-003 (R7): the four reports' figures in Reflect, for every preset range",
+    steps: [
+      "In the Lab plan, open Reflect; for each preset (this month, last 3, 6 and 12 months, year to date, last year, all dates) read Income v Expense, Spending Breakdown, Spending Trends and Net Worth",
+      "Record each figure per category, group and month as the reconcile comparison reads it",
+    ],
+    readings: ["income v expense", "spending breakdown", "spending trends", "net worth"],
+    hypothesis: "SC-003: ours equal YNAB's to the milliunit",
+    expected: {
+      "income v expense": "exported 2026-12-21 for the seven presets; T022 compares ours with them",
+      "spending breakdown":
+        "the same; its export adds the range's transactions and includes Uncategorized",
+      "spending trends": "the same; its default selection leaves Uncategorized out (L-110)",
+      "net worth": "the same, one row per account, closed and tracking accounts included",
+    },
+  },
+  {
+    id: "L-122",
+    question:
+      "SC-002 (R3, R4, T016): the same synthetic bank file and API batch imported in the Lab plan and in a plan migrated from it, field by field",
+    steps: [
+      "In the Lab plan, through the API, a checking account (1,000.00) with four entered outflows dated before today, one reconciled",
+      "Read the plan; send an API batch of four rows with import ids, one matching an entered outflow, one flagged and categorised, one with no cleared or approved, one dated before the starting balance",
+      "In the web app, File Import of a six-row OFX dated today: one matching within 10 days, one 11 days from its twin entry, two equal rows, one matching the reconciled entry, one dated before the starting balance",
+      "Read the plan; migrate the first read, import the same rows with ours, compare with compareImports",
+      "Re-send the matched API row; then File Import a second OFX with rows 4 and 3 days before the reconciled entry",
+    ],
+    readings: [
+      "fields and matches",
+      "api match",
+      "starting date",
+      "reconciled cut-off",
+      "payee text",
+    ],
+    hypothesis:
+      "SC-002: every imported field and match equal; the import id on the live row of every match (R4); file rows before the starting balance left out ([FBI])",
+    expected: {
+      "fields and matches":
+        "date, amount, category, memo, cleared, approved, flag, import id, original text and match equal for every row",
+      "api match":
+        "the live row shows no import id, the partner keeps it: the re-send came back as a duplicate (YR-77)",
+      "starting date": "a file row dated before the starting balance was imported (YR-77)",
+      "reconciled cut-off": "4 days before the reconciled entry skipped, 3 days before imported",
+      "payee text":
+        'YNAB drops some letter-and-digit words from file rows\' text ("T016 FILE GROCER" → "File Grocer"); ours keeps them (C-22)',
+    },
+  },
+  {
+    id: "L-123",
+    question:
+      "R4 (T017 review): an occurrence after today, rejecting a pending match, and a minus-signed CSV outflow",
+    steps: [
+      "In the Lab plan, through the API, a monthly schedule of −7.77 next 5 days ahead in T016 Import; an API row of −7.77 dated today with an import id",
+      "In the web app, File Import of a one-row OFX of −7.77 dated today",
+      "Reject an API row's pending match from its match menu; re-send the row through the API",
+      "File Import a CSV with Outflow and Inflow columns, one outflow written −4.44; read the preview, then cancel",
+    ],
+    readings: ["future occurrence", "reject a match", "signed outflow"],
+    hypothesis:
+      "the imports match the occurrence (R4); rejecting deletes the matched transaction; a signed outflow is an outflow",
+    expected: {
+      "future occurrence": "neither import matched it; the schedule stayed (YR-78)",
+      "reject a match":
+        "the import deleted and its id blocked, the entered transaction restored as before the match (YR-78)",
+      "signed outflow":
+        "an outflow of −4.44 previewed as an inflow of +4.44, as ours reads it (YR-78)",
+    },
+  },
+  {
+    id: "L-124",
+    question:
+      "R8 and R9 (owner's list of US4 and US5): schedules on and into a closed account, duplicating both sides of one transfer, and whether a person can rename the Starting Balance payee",
+    steps: [
+      "In the Lab plan, through the API, checking accounts L-124 Target and L-124 Own (0.00); a monthly schedule of −1.24 from Lab Checking into L-124 Target and one of −2.24 to a payee in L-124 Own, both next on the 28th; a −3.24 transfer from Lab Checking to L-124 Own dated today",
+      "In the web app, close L-124 Target; Enter Now on Lab Checking's schedule into it",
+      "In All Accounts, select both sides of the −3.24 transfer and Duplicate; then duplicate the Lab Checking side alone",
+      "Close L-124 Own (holding 9.72); Enter Now on its own schedule",
+      "Open Manage Payees from a payee picker and search for Starting Balance, then for Shop as a control",
+    ],
+    readings: [
+      "schedule into a closed account",
+      "closed account's schedule",
+      "both sides",
+      "starting balance payee",
+    ],
+    hypothesis:
+      "[CLOSE]: a closed account's schedules wait and Enter Now still works; our duplicate gives each selected side a transfer of its own (YR-71, kept ours); the Starting Balance payee follows its role (FR-012)",
+    expected: {
+      "schedule into a closed account":
+        "kept after the close; Enter Now entered the transfer today, its other side in the closed account, and moved the schedule to the next month",
+      "closed account's schedule":
+        "kept after the close (with its −9.72 Manual Balance Adjustment); Enter Now entered it today",
+      "both sides":
+        "one new transfer, not two; each copy's other side uncleared in a checking account, as a new entry there",
+      "starting balance payee":
+        "absent from Manage Payees (no row in any group, where Shop found nine): a person cannot rename, hide or combine it",
     },
   },
 ];
