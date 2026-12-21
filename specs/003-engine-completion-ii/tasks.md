@@ -140,7 +140,7 @@ on the Lab plan, SC-003 (L-121).
 
 - [x] T024 [US3] Add `resolvePayee` in `packages/domain/src/engine/payees.ts` (R5) and wire it into `importTransactions`
       Cases (`payees.test.ts`, `imports.test.ts`): US3-AS2 CONTAINS on a substring; US3-AS3 any of several rules; US3-AS4 IS before CONTAINS, then the folded operand ascending, then among identical rules the payee with the highest id (YR-65); US3-AS5 "don't rename" first; US3-AS6 the same name (folded) else a new payee; EC:rules never rename past transactions
-- [ ] T025 [US3] Add `setPayeeRenameRule`, `removePayeeRenameRule` and `setRenameOnImport` in `packages/domain/src/actions/payees.ts`, and the IS rule written when an imported payee is corrected (R5)
+- [x] T025 [US3] Add `setPayeeRenameRule`, `removePayeeRenameRule` and `setRenameOnImport` in `packages/domain/src/actions/payees.ts`, and the IS rule written when an imported payee is corrected (R5)
       Cases (`payees.test.ts`): US3-AS1 correcting "AMZN MKTP US*2K4" to Amazon creates an IS rule a later import follows; a manual transaction creates none; transfer and system payees take no rule (`payee.system`); a duplicate rule by operandKey is refused
 - [ ] T026 [US3] Add `combinePayees` and change `deletePayee` in `packages/domain/src/actions/payees.ts`
       Cases (`payees.test.ts`): US3-AS7 every transaction, schedule and rule moves to the kept or new payee; US3-AS8 deleting a payee with transactions needs a replacement; transfer and system payees refused

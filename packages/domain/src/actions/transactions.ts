@@ -15,6 +15,7 @@ import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
+import { foldText } from "../engine/payees.ts";
 
 const debtTypes = objectTypes.Transaction.fields.debtTransactionType.schema;
 
@@ -508,8 +509,13 @@ const transactionPatch = transactionInput
      * them: the migration's write. Without it the edit behaves as the web app's.
      */
     sideOnly: z.literal(true).optional(),
+    /**
+     * The id of the IS renaming rule a correction of an imported payee writes, when it writes a new
+     * one (research R5): ids come from the client (constitution V).
+     */
+    renameRuleId: f.id().schema.optional(),
   });
-type TransactionPatch = z.infer<typeof transactionPatch>;
+type TransactionPatch = Omit<z.infer<typeof transactionPatch>, "renameRuleId">;
 
 function merged(state: PlanState, tx: TransactionRow, patch: TransactionPatch): TransactionInput {
   const { subtransactions, ...fields } = patch;
@@ -728,10 +734,56 @@ function asGiven(state: PlanState, patch: TransactionPatch): TransactionPatch {
 }
 
 /** Edits a transaction, its parts and its pairs together (FR-015, FR-016, FR-017). */
-export const updateTransaction = defineAction<PlanState, TransactionPatch>({
+/**
+ * The IS rule a correction of an imported payee writes (FR-011; How to Rename Payees: IS rules "are
+ * automatically created when you edit the payee", https://support.ynab.com/en_us/how-to-rename-payees-BkotNUSyo):
+ * on the imported text, for a standard payee. The text's IS rule moves to the new payee rather than
+ * one more being added, so the latest correction is the one later imports follow (US3-AS1); none is
+ * written while the text is a payee marked "don't rename" (US3-AS5), nor for a manual transaction.
+ */
+function correctionRule(
+  state: PlanState,
+  tx: TransactionRow,
+  patch: TransactionPatch,
+  ruleId: string | undefined,
+): { changes: FactChange[]; needsId: boolean } {
+  const none = { changes: [], needsId: false };
+  const text = tx.importPayeeName;
+  const target = state.payees.find((p) => p.id === patch.payeeId);
+  if (text === null || target === undefined || target.id === tx.payeeId) return none;
+  if (target.kind !== "standard" || target.transferAccountId !== null) return none;
+  const key = foldText(text);
+  const own = state.payees.find((p) => p.kind === "standard" && foldText(p.name) === key);
+  if (own?.renameOnImport === false) return none;
+  const rules = state.payeeRenameRules.filter((r) => r.operator === "is" && r.operandKey === key);
+  const kept = rules.find((r) => r.payeeId === target.id) ?? rules[0];
+  const others: FactChange[] = rules
+    .filter((r) => r !== kept)
+    .map((r) => ({ op: "delete", type: "PayeeRenameRule", key: { id: r.id } }));
+  if (kept !== undefined) {
+    const moved: FactChange[] =
+      kept.payeeId === target.id
+        ? []
+        : [{ op: "update", type: "PayeeRenameRule", row: { ...kept, payeeId: target.id } }];
+    return { changes: [...others, ...moved], needsId: false };
+  }
+  if (ruleId === undefined) return { changes: [], needsId: true };
+  const row = {
+    id: ruleId,
+    planId: state.plan.id,
+    payeeId: target.id,
+    operator: "is" as const,
+    operand: text,
+    operandKey: key,
+  };
+  return { changes: [{ op: "insert", type: "PayeeRenameRule", row }], needsId: false };
+}
+
+export const updateTransaction = defineAction<PlanState, z.infer<typeof transactionPatch>>({
   name: "updateTransaction",
   input: transactionPatch,
-  preconditions: (state, input) => {
+  preconditions: (state, given) => {
+    const { renameRuleId, ...input } = given;
     const stored = state.transactions.find((t) => t.id === input.transactionId);
     // A reconciled entry stays reconciled (FR-022, US5-AS4); the migration carries whatever
     // state YNAB holds.
@@ -800,9 +852,14 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
     }
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) return tx;
-    return checkTransaction(state, merged(state, tx, patch));
+    const invalidEntry = checkTransaction(state, merged(state, tx, patch));
+    if (invalidEntry) return invalidEntry;
+    return correctionRule(state, tx, patch, renameRuleId).needsId && renameRuleId === undefined
+      ? invalid("correcting an imported payee writes an IS rule, which needs renameRuleId (R5)")
+      : null;
   },
-  apply: (state, input) => {
+  apply: (state, given) => {
+    const { renameRuleId, ...input } = given;
     const patch = asGiven(state, input);
     if (isSplitPartPair(state, patch.transactionId)) {
       const { accountId, ...own } = patch;
@@ -829,10 +886,13 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
     }
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) throw new Error(tx.message);
-    return diff(state, tx, transactionChanges(state, merged(state, tx, patch)), {
-      sideOnly: patch.sideOnly === true,
-      debtTypeGiven: patch.debtTransactionType !== undefined,
-    });
+    return [
+      ...diff(state, tx, transactionChanges(state, merged(state, tx, patch)), {
+        sideOnly: patch.sideOnly === true,
+        debtTypeGiven: patch.debtTransactionType !== undefined,
+      }),
+      ...correctionRule(state, tx, patch, renameRuleId).changes,
+    ];
   },
 });
 
