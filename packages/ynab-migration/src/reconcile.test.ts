@@ -1,4 +1,4 @@
-import { isoDate, type PlanFacts } from "@ynab-v2/domain";
+import { isoDate, monthFigures, type PlanFacts } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
 import { applySteps } from "./in-memory-plan.ts";
 import { planToSteps } from "./map.ts";
@@ -451,7 +451,35 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
       months: [
         month("2026-11-01", {
           age_of_money: null,
-          categories: [{ ...food, budgeted: 150_000, ...figures }],
+          // YNAB lists every category each month. November: food 150 assigned, 110 spent, 40
+          // available; 100 spent uncategorized; the card's 30 of food spending set aside.
+          categories: [
+            { ...food, budgeted: 150_000, activity: -110_000, balance: 40_000, ...figures },
+            {
+              ...category(21, id(10), "Uncategorized", { internal: true }),
+              activity: -100_000,
+              balance: -100_000,
+            },
+            { ...category(22, id(11), names.card), activity: 30_000, balance: 30_000 },
+          ],
+        }),
+        // YNAB lists the month after the last it holds (YR-36): December carries food's 40 and
+        // the card's 30, Uncategorized's overspending is gone, and the target asks its 100.
+        month("2026-12-01", {
+          age_of_money: null,
+          categories: [
+            {
+              ...food,
+              balance: 40_000,
+              goal_months_to_budget: 1,
+              goal_under_funded: 100_000,
+              goal_overall_funded: 0,
+              goal_overall_left: 100_000,
+              goal_percentage_complete: 0,
+            },
+            { ...category(21, id(10), "Uncategorized", { internal: true }) },
+            { ...category(22, id(11), names.card), balance: 30_000 },
+          ],
         }),
       ],
       transactions: [
@@ -505,11 +533,99 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
       "2026-11-20",
     );
   const ours = migrated(read());
+  /** The engine's November figures for a category, as YNAB's read names them. */
+  const cell = (n: number) => {
+    const c = monthFigures(ours, today)
+      .months.find((m) => m.month === "2026-11")
+      ?.categories.get(id(n));
+    if (c === undefined) throw new Error(`no figures for ${id(n)}`);
+    return { budgeted: c.assigned, activity: c.activity, balance: c.available };
+  };
   const monthCategory = (p: PlanDetail) => {
     const found = p.months?.[0]?.categories.find((c) => c.id === id(23));
     if (found === undefined) throw new Error("no food in November");
     return found as unknown as Record<string, unknown>;
   };
+
+  it("reports two categories whose figures YNAB shows the other way round, by id (owner's list 8)", () => {
+    // The export names categories, so two of one name in a group are matched by their figures
+    // and a swap between them goes unseen; YNAB's read carries ids and settles it.
+    const swapped = read((p) => {
+      const food = monthCategory(p);
+      const card = { ...category(22, id(11), names.card), ...cell(22) };
+      const [foodCell, cardCell] = [cell(23), cell(22)];
+      Object.assign(food, cardCell);
+      p.months?.[0]?.categories.push({ ...card, ...foodCell });
+    });
+    expect(
+      comparePublished(ours, swapped, today)
+        .filter((d) => d.subject.startsWith("category"))
+        .map((d) => [d.subject, d.figure]),
+    ).toEqual([
+      [`category ${id(23)}`, "assigned"],
+      [`category ${id(23)}`, "activity"],
+      [`category ${id(23)}`, "available"],
+      [`category ${id(22)}`, "assigned"],
+      [`category ${id(22)}`, "activity"],
+      [`category ${id(22)}`, "available"],
+    ]);
+  });
+
+  it("reports a category only one side holds figures for, but not an internal one YNAB keeps to itself", () => {
+    // The migration carries Ready to Assign and Uncategorized of YNAB's internal categories, no
+    // other (map.ts); a category the engine holds and YNAB's month lacks is a difference.
+    const oneSided = read((p) => {
+      const months = p.months ?? [];
+      const november = months[0];
+      if (november === undefined) throw new Error("no November");
+      november.categories = november.categories.filter((c) => c.id !== id(22));
+      november.categories.push({
+        ...category(29, id(10), "Deferred Income SubCategory", { internal: true, hidden: true }),
+      });
+    });
+    expect(
+      comparePublished(ours, oneSided, today)
+        .filter((d) => d.subject.startsWith("category"))
+        .map((d) => [d.subject, d.figure, d.ynab, d.ours]),
+    ).toEqual([[`category ${id(22)}`, "category", "missing", "present"]]);
+  });
+
+  it("reports once a month YNAB shows that the engine does not cover", () => {
+    const later = read((p) => {
+      p.months?.push(
+        month("2027-06-01", { categories: [{ ...category(23, id(12), names.food) }] }),
+      );
+    });
+    expect(
+      comparePublished(ours, later, today)
+        .filter((d) => d.month === "2027-06" && !d.subject.startsWith("target"))
+        .map((d) => [d.subject, d.figure, d.ynab, d.ours]),
+    ).toEqual([["month", "month", "present", "missing"]]);
+  });
+
+  it("reports once a month the engine covers that YNAB does not show (review of 40836f6)", () => {
+    const fewer = read((p) => {
+      p.months = (p.months ?? []).filter((m) => m.month !== "2026-11-01");
+    });
+    expect(
+      comparePublished(ours, fewer, today)
+        .filter((d) => d.month === "2026-11" && !d.subject.startsWith("target"))
+        .map((d) => [d.subject, d.figure, d.ynab, d.ours]),
+    ).toEqual([["month", "month", "missing", "present"]]);
+  });
+
+  it("leaves YNAB's Ready to Assign category, a sum of entries, to the entry comparison", () => {
+    // Its activity is every entry filed under Ready to Assign, card ones included, where the
+    // engine counts card amounts as debt (L-7, L-8, L-31); compareFacts checks those entries.
+    const withInflowCategory = read((p) => {
+      p.months?.[0]?.categories.push({
+        ...category(20, id(10), "Inflow: Ready to Assign", { internal: true }),
+        activity: 1,
+        balance: 1,
+      });
+    });
+    expect(comparePublished(ours, withInflowCategory, today)).toEqual([]);
+  });
 
   it("finds no difference when YNAB's figures are the engine's (US8-AS1)", () => {
     expect(comparePublished(ours, read(), today)).toEqual([]);
@@ -533,7 +649,9 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
       Object.assign(monthCategory(p), balance);
     });
     const differences = comparePublished(migrated(withBalance), withBalance, today);
-    expect(differences.filter((d) => d.figure === "monthsToBudget")).toEqual([]);
+    expect(
+      differences.filter((d) => d.month === "2026-11" && d.figure === "monthsToBudget"),
+    ).toEqual([]);
   });
 
   it.each([
@@ -561,24 +679,31 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
   });
 
   it("agrees where YNAB publishes no figures before the target's creation month (US1-AS9)", () => {
+    // A plan from October, which assigns and spends nothing until November.
     const before = read((p) => {
+      p.first_month = "2026-10-01";
       p.months = [
         month("2026-10-01", {
           categories: [
             {
               ...monthCategory(p),
+              budgeted: 0,
+              activity: 0,
+              balance: 0,
               goal_months_to_budget: null,
               goal_under_funded: null,
               goal_overall_funded: null,
               goal_overall_left: null,
               goal_percentage_complete: null,
             },
+            { ...category(21, id(10), "Uncategorized", { internal: true }) },
+            { ...category(22, id(11), names.card) },
           ],
         }),
         ...(p.months ?? []),
       ] as NonNullable<PlanDetail["months"]>;
     });
-    expect(comparePublished(ours, before, today)).toEqual([]);
+    expect(comparePublished(migrated(before), before, today)).toEqual([]);
   });
 
   it("reports a target only one side holds figures for", () => {
@@ -612,7 +737,10 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
         goal_percentage_complete: 75,
       });
     });
-    expect(comparePublished(migrated(snoozed), snoozed, today)).toEqual([]);
+    // November's figures: December's entry keeps the unsnoozed target's.
+    expect(
+      comparePublished(migrated(snoozed), snoozed, today).filter((d) => d.month === "2026-11"),
+    ).toEqual([]);
   });
 
   it("reports figures for a target YNAB's month does not list", () => {
@@ -621,7 +749,9 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
       if (first !== undefined) first.categories = [];
     });
     expect(
-      comparePublished(ours, missing, today).map((d) => [d.subject, d.figure, d.ynab, d.ours]),
+      comparePublished(ours, missing, today)
+        .filter((d) => d.subject.startsWith("target"))
+        .map((d) => [d.subject, d.figure, d.ynab, d.ours]),
     ).toEqual([
       [`target ${id(23)}`, "monthsToBudget", "none", "1"],
       [`target ${id(23)}`, "overallFunded", "none", "150000"],

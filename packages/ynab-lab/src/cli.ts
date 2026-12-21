@@ -1,12 +1,17 @@
 import { createLabClient, readLabConfig } from "./client.ts";
 import { runScenario } from "./runner.ts";
-import { scenarios } from "./scenarios.ts";
+import { selectScenarios } from "./scenarios.ts";
 
 /**
  * `pnpm ynab-lab [L-n ...]`: replays the lab scenarios in the household's Lab plan and
  * compares YNAB's figures with the recorded verdicts. Local only: it needs the token in
  * local-data/.env, and its output (synthetic lab numbers) never goes to CI.
  */
+const selection = selectScenarios(process.argv.slice(2));
+if (!selection.ok) {
+  for (const reason of selection.refused) console.error(reason);
+  process.exit(2);
+}
 const config = readLabConfig(process.env);
 const client = createLabClient(config);
 const timeZone = process.env["YNAB_LAB_TIME_ZONE"] ?? "America/Bogota";
@@ -17,11 +22,9 @@ const today = new Intl.DateTimeFormat("en-CA", {
   month: "2-digit",
   day: "2-digit",
 }).format(new Date());
-const wanted = new Set(process.argv.slice(2));
 let failures = 0;
 
-for (const scenario of scenarios) {
-  if (wanted.size > 0 && !wanted.has(scenario.id)) continue;
+for (const scenario of selection.scenarios) {
   const result = await runScenario(client, scenario, {
     planId: config.labPlanId,
     today,

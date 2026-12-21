@@ -201,8 +201,8 @@ plans' oracle re-checks the figures the API publishes (R11).
   out):
   - always the current calendar month, ignoring snooze, skipping hidden categories and
     categories whose creation month is later;
-  - a visible category in a hidden group counts here, while auto-assign skips it (YR-59).
-    Pending in the Lab (owner's list, feature 002 review): whether YNAB's total counts it;
+  - a visible category in a hidden group counts here, while auto-assign skips it (YR-59;
+    Lab L-105, 2026-12-20: hiding the group left Cost to Be Me unchanged);
   - a monthly "refill up to" counts its full amount;
   - a weekly target counts amount × the number of its weekday in the whole month, its
     creation day ignored, unlike its need (Lab L-96, 2026-12-14: YNAB's 745.00);
@@ -290,9 +290,8 @@ plans' oracle re-checks the figures the API publishes (R11).
   - paid last month, average paid (card payment categories): the same with card payments;
   - month-wide or group-wide spent last month and average spent also set a card payment
     category's assigned to its spent figure, which is zero, as the client's `HK` computes it
-    for every category in scope (analysis doc 03 §8). Pending in the Lab (owner's list,
-    feature 002 review): a month-wide "Spent Last Month" over a card payment category that has
-    money assigned;
+    for every category in scope (analysis doc 03 §8; Lab L-104, 2026-12-20: Card B's 10.00 went
+    to 0 and Card A, which paid 5.00 last month, stayed at 0);
   - reduce overfunding (client `calculateTotalOverFundedAmount`, `:140384`): lower assigned
     by what exceeds the target's need this month; where the target needs nothing this month, by
     what is funded above its amount (a balance target counts last month's available and this
@@ -364,10 +363,12 @@ plans' oracle re-checks the figures the API publishes (R11).
     tracking account's transfers in not income (35, 4), starting balances not income, as the
     support article says (16, 2), split parts as outflows (23, 6), outflows grouped by day,
     ages rounded first, unapproved or uncleared entries left out (no better);
-  - not a function of the entries (open conflict C-21, owner's list): the archived plan's
-    other months, June 2026 on (8 once the month after the last is compared). With no entry after 2026-03, YNAB holds March's figure to May, drops 21
-    days in June, keeps it in July, and has none from August. YNAB's server computes the
-    figure (its client only reads it), apparently whenever it last recalculated each month;
+  - stale figures, settled 2026-12-20 (C-21): the archived plan's other months, June 2026 on
+    (8). With no entry after 2026-03, YNAB held March's figure to May, 21 days less in June
+    and July, and none from August. YNAB's server computes the figure (its client only reads
+    it), and had not recalculated those months: after a 1.00 inflow was entered and deleted
+    there (owner's approval), every month from 2026-03 to 2027-01 holds March's figure, the
+    rule's, and a fresh export reconciles with 0 differences;
   - each outflow draws oldest first; its age is the amount-weighted mean of the days its money
     waited, kept as an exact fraction; an outflow that draws nothing adds no age;
   - a month's figure: none until more than ten outflows have drawn from income (more than ten

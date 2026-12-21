@@ -138,6 +138,12 @@ describe("auto-assign's proposals other than underfunded (T026, FR-013, research
     expect(of("reduceOverfunding")).toEqual([
       { categoryId: "pay-credit", assigned: 0, delta: -10_000 },
     ]);
+    // Lab L-104 (2026-12-20): "Spent Last Month" over the three card payment categories, Card A
+    // having paid 5.00 in November, set Card B's 10.00 to 0 and left Card A at 0, not 5.00.
+    const selection = { kind: "categories", categoryIds: ["pay-debt", "pay-credit"] } as const;
+    expect(autoAssignProposal(cards, today, december, "spentLastMonth", selection).changes).toEqual(
+      [{ categoryId: "pay-credit", assigned: 0, delta: -10_000 }],
+    );
   });
 
   it("covers the month's visible categories, a group or a selection (FR-013, EC:auto-assign)", () => {

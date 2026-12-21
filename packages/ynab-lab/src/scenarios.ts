@@ -2450,4 +2450,64 @@ export const webRecipes: readonly WebRecipe[] = [
       D: "the Starting Balance entry's debt type is charge",
     },
   },
+  {
+    id: "L-104",
+    question:
+      "R7: what a selection's Spent Last Month does to card payment categories, one of which paid last month (feature 002 owner's list)",
+    steps: [
+      "In the Lab plan, in December, with Lab Card A paid 5.00 in November and nothing assigned, and Lab Card B 10.00 assigned and nothing paid, read the month's Spent Last Month and Lab Card A's own options",
+      "Select the Credit Card Payments group's three categories, apply Auto-Assign → Spent Last Month, read each assigned, then undo",
+    ],
+    readings: [
+      "each card payment category's assigned",
+      "the month's Spent Last Month",
+      "Lab Card A's options",
+    ],
+    hypothesis:
+      "R7: the client's HK sets every category in scope to its spent figure, zero for a card payment category",
+    expected: {
+      "each card payment category's assigned":
+        "Card B 10.00 → 0.00, Card A 0.00 (not 5.00), Card C 0.00",
+      "the month's Spent Last Month": "20.01, L-90 Hold's alone",
+      "Lab Card A's options": "Paid Last Month 5.00 and Average Paid 5.00, no Spent Last Month",
+    },
+  },
+  {
+    id: "L-105",
+    question:
+      "R4: whether Cost to Be Me counts a visible category in a hidden group, which auto-assign skips (feature 002 owner's list)",
+    steps: [
+      "In the Lab plan, in December, read Cost to Be Me, its note on next month and the month's Underfunded",
+      "Hide the group Lab scenarios, read the three again, then unhide it",
+    ],
+    readings: ["Cost to Be Me", "next month's total", "the month's Underfunded"],
+    hypothesis:
+      "R4: Cost to Be Me skips hidden categories only, so a hidden group's categories still count; auto-assign skips them",
+    expected: {
+      "Cost to Be Me": "745.00 shown and hidden",
+      "next month's total": "893.34 shown and hidden",
+      "the month's Underfunded": "215.00 shown, 70.00 hidden",
+    },
+  },
 ];
+
+/**
+ * What `pnpm ynab-lab [L-n ...]` runs: every API scenario, or those named. A web recipe or an
+ * unknown id refuses the whole run, so that naming one never passes with nothing checked.
+ */
+export function selectScenarios(
+  ids: readonly string[],
+): { ok: true; scenarios: readonly Scenario[] } | { ok: false; refused: readonly string[] } {
+  const known = new Set(scenarios.map((s) => s.id));
+  const recipes = new Set(webRecipes.map((r) => r.id));
+  const refused = ids
+    .filter((id) => !known.has(id))
+    .map((id) =>
+      recipes.has(id)
+        ? `${id} is a web-app recipe: it is done by hand in YNAB's web app, in the Lab plan`
+        : `${id} is no lab scenario`,
+    );
+  if (refused.length > 0) return { ok: false, refused };
+  const wanted = new Set(ids);
+  return { ok: true, scenarios: scenarios.filter((s) => wanted.size === 0 || wanted.has(s.id)) };
+}

@@ -491,7 +491,8 @@ export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference
 
 /**
  * YNAB's own computed figures, from the plan read, against the engine's (T041, FR-024, research
- * R11): each month's target figures per category and Age of Money, every account's balances,
+ * R11): each month's assigned, activity, available and target figures per category, by id, and
+ * Age of Money, every account's balances,
  * and every schedule and part. The plan read carries the same per-month figures as
  * `/months/{month}` (compared on the Lab plan and on two months of a real plan, 2026-12-20), so
  * no other request is made.
@@ -525,10 +526,47 @@ export function comparePublished(
 
   const stored = new Map(facts.targets.map((t) => [t.categoryId, t]));
   const ages = ageOfMoney(facts, today);
-  for (const m of (ynabPlan.months ?? []).filter((x) => !x.deleted)) {
+  const computed = new Map(monthFigures(facts, today).months.map((m) => [m.month, m.categories]));
+  // YNAB's Ready to Assign category is no category of the grid: its activity is every entry
+  // filed under Ready to Assign, card ones included (both real plans, every month,
+  // 2026-12-20), which compareFacts checks entry by entry. The engine's Ready to Assign, which
+  // counts card amounts as debt, is compared through to_be_budgeted.
+  const inflowCategory = facts.categories.find((c) => c.kind === "readyToAssignInflow")?.id;
+  const held = new Set(facts.categories.map((c) => c.id));
+  const ynabMonths = (ynabPlan.months ?? []).filter((x) => !x.deleted);
+  const shownMonths = new Set(ynabMonths.map((m) => m.month.slice(0, 7)));
+  for (const month of computed.keys())
+    if (!shownMonths.has(month)) presence(month, "month", false, "month");
+  for (const m of ynabMonths) {
     const month = yearMonth(m.month.slice(0, 7));
     const figures = targetFigures(facts, today, month);
     const inYnab = new Map(m.categories.filter((c) => !c.deleted).map((c) => [c.id, c]));
+    // Each category's figures by id, on either side: the export names categories, so it cannot
+    // tell apart two of one name in a group (YR-31), and a swap between them shows only here.
+    // YNAB's internal categories other than the two the plan holds are not migrated (map.ts).
+    const cells = computed.get(month);
+    if (cells === undefined) {
+      presence(month, "month", true, "month");
+    } else {
+      const ids = new Set([
+        ...[...inYnab.values()].filter((c) => !c.internal || held.has(c.id)).map((c) => c.id),
+        ...cells.keys(),
+      ]);
+      ids.delete(inflowCategory ?? "");
+      for (const categoryId of ids) {
+        const c = inYnab.get(categoryId);
+        const o = cells.get(categoryId);
+        if (c === undefined || o === undefined) {
+          presence(month, `category ${categoryId}`, c !== undefined, "category");
+          continue;
+        }
+        compare(month, `category ${categoryId}`, [
+          ["assigned", c.budgeted, o.assigned],
+          ["activity", c.activity, o.activity],
+          ["available", c.balance, o.available],
+        ]);
+      }
+    }
     for (const categoryId of new Set([...inYnab.keys(), ...figures.keys()])) {
       const c = inYnab.get(categoryId);
       const o = figures.get(categoryId);
