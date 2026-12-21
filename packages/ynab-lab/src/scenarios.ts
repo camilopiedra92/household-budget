@@ -2451,3 +2451,24 @@ export const webRecipes: readonly WebRecipe[] = [
     },
   },
 ];
+
+/**
+ * What `pnpm ynab-lab [L-n ...]` runs: every API scenario, or those named. A web recipe or an
+ * unknown id refuses the whole run, so that naming one never passes with nothing checked.
+ */
+export function selectScenarios(
+  ids: readonly string[],
+): { ok: true; scenarios: readonly Scenario[] } | { ok: false; refused: readonly string[] } {
+  const known = new Set(scenarios.map((s) => s.id));
+  const recipes = new Set(webRecipes.map((r) => r.id));
+  const refused = ids
+    .filter((id) => !known.has(id))
+    .map((id) =>
+      recipes.has(id)
+        ? `${id} is a web-app recipe: it is done by hand in YNAB's web app, in the Lab plan`
+        : `${id} is no lab scenario`,
+    );
+  if (refused.length > 0) return { ok: false, refused };
+  const wanted = new Set(ids);
+  return { ok: true, scenarios: scenarios.filter((s) => wanted.size === 0 || wanted.has(s.id)) };
+}

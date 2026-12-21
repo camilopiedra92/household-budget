@@ -10,7 +10,8 @@ Prerequisites: `mise install`, `pnpm install`, and for the YNAB checks the token
    held in `packages/ynab-lab/src/scenarios.ts` (`webRecipes`). Each is done by hand in YNAB's
    web app, in the Lab plan only. Its readings are compared with the verdict recorded in
    `docs/ynab-reference.md`. `pnpm ynab-lab [L-n ...]` replays only the API scenarios, which are
-   feature 001's. It does not run a web recipe.
+   feature 001's. Naming a web recipe or an unknown id refuses the run
+   (exit 2) before any request.
 3. **The real plans** (read-only; ids never committed). For each plan, download YNAB's export
    into a folder under `local-data/exports/`, then run:
 

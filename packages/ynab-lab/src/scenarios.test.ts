@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scenarios, webRecipes } from "./scenarios.ts";
+import { scenarios, selectScenarios, webRecipes } from "./scenarios.ts";
 
 describe("lab scenarios are well formed", () => {
   it("have unique ids", () => {
@@ -65,5 +65,30 @@ describe("web-app recipes of feature 002 (research R12)", () => {
       ].join(" ");
       expect(UUID.test(text), recipe.id).toBe(false);
     }
+  });
+});
+
+describe("choosing what `pnpm ynab-lab` runs (owner's list 7, feature 002 close)", () => {
+  it("runs every API scenario when no id is named", () => {
+    expect(selectScenarios([])).toEqual({ ok: true, scenarios });
+  });
+
+  it("runs the API scenarios named, in the order they are held", () => {
+    const [first, second] = scenarios;
+    if (first === undefined || second === undefined) throw new Error("two scenarios");
+    expect(selectScenarios([second.id, first.id])).toEqual({
+      ok: true,
+      scenarios: [first, second],
+    });
+  });
+
+  it("refuses a web recipe, which is done by hand in the web app, and an unknown id", () => {
+    expect(selectScenarios(["L-80", "L-999"])).toEqual({
+      ok: false,
+      refused: [
+        "L-80 is a web-app recipe: it is done by hand in YNAB's web app, in the Lab plan",
+        "L-999 is no lab scenario",
+      ],
+    });
   });
 });
