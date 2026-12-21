@@ -84,6 +84,8 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
           hidden: false,
           kind: "standard" as const,
           renameOnImport: true,
+          categorization: "history" as const,
+          defaultCategoryId: null,
         },
       ],
       moneyMovements: [
@@ -187,6 +189,8 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
       hidden: false,
       kind: "standard" as const,
       renameOnImport: true,
+      categorization: "history" as const,
+      defaultCategoryId: null,
     };
     const state = stateOf({ ...facts, payees: [payee] });
     const result = runAction(updateAccount, state, { accountId: account, name: "Brokerage" });
@@ -242,6 +246,8 @@ describe("feature 002 review regressions: a delete refused while a schedule or t
           transferAccountId: null,
           kind: "standard",
           renameOnImport: true,
+          categorization: "history" as const,
+          defaultCategoryId: null,
           hidden: false,
         },
       ],

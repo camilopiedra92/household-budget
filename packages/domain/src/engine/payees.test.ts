@@ -33,6 +33,8 @@ const payee = (n: number, name: string, renameOnImport = true): RowOf<"Payee"> =
   hidden: false,
   kind: "standard",
   renameOnImport,
+  categorization: "history",
+  defaultCategoryId: null,
 });
 const rule = (
   n: number,

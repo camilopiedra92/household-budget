@@ -113,7 +113,7 @@ describe("tables derived from the ontology (constitution II and III)", () => {
       insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
         values ('${plan}', 'Home', '${person}', 'COP', 2, '{}', 'DD/MM/YYYY', '{}', 'America/Bogota', '2026-01', '2026-01');
       insert into accounts (id, plan_id, name, type, closed) values ('${account}', '${plan}', 'Checking', 'checking', false);
-      insert into payees (id, plan_id, name, hidden, kind, rename_on_import) values ('${payee}', '${plan}', 'Amazon', false, 'standard', true);
+      insert into payees (id, plan_id, name, hidden, kind, rename_on_import, categorization) values ('${payee}', '${plan}', 'Amazon', false, 'standard', true, 'history');
       insert into transactions (id, plan_id, account_id, date, amount, cleared, approved, import_id)
         values ('${id(5)}', '${plan}', '${account}', '2026-01-02', -1000, 'cleared', false, 'YNAB:-1000:2026-01-02:1');
       insert into transactions (id, plan_id, account_id, date, amount, cleared, approved)

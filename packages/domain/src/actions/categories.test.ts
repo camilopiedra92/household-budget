@@ -298,6 +298,8 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
           hidden: false,
           kind: "standard" as const,
           renameOnImport: true,
+          categorization: "history" as const,
+          defaultCategoryId: null,
         },
       ],
     };

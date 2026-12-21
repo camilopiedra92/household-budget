@@ -56,6 +56,8 @@ export const upsertPayee = defineAction<PlanState, z.infer<typeof upsertInput>>(
               hidden: input.hidden,
               kind: input.kind ?? "standard",
               renameOnImport: true,
+              categorization: "history",
+              defaultCategoryId: null,
             },
           },
         ]
@@ -220,6 +222,8 @@ export const combinePayees = defineAction<PlanState, z.infer<typeof combineInput
                 hidden: false,
                 kind: "standard",
                 renameOnImport: true,
+                categorization: "history",
+                defaultCategoryId: null,
               },
             },
           ];

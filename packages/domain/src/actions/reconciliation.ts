@@ -85,6 +85,8 @@ function reconcileChanges(state: PlanState, input: Ids, balance: Money, all: boo
           hidden: false,
           kind: "reconciliationAdjustment",
           renameOnImport: true,
+          categorization: "history",
+          defaultCategoryId: null,
         },
       });
     }

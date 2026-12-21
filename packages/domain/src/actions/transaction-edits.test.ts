@@ -54,6 +54,8 @@ function state(actor = "person-1") {
     hidden: false,
     kind: "standard" as const,
     renameOnImport: true,
+    categorization: "history" as const,
+    defaultCategoryId: null,
   });
   let facts: PlanFacts = {
     ...base,

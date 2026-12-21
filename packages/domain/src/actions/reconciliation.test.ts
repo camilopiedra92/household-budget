@@ -77,6 +77,8 @@ describe("reconciling an account (FR-021, research R10)", () => {
         hidden: false,
         kind: "reconciliationAdjustment",
         renameOnImport: true,
+        categorization: "history" as const,
+        defaultCategoryId: null,
       },
     ]);
     expect(after.transactions.find((t) => t.id === adjustmentTransactionId)).toEqual({
@@ -122,6 +124,8 @@ describe("reconciling an account (FR-021, research R10)", () => {
             hidden: false,
             kind: "reconciliationAdjustment",
             renameOnImport: true,
+            categorization: "history" as const,
+            defaultCategoryId: null,
           },
         ],
       },
@@ -193,6 +197,8 @@ describe("reconciling an account (FR-021, research R10)", () => {
       hidden: false,
       kind: "startingBalance" as const,
       renameOnImport: true,
+      categorization: "history" as const,
+      defaultCategoryId: null,
     };
     const lone = (date: string, amount: number, extra: FactsBuilder = planFacts("2026-12")) => {
       const facts = extra
@@ -349,6 +355,8 @@ describe("updating a loan's balance (FR-021, research R10, register YR-49)", () 
             hidden: false,
             kind: "startingBalance",
             renameOnImport: true,
+            categorization: "history" as const,
+            defaultCategoryId: null,
           },
         ],
         accounts: facts.accounts.map((a) => ({

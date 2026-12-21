@@ -1010,6 +1010,8 @@ describe("compareImports: an import against YNAB's (T016, SC-002)", () => {
           hidden: false,
           kind: "standard",
           renameOnImport: true,
+          categorization: "history",
+          defaultCategoryId: null,
         },
       ],
       transactions: [

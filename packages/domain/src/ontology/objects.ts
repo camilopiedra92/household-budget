@@ -104,6 +104,9 @@ export const scheduleFrequencies = [
   "everyOtherYear",
 ] as const;
 
+/** A payee's categorisation setting, as Manage Payees offers it (R6, L-109). */
+export const payeeCategorizations = ["history", "chosen", "off"] as const;
+
 /**
  * A payee's role: YNAB's own Starting Balance, Reconciliation Balance Adjustment and Manual
  * Balance Adjustment payees, the last for closing an account with a balance (research R8).
@@ -315,6 +318,13 @@ export const objectTypes = {
       kind: f.enum(payeeKinds),
       /** False marks "don't rename as": imports of its name keep it, and no rule is made (R5). */
       renameOnImport: f.bool(),
+      /**
+       * How a new transaction of the payee is categorised (R6, L-109): `history` follows the
+       * category last entered or edited with it, `chosen` keeps the member's, `off` gives none.
+       */
+      categorization: f.enum(payeeCategorizations),
+      /** The category `history` last wrote or `chosen` holds; a fact, as entry order is (R6). */
+      defaultCategoryId: optional(f.ref("Category")),
     },
     {
       // One of each of YNAB's own payees per plan.

@@ -37,6 +37,8 @@ function initial(actor = "person-1"): PlanState {
     hidden: false,
     kind: "standard" as const,
     renameOnImport: true,
+    categorization: "history" as const,
+    defaultCategoryId: null,
   });
   return stateOf(
     {
@@ -206,6 +208,8 @@ describe.each([
       hidden: false,
       kind: "standard" as const,
       renameOnImport: true,
+      categorization: "history" as const,
+      defaultCategoryId: null,
     });
     return stateOf({ ...facts, payees: [payee(21, checking), payee(27, other)] }, "2026-12-12");
   };

@@ -31,6 +31,8 @@ function state() {
     hidden: false,
     kind: "standard" as const,
     renameOnImport: true,
+    categorization: "history" as const,
+    defaultCategoryId: null,
   });
   return stateOf(
     {

@@ -114,6 +114,8 @@ function payeeOf(state: PlanState, arrival: Arrival): { id: string; changes: Fac
     hidden: false,
     kind: "standard",
     renameOnImport: true,
+    categorization: "history",
+    defaultCategoryId: null,
   };
   return { id: row.id, changes: [{ op: "insert", type: "Payee", row }] };
 }

@@ -22,6 +22,8 @@ const payee = (id: string, kind: RowOf<"Payee">["kind"] = "standard"): RowOf<"Pa
   hidden: false,
   kind,
   renameOnImport: true,
+  categorization: "history",
+  defaultCategoryId: null,
 });
 const withPayees = (facts: PlanFacts, payees: readonly RowOf<"Payee">[]): PlanFacts => ({
   ...facts,

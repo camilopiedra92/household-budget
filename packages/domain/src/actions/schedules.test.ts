@@ -41,6 +41,8 @@ function state(today = "2026-12-12") {
     hidden: false,
     kind: "standard" as const,
     renameOnImport: true,
+    categorization: "history" as const,
+    defaultCategoryId: null,
   });
   return stateOf(
     {

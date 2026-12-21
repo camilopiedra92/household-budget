@@ -66,6 +66,8 @@ describe("a payee's role (research R10, Payee.kind)", () => {
           hidden: false,
           kind: "startingBalance",
           renameOnImport: true,
+          categorization: "history" as const,
+          defaultCategoryId: null,
         },
       ],
     };
@@ -84,6 +86,8 @@ describe("a payee's role (research R10, Payee.kind)", () => {
       hidden: false,
       kind: "startingBalance" as const,
       renameOnImport: true,
+      categorization: "history" as const,
+      defaultCategoryId: null,
     };
     const held: PlanState = { ...person(), payees: [starting] };
     expect(
@@ -127,6 +131,8 @@ const withPayees = (): PlanState => {
     hidden: false,
     kind: "standard" as const,
     renameOnImport: true,
+    categorization: "history" as const,
+    defaultCategoryId: null,
   });
   return {
     ...state,
@@ -240,6 +246,8 @@ describe("correcting an imported payee writes its IS rule (US3-AS1, FR-011, rese
       hidden: false,
       kind: "standard" as const,
       renameOnImport: true,
+      categorization: "history" as const,
+      defaultCategoryId: null,
     });
     return {
       ...state,
@@ -364,6 +372,8 @@ describe("combining and deleting payees (US3-AS7, US3-AS8, FR-012)", () => {
       hidden: false,
       kind: "standard" as const,
       renameOnImport: true,
+      categorization: "history" as const,
+      defaultCategoryId: null,
     });
     return {
       ...state,

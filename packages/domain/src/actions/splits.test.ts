@@ -29,6 +29,8 @@ function state() {
     hidden: false,
     kind: "standard" as const,
     renameOnImport: true,
+    categorization: "history" as const,
+    defaultCategoryId: null,
   });
   return stateOf(
     { ...facts, payees: [payee(21, checking), payee(22, savings), payee(23, brokerage)] },
