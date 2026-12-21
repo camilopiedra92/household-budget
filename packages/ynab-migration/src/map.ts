@@ -17,6 +17,13 @@ import {
   deleteCategoryGroup,
   deletePayee,
   deleteTransaction,
+  foldText,
+  notImported,
+  recordBlockedImportIds,
+  recordImportFields,
+  recordInterestCategory,
+  recordMatchedPartner,
+  setPayeeRenameRule,
   updateCategory,
   updateCategoryGroup,
   assign,
@@ -52,6 +59,7 @@ import type {
   ScheduledTransactionSummary,
   SubTransactionBase,
   TransactionSummaryBase,
+  TransactionDetail,
 } from "ynab";
 
 /** The YNAB plan cannot be migrated as it stands; the message says what to fix there. */
@@ -96,6 +104,8 @@ export interface YnabRead {
   readonly serverKnowledge: number;
   readonly moneyMovements: readonly MoneyMovement[];
   readonly moneyMovementGroups: readonly MoneyMovementGroup[];
+  /** Every transaction YNAB ever held, deleted ones and matched imports included (R13). */
+  readonly transactionHistory: readonly TransactionDetail[];
 }
 
 /** YNAB's own names for its fixed rows, which the public API marks only by name. */
@@ -170,6 +180,9 @@ function knownOf(stored: PlanState | null) {
     snoozes: new Set((stored?.targetSnoozes ?? []).map((n) => `${n.categoryId}/${n.month}`)),
     schedules: byId(stored?.scheduledTransactions),
     scheduleParts: stored?.scheduledSubtransactions ?? [],
+    partners: new Set((stored?.matchedPartners ?? []).map((p) => p.id)),
+    blocked: new Set((stored?.blockedImportIds ?? []).map((b) => `${b.accountId} ${b.importId}`)),
+    rules: byId(stored?.payeeRenameRules),
   };
 }
 type Known = ReturnType<typeof knownOf>;
@@ -226,6 +239,7 @@ export function planToSteps(
     plan.transactions ?? [],
     plan.subtransactions ?? [],
     known,
+    options.now,
     // A delta carries only the accounts that changed; the stored plan knows the rest.
     new Map([
       ...[...known.payees.values()].flatMap((p) =>
@@ -238,6 +252,7 @@ export function planToSteps(
   return [
     ...start,
     ...categoryTreeSteps(userGroups, userCategories, known),
+    ...interestCategorySteps(categories, known),
     ...live(accounts)
       .filter((a) => !known.accounts.has(a.id))
       .map((a) =>
@@ -285,6 +300,23 @@ export function planToSteps(
         step(upsertPayee, { payeeId: p.id, name: p.name, hidden: p.hidden, kind }),
       ),
     ...transactions.writes,
+    ...importSteps(
+      plan.transactions ?? [],
+      read.transactionHistory.map((t) => withUuidIds(t)),
+      known,
+      {
+        accounts: new Set([...known.accounts.keys(), ...live(accounts).map((a) => a.id)]),
+        payees: new Map([
+          ...[...known.payees.values()].map((p) => [p.id, p.kind] as const),
+          ...live(payees).map((p) => [p.id, payeeKinds.get(p.id) ?? "standard"] as const),
+        ]),
+        names: new Map([
+          ...[...known.payees.values()].map((p) => [p.id, p.name] as const),
+          ...live(payees).map((p) => [p.id, p.name] as const),
+        ]),
+      },
+      options.now,
+    ),
     ...schedules.writes,
     ...assignSteps(plan, known, options.now),
     ...lastMonthSteps(plan, stored),
@@ -486,19 +518,12 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
  * keeps an id derived from YNAB's, so every run, pair and split part names it the same way.
  */
 export function withUuidTransactionIds(plan: PlanDetail): PlanDetail {
-  const own = (ynabId: string) =>
-    uuidPattern.test(ynabId) ? ynabId : derivedId(`ynab-transaction:${ynabId}`);
-  const pair = (ynabId: string | null | undefined) => (ynabId == null ? null : own(ynabId));
   return {
     ...plan,
     ...(plan.transactions == null
       ? {}
       : {
-          transactions: plan.transactions.map((t) => ({
-            ...t,
-            id: own(t.id),
-            transfer_transaction_id: pair(t.transfer_transaction_id),
-          })),
+          transactions: plan.transactions.map((t) => withUuidIds(t)),
         }),
     ...(plan.subtransactions == null
       ? {}
@@ -511,6 +536,18 @@ export function withUuidTransactionIds(plan: PlanDetail): PlanDetail {
         }),
   };
 }
+
+const own = (ynabId: string) =>
+  uuidPattern.test(ynabId) ? ynabId : derivedId(`ynab-transaction:${ynabId}`);
+const pair = (ynabId: string | null | undefined) => (ynabId == null ? null : own(ynabId));
+
+/** A transaction under the ids the plan keeps: its own, its pair's and its match's. */
+const withUuidIds = <T extends TransactionSummaryBase>(t: T): T => ({
+  ...t,
+  id: own(t.id),
+  transfer_transaction_id: pair(t.transfer_transaction_id),
+  matched_transaction_id: pair(t.matched_transaction_id),
+});
 
 /** A UUID (version 8, RFC 9562) derived from a name: the same name always gives the same id. */
 function derivedId(name: string): string {
@@ -661,6 +698,7 @@ function transactionSteps(
   transactions: readonly TransactionSummaryBase[],
   allParts: readonly SubTransactionBase[],
   known: Known,
+  now: string,
   transferPayees: ReadonlyMap<string, string | null>,
 ): { writes: MigrationStep[]; deletes: MigrationStep[] } {
   /**
@@ -848,10 +886,194 @@ function transactionSteps(
   for (const t of transactions) {
     const k = known.transactions.get(t.id);
     if (!t.deleted || k === undefined || gone.has(t.id) || partPairs.has(t.id)) continue;
-    deletes.push(step(deleteTransaction, { transactionId: t.id }));
+    // A deleted import never imports again: its id is blocked at the run's time (R3).
+    deletes.push(step(deleteTransaction, { transactionId: t.id, blockedAt: now }));
     if (k.transferTransactionId !== null) gone.add(k.transferTransactionId);
   }
   return { writes: [...records, ...edits, ...ownEdits], deletes };
+}
+
+/**
+ * YNAB's Credit Card Interest category, which it makes in its own group the first time a card
+ * transaction uses it (Lab L-110): the one internal category besides its two fixed ones.
+ */
+function interestCategorySteps(categories: readonly Category[], known: Known): MigrationStep[] {
+  const fixed: readonly string[] = [ynabNames.readyToAssign, ynabNames.uncategorized];
+  const interest = live(categories).filter((c) => c.internal && !fixed.includes(c.name));
+  if (interest.length > 1)
+    throw new MigrationRefused(
+      `YNAB holds ${String(interest.length)} internal categories besides its fixed two; one, Credit Card Interest, has been seen`,
+    );
+  return interest
+    .filter((c) => !known.categories.has(c.id))
+    .map((c) => step(recordInterestCategory, { categoryId: c.id, name: c.name, hidden: c.hidden }));
+}
+
+interface Holders {
+  /** The accounts the plan holds once its creations are applied. */
+  readonly accounts: ReadonlySet<string>;
+  readonly payees: ReadonlyMap<string, string>;
+  readonly names: ReadonlyMap<string, string>;
+}
+
+/**
+ * What YNAB holds of its imports (research R13, YR-86): each transaction's import fields; each
+ * match's partner, which only the transaction history returns; the import ids of deleted imports,
+ * which never import again; and the IS rules the corrected imports imply.
+ */
+function importSteps(
+  transactions: readonly TransactionSummaryBase[],
+  history: readonly TransactionSummaryBase[],
+  known: Known,
+  holders: Holders,
+  now: string,
+): MigrationStep[] {
+  const fieldsOf = (t: TransactionSummaryBase) => ({
+    importId: t.import_id ?? null,
+    importPayeeName: textOf(t.import_payee_name),
+    importPayeeNameOriginal: textOf(t.import_payee_name_original),
+    matchedTransactionId: t.matched_transaction_id ?? null,
+  });
+  // The plan's live transactions once this run is applied: a delta carries only what changed.
+  const liveRows = new Map<
+    string,
+    { accountId: string; date: string; payeeId: string | null } & ReturnType<typeof fieldsOf>
+  >();
+  for (const k of known.transactions.values())
+    liveRows.set(k.id, {
+      accountId: k.accountId,
+      date: String(k.date),
+      payeeId: k.payeeId,
+      importId: k.importId,
+      importPayeeName: k.importPayeeName,
+      importPayeeNameOriginal: k.importPayeeNameOriginal,
+      matchedTransactionId: k.matchedTransactionId,
+    });
+  const fieldWrites: MigrationStep[] = [];
+  for (const t of transactions) {
+    if (t.deleted) {
+      liveRows.delete(t.id);
+      continue;
+    }
+    const fields = fieldsOf(t);
+    liveRows.set(t.id, {
+      accountId: t.account_id,
+      date: t.date,
+      payeeId: t.payee_id ?? null,
+      ...fields,
+    });
+    const k = known.transactions.get(t.id);
+    const prior = k ?? notImported;
+    if (changed(fields, prior) !== null)
+      fieldWrites.push(step(recordImportFields, { transactionId: t.id, ...fields }));
+  }
+
+  const partners = history
+    .filter((h) => {
+      const liveId = h.matched_transaction_id;
+      return (
+        liveId != null &&
+        !liveRows.has(h.id) &&
+        liveRows.get(liveId)?.matchedTransactionId === h.id &&
+        !known.partners.has(h.id)
+      );
+    })
+    .map((h) =>
+      step(recordMatchedPartner, {
+        partnerId: h.id,
+        transactionId: h.matched_transaction_id ?? "",
+        fields: {
+          date: isoDate(h.date),
+          amount: money(h.amount),
+          payeeId: h.payee_id ?? null,
+          categoryId: h.category_id ?? null,
+          memo: textOf(h.memo),
+          cleared: h.cleared,
+          approved: h.approved,
+          flagColor: flagOf(h.flag_color),
+          importId: h.import_id ?? "",
+          importPayeeName: textOf(h.import_payee_name),
+          importPayeeNameOriginal: textOf(h.import_payee_name_original),
+        },
+      }),
+    );
+
+  // A deleted row the plan holds live is deleted by this run, which blocks its id itself.
+  const held = new Set([...liveRows.values()].map((r) => `${r.accountId} ${r.importId ?? ""}`));
+  const blocked = new Map<string, { accountId: string; importId: string }>();
+  for (const h of history) {
+    const importId = h.import_id;
+    const key = `${h.account_id} ${importId ?? ""}`;
+    if (
+      !h.deleted ||
+      importId == null ||
+      known.transactions.has(h.id) ||
+      !holders.accounts.has(h.account_id) ||
+      held.has(key) ||
+      known.blocked.has(key)
+    )
+      continue;
+    blocked.set(key, { accountId: h.account_id, importId });
+  }
+
+  return [
+    ...fieldWrites,
+    ...partners,
+    ...(blocked.size === 0
+      ? []
+      : [step(recordBlockedImportIds, { blocked: [...blocked.values()], blockedAt: now })]),
+    ...impliedRuleSteps([...liveRows.entries()], known, holders),
+  ];
+}
+
+/**
+ * The IS rule each corrected import implies: a member who changes an imported payee makes YNAB
+ * create one from the imported text ([RENAME]). YNAB's API publishes no rule, so they are read
+ * from the data: an import whose payee's name is not its imported text, the latest by date
+ * winning (R13). A matched transaction kept the payee entered before its import arrived, so it
+ * implies none.
+ */
+function impliedRuleSteps(
+  rows: readonly (readonly [
+    string,
+    {
+      readonly date: string;
+      readonly payeeId: string | null;
+      readonly importPayeeName: string | null;
+      readonly matchedTransactionId: string | null;
+    },
+  ])[],
+  known: Known,
+  holders: Holders,
+): MigrationStep[] {
+  const latest = new Map<string, { id: string; date: string; text: string; payeeId: string }>();
+  for (const [id, r] of rows) {
+    const text = r.importPayeeName;
+    const payeeId = r.payeeId;
+    if (text === null || payeeId === null || r.matchedTransactionId !== null) continue;
+    const name = holders.names.get(payeeId);
+    if (holders.payees.get(payeeId) !== "standard" || name === undefined) continue;
+    const key = foldText(text);
+    if (foldText(name) === key) continue;
+    const prior = latest.get(key);
+    // Two corrections on one date: the greater id, so every run picks the same one.
+    if (prior === undefined || r.date > prior.date || (r.date === prior.date && id > prior.id))
+      latest.set(key, { id, date: r.date, text, payeeId });
+  }
+  return [...latest.entries()].flatMap(([key, rule]) => {
+    const ruleId = derivedId(`ynab-rename:${key}`);
+    const k = known.rules.get(ruleId);
+    return k?.payeeId === rule.payeeId && k.operand === rule.text
+      ? []
+      : [
+          step(setPayeeRenameRule, {
+            id: ruleId,
+            payeeId: rule.payeeId,
+            operator: "is" as const,
+            operand: rule.text,
+          }),
+        ];
+  });
 }
 
 /** One name per flag colour; two names for one colour refuse the run (YR-28). */

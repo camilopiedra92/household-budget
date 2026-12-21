@@ -14,6 +14,7 @@ const read = (p: PlanDetail, extra: object = {}) => ({
   serverKnowledge: 7,
   moneyMovements: [],
   moneyMovementGroups: [],
+  transactionHistory: [],
   ...extra,
 });
 
@@ -928,7 +929,7 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
       migrated(),
     );
     expect(steps.map((s) => [s.action.name, s.input])).toEqual([
-      ["deleteTransaction", { transactionId: id(52) }],
+      ["deleteTransaction", { transactionId: id(52), blockedAt: now }],
       ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 8, ranAt: now }],
     ]);
     const after = applySteps(steps, actor, "2026-12-12", migrated());
@@ -1808,5 +1809,158 @@ describe("scheduled transactions (T040, FR-023, research R11)", () => {
     expect(named(planToSteps(read(loan), options, stored))).toEqual([
       ["recordMigrationRun", undefined],
     ]);
+  });
+});
+
+describe("YNAB's imports, matches and renaming rules (T047, US9, research R13)", () => {
+  const actor = `migration:ynab:${owner}`;
+  const importId = "YNAB:-80000:2026-11-05:1";
+  /** The rich plan, its card spending imported and matched, with more imports beside it. */
+  const imported = () => {
+    const { p, movements } = richPlan();
+    p.payees = [
+      ...(p.payees ?? []),
+      { id: id(41), name: "Café", transfer_account_id: null, hidden: false, deleted: false },
+    ] as NonNullable<PlanDetail["payees"]>;
+    p.categories = [
+      ...(p.categories ?? []),
+      category(24, id(10), "Credit Card Interest", { internal: true }),
+    ] as NonNullable<PlanDetail["categories"]>;
+    const transactions = (p.transactions ?? []).map((t) =>
+      t.id === id(51)
+        ? {
+            ...t,
+            payee_id: id(40),
+            import_id: importId,
+            import_payee_name: "SHOP 77",
+            import_payee_name_original: "SHOP 77 BOGOTA",
+            matched_transaction_id: id(60),
+          }
+        : t,
+    );
+    p.transactions = [
+      ...transactions,
+      // The same imported text corrected twice: the later correction is the rule (R13).
+      tx(57, 30, -2_000, {
+        date: "2026-11-10",
+        payee_id: id(40),
+        import_id: "YNAB:-2000:2026-11-10:1",
+        import_payee_name: "COFFEE 9",
+        approved: false,
+      }),
+      tx(58, 30, -2_500, {
+        date: "2026-11-20",
+        payee_id: id(41),
+        import_id: "YNAB:-2500:2026-11-20:1",
+        import_payee_name: "coffee 9",
+      }),
+      // An import whose payee carries its own text, in another case: nothing was corrected.
+      tx(59, 30, -3_000, {
+        payee_id: id(40),
+        import_id: "YNAB:-3000:2026-11-05:1",
+        import_payee_name: names.shop.toUpperCase(),
+      }),
+      tx(63, 31, -4_000, { category_id: id(24) }),
+    ] as NonNullable<PlanDetail["transactions"]>;
+    const history = [
+      // The import the match folded in: deleted in YNAB, and naming its live row.
+      tx(60, 31, -80_000, {
+        date: "2026-11-06",
+        cleared: "uncleared",
+        approved: false,
+        import_id: importId,
+        import_payee_name: "SHOP 77",
+        import_payee_name_original: "SHOP 77 BOGOTA",
+        matched_transaction_id: id(51),
+        deleted: true,
+      }),
+      // An earlier import that once matched the same row, which no longer names it: no partner.
+      tx(64, 31, -80_000, { matched_transaction_id: id(51), deleted: true }),
+      tx(61, 30, -5_000, { import_id: "YNAB:-5000:2026-11-02:1", deleted: true }),
+      tx(62, 30, -1_000, { deleted: true }),
+    ];
+    return { p, movements, history };
+  };
+  const migrate = (history: boolean) => {
+    const plan = imported();
+    const given = read(plan.p, {
+      moneyMovements: plan.movements,
+      transactionHistory: history ? plan.history : [],
+    });
+    return { given, state: applySteps(planToSteps(given, options), actor, "2026-12-12") };
+  };
+
+  it("carries import ids, imported payee names, matches, partners and approval (US9-AS1)", () => {
+    const { given, state } = migrate(true);
+    expect(state.transactions.find((t) => t.id === id(51))).toMatchObject({
+      importId,
+      importPayeeName: "SHOP 77",
+      importPayeeNameOriginal: "SHOP 77 BOGOTA",
+      matchedTransactionId: id(60),
+    });
+    expect(state.transactions.find((t) => t.id === id(57))?.approved).toBe(false);
+    expect(state.matchedPartners).toEqual([
+      {
+        id: id(60),
+        planId: id(2),
+        transactionId: id(51),
+        fields: {
+          date: "2026-11-06",
+          amount: -80_000,
+          payeeId: null,
+          categoryId: null,
+          memo: null,
+          cleared: "uncleared",
+          approved: false,
+          flagColor: null,
+          importId,
+          importPayeeName: "SHOP 77",
+          importPayeeNameOriginal: "SHOP 77 BOGOTA",
+        },
+        enteredBefore: null,
+      },
+    ]);
+    // Re-running on the same plan changes nothing (SC-004).
+    expect(planToSteps(given, options, state).map((s) => s.action.name)).toEqual([
+      "recordMigrationRun",
+    ]);
+  });
+
+  it("keeps a match whose partner YNAB did not return, with no partner (R13 fallback)", () => {
+    const { state } = migrate(false);
+    expect(state.transactions.find((t) => t.id === id(51))?.matchedTransactionId).toBe(id(60));
+    expect(state.matchedPartners).toEqual([]);
+  });
+
+  it("blocks the import ids of YNAB's deleted imports, not one a live row holds (R3)", () => {
+    expect(
+      migrate(true).state.blockedImportIds.map((b) => [b.accountId, b.importId, b.blockedAt]),
+    ).toEqual([[id(30), "YNAB:-5000:2026-11-02:1", now]]);
+  });
+
+  it("implies an IS rule from each corrected imported payee, the latest winning (US9-AS3)", () => {
+    // The match's text is no correction: its payee was entered before the import arrived.
+    expect(
+      migrate(true).state.payeeRenameRules.map((r) => [r.operator, r.operand, r.payeeId]),
+    ).toEqual([["is", "coffee 9", id(41)]]);
+  });
+
+  it("blocks the import id of an import a later run deletes (R3)", () => {
+    const { state } = migrate(true);
+    const delta = read(
+      { id: id(2), transactions: [tx(57, 30, -2_000, { deleted: true })] } as PlanDetail,
+      { serverKnowledge: 8 },
+    );
+    const after = applySteps(planToSteps(delta, options, state), actor, "2026-12-12", state);
+    expect(after.blockedImportIds.map((b) => b.importId)).toContain("YNAB:-2000:2026-11-10:1");
+  });
+
+  it("maps YNAB's Credit Card Interest category to its own kind (L-110)", () => {
+    const { state } = migrate(true);
+    expect(state.categories.find((c) => c.id === id(24))).toMatchObject({
+      kind: "creditCardInterest",
+      name: "Credit Card Interest",
+    });
+    expect(state.transactions.find((t) => t.id === id(63))?.categoryId).toBe(id(24));
   });
 });

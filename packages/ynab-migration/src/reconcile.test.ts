@@ -36,7 +36,13 @@ function facts(): PlanFacts {
   const { p, movements } = richPlan();
   p.currency_format = currencyFormat;
   const steps = planToSteps(
-    { plan: p, serverKnowledge: 7, moneyMovements: movements, moneyMovementGroups: [] },
+    {
+      plan: p,
+      serverKnowledge: 7,
+      moneyMovements: movements,
+      moneyMovementGroups: [],
+      transactionHistory: [],
+    },
     { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
   );
   return applySteps(steps, `migration:ynab:${id(1)}`, "2026-11-20");
@@ -388,6 +394,7 @@ describe("compareFacts: every transaction and part against YNAB's read (FR-025, 
           serverKnowledge: 7,
           moneyMovements: richPlan().movements,
           moneyMovementGroups: [],
+          transactionHistory: [],
         },
         { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
       ),
@@ -529,6 +536,7 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
           serverKnowledge: 7,
           moneyMovements: richPlan().movements,
           moneyMovementGroups: [],
+          transactionHistory: [],
         },
         { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
       ),

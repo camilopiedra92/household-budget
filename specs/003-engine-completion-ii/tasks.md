@@ -232,8 +232,9 @@ on the Lab plan, SC-003 (L-121).
 
 **Independent Test**: `reconcile` on both real plans reports 0 differences, with the counts R13 lists.
 
-- [ ] T047 [US9] Carry import fields, matched partners (from the API delta), implied IS rules and the Credit Card Interest category in `packages/ynab-migration/src/map.ts` and `ynab-client.ts` (R13)
+- [x] T047 [US9] Carry import fields, matched partners (from the API delta), implied IS rules and the Credit Card Interest category in `packages/ynab-migration/src/map.ts` and `ynab-client.ts` (R13)
       Cases (`map.test.ts`, synthetic fixtures): import id, imported payee names, match and approval carried; a match whose partner the delta lacks → matchedTransactionId kept, no MatchedPartner; implied IS rules, the latest correction winning; YNAB's interest category mapped to `creditCardInterest`; an amount off the plan's step, which YNAB's API accepts and keeps, carried as YNAB holds it, the migration actor exempt from `amount.precision` (YR-74) (built early, at T022, whose Lab run needed it); then T022's comparison on the archived Lab rerun without its hand step for the interest category: 0 differences
+      Done 2026-12-21: the rerun gave 28 readings, 0 differences, the interest category mapped
 - [ ] T048 [US9] Reconcile the new fields and add `reconcile --resend-imports` in `packages/ynab-migration/src/reconcile.ts` and `cli.ts` (contracts/migration-cli.md)
       Cases (`reconcile.test.ts`, `cli.test.ts`): US9-AS2 a resent import id creates nothing; US9-AS3 an imported payee differing from its name yields an implied rule; the rules limitation message; the unread-partner count
 - [ ] T049 [US9] Run the migration and reconciliation on both real plans with the owner's token (local only, nothing copied into the repo)

@@ -373,6 +373,11 @@ statement.
   Reconciliation reports how many.
 - **Reconciliation** compares every carried field. Re-sending every import id creates nothing
   (SC-001).
+- **Settled 2026-12-21** (register YR-86): the partners come from the transactions list read since
+  server knowledge 0 (34 of 34 on the active real plan), which the delta of R13's hypothesis is a
+  part of; its deleted imports become blocked import ids at the run's time. A matched transaction
+  implies no rule. The Credit Card Interest category is the one internal category beside YNAB's
+  two fixed ones (L-110).
 
 ## R14. Decision record
 

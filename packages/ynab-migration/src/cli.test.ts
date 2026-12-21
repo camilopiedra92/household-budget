@@ -29,6 +29,7 @@ function fakeYnab() {
     failure: null as Error | null,
     /** What YNAB's list since server knowledge 0 adds: matched partners, deleted rows. */
     history: [] as TransactionDetail[],
+    historyKnowledge: null as number | null,
   };
   const reader: YnabReader = {
     plan: (_planId, knowledge) => {
@@ -50,7 +51,10 @@ function fakeYnab() {
       } as unknown as Awaited<ReturnType<YnabReader["months"]>>),
     currencyFormat: () => Promise.resolve(state.full.currency_format ?? null),
     everyTransaction: () =>
-      Promise.resolve({ transactions: state.history, serverKnowledge: state.knowledge }),
+      Promise.resolve({
+        transactions: state.history,
+        serverKnowledge: state.historyKnowledge ?? state.knowledge,
+      }),
   };
   return { state, reader };
 }
@@ -159,6 +163,26 @@ describe("pnpm migrate (T043, contracts/migration-cli.md)", () => {
     expect(await query("select server_knowledge from migration_sources")).toEqual([
       { server_knowledge: 7 },
     ]);
+  });
+
+  it("carries YNAB's deleted imports, read with the plan (R13)", async () => {
+    const { ynab, run, query } = await setup();
+    ynab.state.history = [
+      tx(61, 30, -5_000, { import_id: "YNAB:-5000:2026-11-02:1", deleted: true }),
+    ] as unknown as TransactionDetail[];
+    expect((await run()).code).toBe(0);
+    expect(await query("select import_id from blocked_import_ids")).toEqual([
+      { import_id: "YNAB:-5000:2026-11-02:1" },
+    ]);
+  });
+
+  it("refuses a run whose history was read at another server knowledge, writing nothing", async () => {
+    const { ynab, run, query } = await setup();
+    ynab.state.historyKnowledge = 8;
+    const result = await run();
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(/changed while the plan was read.*run again/);
+    expect(await query("select id from plans")).toEqual([]);
   });
 
   it("leaves the plan and its server knowledge as they were when an Action is refused (US2-AS5)", async () => {

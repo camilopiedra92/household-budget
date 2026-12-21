@@ -60,10 +60,7 @@ async function currentPlan(
   if (knowledge === undefined) return reader.plan(planId);
   const [whole, delta] = await Promise.all([reader.plan(planId), reader.plan(planId, knowledge)]);
   if (whole.serverKnowledge !== delta.serverKnowledge)
-    throw new YnabApiError(
-      "changed_during_read",
-      `YNAB changed while the plan was read (server knowledge ${String(whole.serverKnowledge)}, then ${String(delta.serverKnowledge)}): run again`,
-    );
+    throw changedDuringRead(whole.serverKnowledge, delta.serverKnowledge);
   const plan: Record<string, unknown> = { ...whole.plan };
   for (const [key, entries] of Object.entries(delta.plan)) {
     if (!Array.isArray(entries)) continue;
@@ -73,6 +70,11 @@ async function currentPlan(
   }
   return { plan: plan as unknown as PlanDetail, serverKnowledge: whole.serverKnowledge };
 }
+const changedDuringRead = (first: number, then: number) =>
+  new YnabApiError(
+    "changed_during_read",
+    `YNAB changed while the plan was read (server knowledge ${String(first)}, then ${String(then)}): run again`,
+  );
 const failed = (code: 1 | 2, stderr: string): CommandResult => ({ code, stdout: "", stderr });
 
 /**
@@ -90,13 +92,24 @@ export async function migrate(input: MigrateInput, io: MigrateIo): Promise<Comma
       return failed(1, "the plan's owner does not exist yet: pass --owner-name <display name>");
     }
     const stored = await findPlanState(io.db, input.ynabPlanId, actor, io.clock);
-    const [{ plan, serverKnowledge }, moneyMovements, moneyMovementGroups] = await Promise.all([
-      currentPlan(io.reader, input.ynabPlanId, stored?.migrationSource?.serverKnowledge),
-      io.reader.moneyMovements(input.ynabPlanId),
-      io.reader.moneyMovementGroups(input.ynabPlanId),
-    ]);
+    const [{ plan, serverKnowledge }, moneyMovements, moneyMovementGroups, history] =
+      await Promise.all([
+        currentPlan(io.reader, input.ynabPlanId, stored?.migrationSource?.serverKnowledge),
+        io.reader.moneyMovements(input.ynabPlanId),
+        io.reader.moneyMovementGroups(input.ynabPlanId),
+        io.reader.everyTransaction(input.ynabPlanId),
+      ]);
+    // A partner or deletion read at another knowledge would not match the plan it is mapped with.
+    if (history.serverKnowledge !== serverKnowledge)
+      throw changedDuringRead(serverKnowledge, history.serverKnowledge);
     const steps = planToSteps(
-      { plan, serverKnowledge, moneyMovements, moneyMovementGroups },
+      {
+        plan,
+        serverKnowledge,
+        moneyMovements,
+        moneyMovementGroups,
+        transactionHistory: history.transactions,
+      },
       { ownerId, timeZone: input.timeZone, now: io.clock().toISOString() },
       stored,
     );
