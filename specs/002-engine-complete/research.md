@@ -363,10 +363,12 @@ plans' oracle re-checks the figures the API publishes (R11).
     tracking account's transfers in not income (35, 4), starting balances not income, as the
     support article says (16, 2), split parts as outflows (23, 6), outflows grouped by day,
     ages rounded first, unapproved or uncleared entries left out (no better);
-  - not a function of the entries (open conflict C-21, owner's list): the archived plan's
-    other months, June 2026 on (8 once the month after the last is compared). With no entry after 2026-03, YNAB holds March's figure to May, drops 21
-    days in June, keeps it in July, and has none from August. YNAB's server computes the
-    figure (its client only reads it), apparently whenever it last recalculated each month;
+  - stale figures, settled 2026-12-20 (C-21): the archived plan's other months, June 2026 on
+    (8). With no entry after 2026-03, YNAB held March's figure to May, 21 days less in June
+    and July, and none from August. YNAB's server computes the figure (its client only reads
+    it), and had not recalculated those months: after a 1.00 inflow was entered and deleted
+    there (owner's approval), every month from 2026-03 to 2027-01 holds March's figure, the
+    rule's, and a fresh export reconciles with 0 differences;
   - each outflow draws oldest first; its age is the amount-weighted mean of the days its money
     waited, kept as an exact fraction; an outflow that draws nothing adds no age;
   - a month's figure: none until more than ten outflows have drawn from income (more than ten

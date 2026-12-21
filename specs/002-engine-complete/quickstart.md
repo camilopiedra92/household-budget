@@ -28,9 +28,9 @@ Prerequisites: `mise install`, `pnpm install`, and for the YNAB checks the token
    Expected, as run on 2026-12-20:
    - The active plan reconciles with 0 differences, both in feature 001's comparisons and in
      the target figures, next dates and Age of Money (SC-001).
-   - The archived plan reports 8 differences, its Age of Money from 2026-06 to 2027-01: YNAB's
-     figure there is no function of the plan's entries (register C-21, kept ours by the
-     owner). Every other comparison agrees.
+   - The archived plan reconciles with 0 differences on an export taken after YNAB
+     recalculated its Age of Money (2026-12-20; register C-21: before an edit made it
+     recalculate, YNAB showed stale figures from 2026-06 on).
    - A second `migrate` applies nothing on either plan (SC-002).
 
 4. **Speed**: `pnpm check` includes the timing tests (tag `bench`,

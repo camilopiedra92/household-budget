@@ -236,7 +236,9 @@ FR-024).
       subtracted outside the money module: fixed. Closed with reason: a same-day escrow or
       interest entry sorting before an opening with no Starting Balance payee, unreachable (app
       ids carry entry order, migrated loans carry that payee; not new). AS1 met but for C-21's
-      8 Age of Money months on the archived plan, kept ours by the owner.
+      8 Age of Money months on the archived plan, kept ours by the owner. After the close
+      (2026-12-20): those were stale figures; once an edit made YNAB recalculate, the archived
+      plan reconciles with 0 differences (C-21 settled), so AS1 is met in full.
 
 ---
 
