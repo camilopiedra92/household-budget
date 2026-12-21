@@ -76,6 +76,11 @@ describe("YNAB reader (T040, FR-027)", () => {
     expect(
       requests.map((r) => new URL(r.url).searchParams.get("last_knowledge_of_server")),
     ).toEqual(["0"]);
+    // Without a start date YNAB lists about the last year only: 324 of an archived real plan's
+    // 5,594 rows, all since 2025-12; from 1900-01-01 it listed all of them (observed 2026-12-21).
+    expect(requests.map((r) => new URL(r.url).searchParams.get("since_date"))).toEqual([
+      "1900-01-01",
+    ]);
   });
 
   it("links each split part to its other side from the transactions list, which the plan read leaves out", async () => {
