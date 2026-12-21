@@ -599,6 +599,11 @@ function diff(
       (c) => c.op === "insert" && c.type === "Subtransaction" && c.row.transferTransactionId === id,
     );
     const row: Record<string, unknown> = { ...change.row };
+    // The rebuilt row carries no import fields: only an import, a match or an unmatch writes
+    // them (FR-002, R4), so an edit keeps what the row holds.
+    if (change.type === "Transaction") {
+      for (const field of Object.keys(notImported)) row[field] = prior[field];
+    }
     if (isPair) for (const field of pairOwnFields) row[field] = prior[field];
     // An entry keeps its stored debt type, none included, until an edit moves it or gives
     // it one (lab L-55, sessions 7 and 8, YR-38).

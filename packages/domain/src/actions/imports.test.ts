@@ -15,7 +15,7 @@ import {
   rejectTransactions,
   unmatchTransaction,
 } from "./imports.ts";
-import { deleteTransaction } from "./transactions.ts";
+import { deleteTransaction, updateTransaction } from "./transactions.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const checking = uuid(1);
@@ -50,6 +50,23 @@ const imported = (state: PlanState, raw: unknown): PlanState => {
 };
 
 describe("importTransactions", () => {
+  it("keeps an imported transaction's import fields through an edit (FR-002, R3)", () => {
+    const after = imported(base(), input([{}]));
+    const result = runAction(updateTransaction, after, {
+      transactionId: uuid(100),
+      memo: "groceries",
+      categoryId: food,
+    });
+    const edited = result.ok ? applyChanges(after, result.changes) : after;
+    expect(edited.transactions[0]).toMatchObject({
+      memo: "groceries",
+      importId: after.transactions[0]?.importId,
+      importPayeeName: "Corner Shop",
+      importPayeeNameOriginal: "CORNER SHOP",
+    });
+    expect(after.transactions[0]?.importId).not.toBeNull();
+  });
+
   it("files a row under the payee a renaming rule names, and leaves earlier imports as they were (US3-AS2, FR-011)", () => {
     const first = imported(base(), input([{ payeeText: "PAYPAL *NETFLIX.COM 1" }]));
     const own = first.payees.find((p) => p.kind === "standard");
