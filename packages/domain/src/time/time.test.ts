@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  utcTimestamp,
   lastDayOf,
   addMonths,
   addMonthsToDate,
@@ -111,5 +112,33 @@ describe("date helpers for schedules and targets (feature 002, research R3 and R
     expect(weekdayCount(yearMonth("2026-12"), 1, 15)).toBe(2);
     expect(weekdayCount(yearMonth("2026-12"), 1, 29)).toBe(0);
     expect(weekdayCount(yearMonth("2026-12"), 1, 1)).toBe(4);
+  });
+});
+
+describe("utcTimestamp (T043 F1)", () => {
+  it("writes any ISO 8601 time with an offset as UTC with milliseconds and Z", () => {
+    expect(utcTimestamp("2026-12-12T15:00:00Z")).toBe("2026-12-12T15:00:00.000Z");
+    expect(utcTimestamp("2026-12-12T15:00Z")).toBe("2026-12-12T15:00:00.000Z");
+    expect(utcTimestamp("2026-12-12T10:00:00.000-05:00")).toBe("2026-12-12T15:00:00.000Z");
+    expect(utcTimestamp("2026-12-31T22:30:00.5-05:00")).toBe("2027-01-01T03:30:00.500Z");
+    expect(utcTimestamp("2024-03-01T04:15:00.123456+05:30")).toBe("2024-02-29T22:45:00.123Z");
+    expect(utcTimestamp("2026-12-12T15:00:00.000Z")).toBe("2026-12-12T15:00:00.000Z");
+  });
+
+  it("agrees with the platform's own reading of the same instant", () => {
+    const instant = fc
+      .integer({ min: -2_000_000_000_000, max: 4_000_000_000_000 })
+      .map((ms) => new Date(ms).toISOString());
+    const offset = fc.integer({ min: -14 * 60, max: 14 * 60 }).filter((m) => m % 15 === 0);
+    fc.assert(
+      fc.property(instant, offset, (iso, minutes) => {
+        // The same instant written in another zone, as a client may send it.
+        const shifted = new Date(Date.parse(iso) + minutes * 60_000).toISOString().slice(0, 23);
+        const sign = minutes < 0 ? "-" : "+";
+        const abs = Math.abs(minutes);
+        const zone = `${sign}${String(Math.floor(abs / 60)).padStart(2, "0")}:${String(abs % 60).padStart(2, "0")}`;
+        expect(utcTimestamp(shifted + zone)).toBe(iso);
+      }),
+    );
   });
 });

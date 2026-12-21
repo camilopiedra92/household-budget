@@ -167,6 +167,22 @@ describe("undo and redo through the store (T041, research R10)", () => {
     await expect(undo(entered)).rejects.toThrow("undo.done");
   });
 
+  it("undoes a step whose timestamp came in another valid form (T043 F1)", async () => {
+    for (const movedAt of ["2026-12-12T15:00:00Z", "2026-12-12T10:00:00.000-05:00"]) {
+      const { ok, undo, facts } = await setup();
+      const before = await facts();
+      const assigned = await ok(assign, {
+        categoryId: food,
+        month: "2026-12",
+        amount: 50_000,
+        movementId: uuid(40),
+        movedAt,
+      });
+      await undo(assigned);
+      expect(await facts()).toEqual(before);
+    }
+  });
+
   it("refuses an undo once another step changed what it did (US6-AS3)", async () => {
     const { ok, undo } = await setup();
     const entered = await ok(recordTransaction, entry(101));
