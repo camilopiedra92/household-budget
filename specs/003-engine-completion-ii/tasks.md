@@ -104,8 +104,8 @@ quickstart.md states.
       Closed 2026-12-21. Review: F1-F3 (HIGH) fixed; F4, F5 fixed from Lab L-123; F6, F8, F9, F10 fixed;
       F7 dismissed (YNAB reads a signed CSV outflow as ours does, L-123). Re-check: a duplicated reject id
       and an unsourced QIF 19YY year (both introduced by the fixes), <X /> and non-XML character
-      references, fixed in the second round. Owner's list: hand-matching a split or transfer at another
-      amount is refused (ours); hand-matching a reconciled transaction at another amount changes it (open);
+      references, fixed in the second round. Owner's list, closed after the feature by Lab L-131 and L-132: a split at another amount is refused
+      and a transfer's other side moves, as YNAB does; a reconciled transaction at another amount changes it, as YNAB does;
       a space-padded one-digit QIF year (D1/ 5' 4) is refused, unverified whether Quicken writes it
 
 ---

@@ -408,19 +408,36 @@ function matching(
       message: "a split or transfer import is matched as it arrived, not by hand",
     };
   }
-  // The bank's amount replaces the entered one, which a split's parts or a transfer's pair would
-  // no longer match: such a side is matched only at its own amount (ours; owner's list).
+  // The bank's amount replaces the entered one. A split's parts would no longer add up, so YNAB
+  // asks for the split's amount to be changed first, as do we; so does a split part's other side,
+  // whose amount its split sets. A whole transfer takes it, its other side moving with it (Lab
+  // L-132, observed 2026-12-21).
   if (
     imported.amount !== entered.amount &&
-    (entered.transferAccountId !== null ||
-      state.subtransactions.some((p) => p.transactionId === entered.id))
+    state.subtransactions.some(
+      (p) => p.transactionId === entered.id || p.transferTransactionId === entered.id,
+    )
   ) {
     return {
       code: "input.invalid",
-      message: "a split or transfer is matched by hand only to an import of its own amount",
+      message: "a split is matched by hand only to an import of its own amount",
     };
   }
   return { imported, entered };
+}
+
+/** The entered side's amount set to the bank's as an edit, so a transfer's other side moves too. */
+function bankAmount(
+  state: PlanState,
+  imported: RowOf<"Transaction">,
+  entered: RowOf<"Transaction">,
+): FactChange[] | ActionError {
+  if (imported.amount === entered.amount) return [];
+  const result = runAction(updateTransaction, state, {
+    transactionId: entered.id,
+    amount: imported.amount,
+  });
+  return result.ok ? [...result.changes] : result.error;
 }
 
 /**
@@ -433,20 +450,26 @@ export const matchTransactions = defineAction<PlanState, MatchInput>({
   input: matchInput,
   preconditions: (state, input) => {
     const sides = matching(state, input);
-    return "code" in sides ? sides : null;
+    if ("code" in sides) return sides;
+    const moved = bankAmount(state, sides.imported, sides.entered);
+    return "code" in moved ? moved : null;
   },
   apply: (state, input) => {
     const sides = matching(state, input);
     if ("code" in sides) throw new Error(sides.message);
     const { imported, entered } = sides;
-    return [
+    const moved = bankAmount(state, imported, entered);
+    if ("code" in moved) throw new Error(moved.message);
+    // The import goes first: the live row takes its id, unique per account.
+    return oneUpdatePerRow([
       { op: "delete", type: "Transaction", key: { id: imported.id } },
+      ...moved,
       ...matchChanges(state, imported, entered, {
         cleared: entered.cleared,
         approved: entered.approved,
         showsImportId: true,
       }),
-    ];
+    ]);
   },
 });
 

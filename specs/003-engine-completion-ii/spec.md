@@ -147,7 +147,9 @@ fields.
    when matched (research R4; L-107, observed 2026-12-20).
 7. **Given** an imported transaction and an entered one in the same account, with different amounts and
    dates far apart, **When** a member matches them by hand, **Then** they match, and the bank's amount is
-   kept ([MATCH]).
+   kept ([MATCH]): a transfer's other side moves with it, a reconciled entry stays reconciled, and a
+   split, or a split part's other side, is refused until its amount is changed (L-131, L-132, observed
+   2026-12-21).
 8. **Given** an unapproved import, **When** it is rejected, **Then** it is removed and its import id
    never imports into that account again. An approved transaction can be deleted but not rejected, and
    no import step returns it to awaiting approval ([MATCH]), except an entered transaction an API row
