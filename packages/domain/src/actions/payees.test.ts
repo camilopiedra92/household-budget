@@ -18,7 +18,7 @@ import {
 } from "./payees.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { deleteCategory } from "./categories.ts";
-import { importTransactions } from "./imports.ts";
+import { approveTransactions, importTransactions } from "./imports.ts";
 import { recordTransaction, updateTransaction } from "./transactions.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -658,6 +658,14 @@ describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () 
     });
   const defaultOf = (state: PlanState) =>
     state.payees.find((p) => p.id === grocer)?.defaultCategoryId;
+
+  it("is left by an unapproved entry, and set by it once approved (Lab L-133)", () => {
+    const once = entered(start(), { categoryId: food });
+    const pending = entered(once, { transactionId: uuid(140), categoryId: home, approved: false });
+    expect(defaultOf(pending)).toBe(food);
+    const approval = runAction(approveTransactions, pending, { transactionIds: [uuid(140)] });
+    expect(approval.ok && defaultOf(applyChanges(pending, approval.changes))).toBe(home);
+  });
 
   it("follows the transaction entered last with a category, whatever its date", () => {
     const later = entered(start(), { date: "2026-12-10", categoryId: food });

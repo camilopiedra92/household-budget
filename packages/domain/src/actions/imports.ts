@@ -7,7 +7,7 @@ import { addDays, type IsoDate } from "../time/time.ts";
 import { defineAction, runAction, type FactChange } from "./define.ts";
 import { matchCandidates } from "../engine/matching.ts";
 import { applyChanges } from "./apply-changes.ts";
-import { defaultCategoryOf } from "./payee-defaults.ts";
+import { defaultCategoryOf, withDefaultUpkeep } from "./payee-defaults.ts";
 import type { ActionError } from "./errors.ts";
 import { enterInput, enterScheduledOccurrence } from "./schedules.ts";
 import {
@@ -259,13 +259,13 @@ function planImport(state: PlanState, input: ImportInput): Planned | ActionError
   let now = state;
   const changes: FactChange[] = [];
   const outcomes: RowOutcome[] = [];
-  // An import's rows never set a payee's default category: a row the bank or an API client sends
-  // with one leaves it as it was, and a later row without one takes the default from before the
-  // import (FR-013; Lab L-133, observed 2026-12-21: in YNAB only an entry or edit a person makes
-  // sets it, never a row written through its API).
+  // Each step's default-category upkeep is taken with it, the rows in order (FR-013). A row
+  // awaiting approval sets no default, so a later row takes the one from before the import until
+  // the row is approved (Lab L-133).
   const take = (made: readonly FactChange[]) => {
-    now = applyChanges(now, made);
-    changes.push(...made);
+    const kept = withDefaultUpkeep(now, made);
+    now = applyChanges(now, kept);
+    changes.push(...kept);
   };
   for (const row of input.rows) {
     const file = row.importId == null;
@@ -650,9 +650,13 @@ export const approveTransactions = defineAction<PlanState, IdsInput>({
       if (given.has(p.transactionId) && p.transferTransactionId !== null)
         sides.add(p.transferTransactionId);
     }
-    return state.transactions
-      .filter((t) => sides.has(t.id) && !t.approved)
-      .map((t) => ({ op: "update", type: "Transaction", row: { ...t, approved: true } }));
+    // Approval is what lets a transaction set its payee's default category (Lab L-133).
+    return withDefaultUpkeep(
+      state,
+      state.transactions
+        .filter((t) => sides.has(t.id) && !t.approved)
+        .map((t) => ({ op: "update", type: "Transaction", row: { ...t, approved: true } })),
+    );
   },
 });
 
