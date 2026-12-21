@@ -1465,30 +1465,11 @@ describe("the imports a migration carries (T048, US9, research R13)", () => {
       sent: 2,
       differences: [],
     });
-    // An account the plan does not hold refuses the import: reported, never thrown.
+    // An account the plan does not hold is one YNAB deleted, which its whole read leaves out
+    // and the migration does not carry: nothing of it is re-sent (re-check of US9).
     const stray = [tx(62, 99, -1_000, { import_id: "YNAB:-1000:2026-11-03:1", deleted: true })];
     expect(
       resendImports(state(migrated()), p, stray as unknown as TransactionDetail[], newId),
-    ).toEqual({
-      sent: 2,
-      differences: [
-        {
-          month: "",
-          subject: `import ${id(99)}`,
-          figure: "resent",
-          ynab: "duplicate",
-          ours: "ref.missing",
-        },
-      ],
-    });
-    // An account YNAB holds deleted the migration does not carry: nothing of it is re-sent.
-    const gone = {
-      ...p,
-      accounts: [...(p.accounts ?? []), { ...(p.accounts ?? [])[0], id: id(98), deleted: true }],
-    } as PlanDetail;
-    const inGone = [tx(62, 98, -1_000, { import_id: "YNAB:-1000:2026-11-03:1", deleted: true })];
-    expect(
-      resendImports(state(migrated()), gone, inGone as unknown as TransactionDetail[], newId),
     ).toEqual({ sent: 1, differences: [] });
     // A deleted import the migration did not block would import again.
     expect(resendImports(state(migrated(false)), p, history, newId)).toEqual({

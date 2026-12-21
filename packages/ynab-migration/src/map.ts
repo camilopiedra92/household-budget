@@ -975,8 +975,15 @@ function importSteps(
       matchedTransactionId: k.matchedTransactionId,
     });
   const fieldWrites: MigrationStep[] = [];
-  // An import matched in YNAB since the last run is no longer live: its match holds it.
-  for (const folded of foldedImports(transactions)) liveRows.delete(folded);
+  // An import matched in YNAB since the last run is no longer live: its match holds it. Its own
+  // fields are cleared first, as the store keeps one import id per account at every step; its
+  // partner, recorded below, keeps them.
+  for (const folded of foldedImports(transactions)) {
+    const k = known.transactions.get(folded);
+    if (k !== undefined && changed(notImported, k) !== null)
+      fieldWrites.push(step(recordImportFields, { transactionId: folded, ...notImported }));
+    liveRows.delete(folded);
+  }
   for (const t of transactions) {
     if (t.deleted) {
       liveRows.delete(t.id);
@@ -1031,10 +1038,7 @@ function importSteps(
   // match's partner is not blocked: its match keeps the id, even when its live row does not show
   // it (an API match, YR-77).
   const held = new Set([...liveRows.values()].map((r) => `${r.accountId} ${r.importId ?? ""}`));
-  const partnerIds = new Set([
-    ...known.partners,
-    ...[...liveRows.values()].flatMap((r) => r.matchedTransactionId ?? []),
-  ]);
+  const partnerIds = new Set([...liveRows.values()].flatMap((r) => r.matchedTransactionId ?? []));
   const blocked = new Map<string, { accountId: string; importId: string }>();
   for (const h of history) {
     const importId = h.import_id;

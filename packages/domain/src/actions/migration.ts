@@ -49,9 +49,8 @@ const importFieldsInput = z.object({
 
 /**
  * Writes the import fields YNAB holds on a transaction: its import id, imported payee names and
- * match (R13). The migration's alone: a member's transactions get them by importing. A match's
- * partner carries the same import id (YR-86), so the import a row names as its match holds no
- * duplicate; a match YNAB no longer holds takes its partner with it (unmatched since a run).
+ * match (R13). The migration's alone: a member's transactions get them by importing. A match
+ * YNAB no longer holds takes its partner with it (unmatched since a run).
  */
 export const recordImportFields = defineAction<PlanState, z.infer<typeof importFieldsInput>>({
   name: "recordImportFields",
@@ -67,7 +66,6 @@ export const recordImportFields = defineAction<PlanState, z.infer<typeof importF
       state.transactions.some(
         (t) =>
           t.id !== input.transactionId &&
-          t.id !== input.matchedTransactionId &&
           t.accountId === tx?.accountId &&
           t.importId === input.importId,
       );
@@ -118,9 +116,16 @@ export const recordMatchedPartner = defineAction<PlanState, z.infer<typeof partn
     const missing = checkRef(state.transactions, input.transactionId, state.plan.id, "Transaction");
     if (missing) return missing;
     const live = state.transactions.find((t) => t.id === input.transactionId);
-    return live?.matchedTransactionId === input.partnerId
-      ? null
-      : { code: "input.invalid", message: "the transaction is not matched with this import" };
+    if (live?.matchedTransactionId !== input.partnerId)
+      return { code: "input.invalid", message: "the transaction is not matched with this import" };
+    // Folding takes the import out of the transactions: a split's parts or a transfer's pair
+    // would be left behind (no such match observed in YNAB).
+    const folded = state.transactions.find((t) => t.id === input.partnerId);
+    return folded !== undefined &&
+      (folded.transferTransactionId !== null ||
+        state.subtransactions.some((s) => s.transactionId === folded.id))
+      ? { code: "input.invalid", message: "a split or a transfer does not fold into a match" }
+      : null;
   },
   apply: (state, input): FactChange[] => [
     ...(state.transactions.some((t) => t.id === input.partnerId)

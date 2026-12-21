@@ -210,10 +210,24 @@ describe("what a migration carries of YNAB's imports (US9, research R13)", () =>
         matchedTransactionId: null,
       }),
     );
-    // The live row and its partner both carry the import id (YR-86): no duplicate.
-    const named = applied(
-      held,
+    // The store keeps one import id per account at every step: the migration first clears the
+    // import's own fields, which its partner keeps, then writes the match.
+    expect(
       runAction(recordImportFields, held, { ...imported, matchedTransactionId: other }),
+    ).toMatchObject({ ok: false, error: { code: "import.duplicate" } });
+    const cleared = applied(
+      held,
+      runAction(recordImportFields, held, {
+        transactionId: other,
+        importId: null,
+        importPayeeName: null,
+        importPayeeNameOriginal: null,
+        matchedTransactionId: null,
+      }),
+    );
+    const named = applied(
+      cleared,
+      runAction(recordImportFields, cleared, { ...imported, matchedTransactionId: other }),
     );
     const folded = applied(
       named,
@@ -225,6 +239,30 @@ describe("what a migration carries of YNAB's imports (US9, research R13)", () =>
     );
     expect(folded.transactions.some((t) => t.id === other)).toBe(false);
     expect(folded.matchedPartners.map((m) => [m.id, m.transactionId])).toEqual([[other, live]]);
+  });
+
+  it("refuses to fold a split or a transfer into a match, which would leave its parts or pair", () => {
+    const split = planFacts("2026-12")
+      .account(checking, "checking")
+      .transaction(checking, "2026-12-05", -10_000, null, { id: live })
+      .transaction(checking, "2026-12-06", -10_000, null, { id: other })
+      .split(other, [
+        { amount: -4_000, category: null },
+        { amount: -6_000, category: null },
+      ])
+      .build();
+    const state = stateOf(split, "2026-12-12", migration);
+    const named = applied(
+      state,
+      runAction(recordImportFields, state, { ...imported, matchedTransactionId: other }),
+    );
+    expect(
+      runAction(recordMatchedPartner, named, {
+        partnerId: other,
+        transactionId: live,
+        fields: partnerFields,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
   });
 
   it("drops a match's partner once YNAB holds the transaction unmatched", () => {

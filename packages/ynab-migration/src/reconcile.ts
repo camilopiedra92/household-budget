@@ -1035,10 +1035,12 @@ export function resendImports(
 ): { sent: number; differences: Difference[] } {
   const plan = withUuidTransactionIds(ynabPlan);
   const byAccount = new Map<string, Map<string, TransactionSummaryBase>>();
-  // An account YNAB holds deleted, which the migration does not carry, re-sends nothing.
-  const deletedAccounts = new Set((plan.accounts ?? []).filter((a) => a.deleted).map((a) => a.id));
+  // An account the plan does not hold is one YNAB deleted, which its whole read leaves out and
+  // the migration does not carry: it re-sends nothing. A missing live account is reported with
+  // the account balances, read from the export.
+  const held = new Set(state.accounts.map((a) => a.id));
   for (const t of [...(plan.transactions ?? []), ...history.map((h) => withUuidIds(h))]) {
-    if (t.import_id == null || deletedAccounts.has(t.account_id)) continue;
+    if (t.import_id == null || !held.has(t.account_id)) continue;
     const ids = byAccount.get(t.account_id) ?? new Map<string, TransactionSummaryBase>();
     if (!ids.has(t.import_id)) ids.set(t.import_id, t);
     byAccount.set(t.account_id, ids);
