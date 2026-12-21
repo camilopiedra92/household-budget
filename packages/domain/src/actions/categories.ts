@@ -347,9 +347,14 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
       type: "Category",
       row: { ...category, deleted: true, hidden: true },
     };
-    if (isMigration(state.actor)) return [tombstone];
     const target = input.reassignTo ?? null;
-    const changes: FactChange[] = [];
+    // A payee's default follows its category to the replacement, or to none, so no new entry
+    // takes a deleted category (FR-013, research R6; US3 review F2).
+    const defaults: FactChange[] = state.payees
+      .filter((p) => p.defaultCategoryId === id)
+      .map((p) => ({ op: "update", type: "Payee", row: { ...p, defaultCategoryId: target } }));
+    if (isMigration(state.actor)) return [tombstone, ...defaults];
+    const changes: FactChange[] = [...defaults];
     if (target !== null) {
       for (const t of state.transactions) {
         if (t.categoryId === id)

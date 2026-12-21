@@ -17,6 +17,7 @@ import {
   upsertPayee,
 } from "./payees.ts";
 import { applyChanges } from "./apply-changes.ts";
+import { deleteCategory } from "./categories.ts";
 import { importTransactions } from "./imports.ts";
 import { recordTransaction, updateTransaction } from "./transactions.ts";
 
@@ -715,6 +716,26 @@ describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () 
       ],
     });
     expect(imported).toMatchObject({ ok: true });
+  });
+
+  it("follows its category's deletion to the replacement, or to none (review F2)", () => {
+    const deleted = (state: PlanState, categoryId: string, reassignTo?: string) => {
+      const result = runAction(deleteCategory, state, {
+        categoryId,
+        movementIds: [],
+        movedAt: "2026-12-21T10:00:00.000Z",
+        ...(reassignTo === undefined ? {} : { reassignTo }),
+      });
+      if (!result.ok) throw new Error(result.error.message);
+      return applyChanges(state, result.changes);
+    };
+    const moved = deleted(entered(start(), { categoryId: food }), food, home);
+    expect(defaultOf(moved)).toBe(home);
+    expect(entered(moved, { transactionId: uuid(189) }).transactions.at(-1)?.categoryId).toBe(home);
+    // A chosen category no transaction uses can go without a replacement.
+    const none = deleted(start("chosen"), home);
+    expect(defaultOf(none)).toBeNull();
+    expect(entered(none, { transactionId: uuid(189) }).transactions.at(-1)?.categoryId).toBeNull();
   });
 
   it("leaves new transactions uncategorised when off", () => {
