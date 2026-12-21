@@ -21,8 +21,8 @@ Approval rules:
 - `approved` is false on a file import until it is approved or matched; an API row keeps the value it
   brings, false when it brings none (FR-003, L-117).
 - Once true, it returns to false only when an API row matches the transaction (FR-004, L-106);
-  unmatching leaves the live row's approval as it is and re-creates the import with the approval it
-  had when matched (R4, hypothesis L-107).
+  unmatching gives the live row back the approval it had before the match and re-creates the import
+  with the approval it had when matched (R4, L-107).
 
 ### PayeeRenameRule (new)
 
@@ -66,16 +66,16 @@ hypothesis L-110, so no per-plan limit is declared.
 
 ### MatchedPartner (new)
 
-| Field           | Type            | Rule                                                                                                                                                                                                                          |
-| --------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`            | id              | The imported row's own id.                                                                                                                                                                                                    |
-| `planId`        | ref Plan        | So a plan's facts load together.                                                                                                                                                                                              |
-| `transactionId` | ref Transaction | The live transaction it is folded into. Unique.                                                                                                                                                                               |
-| `fields`        | json            | The imported row as it was when matched: date, amount, payee, category, memo, cleared, approved, flag, import id, imported payee name and original text.                                                                      |
-| `enteredBefore` | json            | What the merge changed on the live transaction: its prior amount and cleared state, each restored on unmatch only while unchanged since (FR-005), and its prior approval, for L-107 to settle whether unmatching restores it. |
+| Field           | Type            | Rule                                                                                                                                                     |
+| --------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | id              | The imported row's own id.                                                                                                                               |
+| `planId`        | ref Plan        | So a plan's facts load together.                                                                                                                         |
+| `transactionId` | ref Transaction | The live transaction it is folded into. Unique.                                                                                                          |
+| `fields`        | json            | The imported row as it was when matched: date, amount, payee, category, memo, cleared, approved, flag, import id, imported payee name and original text. |
+| `enteredBefore` | json            | The live transaction's prior amount, cleared state and approval, restored on unmatch even where edited since (FR-005, L-107).                            |
 
 - Unmatching:
-  1. restores `enteredBefore` on the live transaction, keeping any field edited since the merge;
+  1. restores `enteredBefore` on the live transaction, its other fields as they are now;
   2. removes its import fields;
   3. re-creates `fields` as the imported transaction it was;
   4. deletes this row.

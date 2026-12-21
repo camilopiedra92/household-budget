@@ -100,13 +100,15 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
       none all came back unapproved).
   - **MatchedPartner**: the imported row's own fields as they were when matched (approval included),
     kept under its
-    id, with what the merge changed on the entered one (amount, cleared). Unmatching:
-    - restores the entered transaction's prior amount and cleared state, each only while it still holds
-      the value the merge gave it; a field edited since stays (FR-005);
-    - leaves its approval as it is and removes its import fields (hypothesis L-107);
+    id, with the entered one's prior amount, cleared state and approval. A hand match keeps the entered
+    one's cleared state and approval, takes the bank's amount, and shows the import id on the live row
+    (L-107). Unmatching:
+    - restores the entered transaction's prior amount, cleared state and approval, even where edited
+      since; its other edits stay (FR-005; L-107: a cleared state edited after the match was reverted,
+      a memo edit stayed);
+    - removes its import fields;
     - re-creates the import as it was when matched, approval included: an import matched on arrival
-      comes back awaiting approval, one approved before a hand match comes back approved (hypothesis
-      L-107).
+      comes back awaiting approval, one approved before a hand match comes back approved (L-107).
   - **Not candidates**: transactions already matched. A reconciled transaction is a candidate and stays
     reconciled; a split is a candidate by its total (L-106).
   - **Scheduled occurrence**: it is entered on its date and then merged.
@@ -120,7 +122,8 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
     keeps it there, which is what duplicate detection needs.
   - The live row: **settled** by the active plan. Each of its 34 matched transactions is live, carries
     the import id, and names a partner the API lists as gone.
-  - Unmatch's result: **hypothesis**, Lab L-107.
+  - Unmatch's result and the hand match: **settled** by Lab L-107 (2026-12-20). An amount edited after
+    the match was not tried; it is restored as the cleared state was, the same field set.
 - **Alternatives**:
   - Keeping both rows with one marked excluded: every Function would have to filter it (as R3).
   - Deleting the imported row with no snapshot: unmatching would lose the bank's data.

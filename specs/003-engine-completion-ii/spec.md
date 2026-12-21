@@ -140,8 +140,9 @@ fields.
    in every figure ([MATCH]: "it still impacts your plan"). It carries the category its row brings,
    else the payee's most recently used category, else none (User Story 3; api.ynab.com).
 6. **Given** two matched transactions, **When** a member unmatches them, **Then** the import and the
-   entered transaction stand apart again: the entered one, still approved, with the amount and cleared state
-   it had unless edited since the match; the import as it was when matched (research R4; hypothesis L-107).
+   entered transaction stand apart again: the entered one with the amount, cleared state and approval it
+   had before the match, even if they were edited since, and every other edit kept; the import as it was
+   when matched (research R4; L-107, observed 2026-12-20).
 7. **Given** an imported transaction and an entered one in the same account, with different amounts and
    dates far apart, **When** a member matches them by hand, **Then** they match, and the bank's amount is
    kept ([MATCH]).
@@ -502,17 +503,16 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     (api.ynab.com; [MATCH])
 - **FR-005**: A household member MUST be able to:
   - match an imported transaction with an entered one in the same account whatever their dates and
-    amounts, keeping the bank's amount;
-  - unmatch any match, restoring both sides to how they were when matched, except as below;
+    amounts, keeping the bank's amount and the entered one's cleared state and approval (L-107);
+  - unmatch any match, restoring both sides to how they were when matched;
   - approve;
   - reject an unapproved transaction, which removes it and blocks its import id.
     Approving one side of a transfer MUST approve both. No approved transaction MUST return to
-    awaiting approval, except an entered one an API row matches (FR-004): unmatching leaves the live
-    transaction's approval as it is and re-creates the import with the approval it had when matched (R4,
-    hypothesis L-107). Unmatching MUST NOT undo
-    edits made to the live transaction after the match: the amount and cleared state the merge changed
-    revert only while they still hold the value the merge gave them (hypothesis L-107).
-    ([MATCH])
+    awaiting approval, except an entered one an API row matches (FR-004). Unmatching MUST give the live
+    transaction back the amount, cleared state and approval it had before the match, even where they
+    were edited since, keep its other edits, and re-create the import with the fields and approval it
+    had when matched (R4; L-107, observed 2026-12-20: a cleared state edited after the match was
+    reverted, a memo edit stayed). ([MATCH])
 - **FR-006**: A file import MUST leave out rows dated more than three days before the account's last
   reconciled transaction, and rows dated before the account's starting balance transaction, unless the
   member asks to include them ([FBI]). An import with an import id (the API's path) applies neither

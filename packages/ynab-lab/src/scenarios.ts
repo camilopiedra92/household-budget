@@ -2528,7 +2528,16 @@ export const webRecipes: readonly WebRecipe[] = [
     readings: ["match cleared", "unmatch live", "unmatch import", "after edit", "approved import"],
     hypothesis:
       "FR-005: the live row takes the bank's amount and cleared state; unmatching keeps it approved, restores its amount and cleared state unless edited, and re-creates the import as it was when matched",
-    expected: "pending",
+    // Observed 2026-12-20; the imports went through the API, the match and unmatch in the web app.
+    expected: {
+      "match cleared":
+        "a hand match keeps the entered row's cleared state and approval and takes the bank's amount; an API auto-match leaves it cleared and awaiting approval",
+      "unmatch live": "the entered rows get back their prior amount, cleared state and approval",
+      "unmatch import":
+        "each import comes back as when matched: uncleared, its own amount and import id, awaiting approval",
+      "after edit": "a cleared state edited after the match is reverted; a memo edit stays",
+      "approved import": "an import approved before the hand match comes back approved",
+    },
   },
   {
     id: "L-108",
