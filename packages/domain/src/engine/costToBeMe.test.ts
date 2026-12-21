@@ -66,6 +66,20 @@ describe("the month's total of targets, YNAB's Cost to Be Me (T015, FR-011, rese
     expect(costToBeMe(facts, today).total).toBe(600_000);
   });
 
+  it("counts a visible category in a hidden group, which auto-assign skips (Lab L-105)", () => {
+    // L-105 (2026-12-20): hiding the Lab plan's group of targets left Cost to Be Me at 745.00
+    // and next month's at 893.34, while the month's underfunded auto-assign fell to 70.00.
+    const built = base()
+      .target("rent", { amount: 600_000 })
+      .target("trip", { amount: 70_000 })
+      .build();
+    const facts: PlanFacts = {
+      ...built,
+      categoryGroups: built.categoryGroups.map((g) => ({ ...g, hidden: true })),
+    };
+    expect(costToBeMe(facts, today).total).toBe(670_000);
+  });
+
   it("leaves out a deleted category's target", () => {
     const built = base()
       .target("rent", { amount: 600_000 })

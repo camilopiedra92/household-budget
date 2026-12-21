@@ -6,7 +6,7 @@ Prerequisites: `mise install`, `pnpm install`, and for the YNAB checks the token
 1. **Every rule's acceptance examples**: `pnpm check`. All tests pass, including each
    acceptance scenario of spec.md US1 to US8 as a test, the property tests for `ceilToStep`,
    `roundHalfAwayToStep` and the breakdowns adding up, and the timing tests (step 4).
-2. **The Lab verdicts**: feature 002's Lab experiments, L-80 to L-103, are web-app recipes,
+2. **The Lab verdicts**: feature 002's Lab experiments, L-80 to L-105, are web-app recipes,
    held in `packages/ynab-lab/src/scenarios.ts` (`webRecipes`). Each is done by hand in YNAB's
    web app, in the Lab plan only. Its readings are compared with the verdict recorded in
    `docs/ynab-reference.md`. `pnpm ynab-lab [L-n ...]` replays only the API scenarios, which are
