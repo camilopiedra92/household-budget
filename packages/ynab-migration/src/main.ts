@@ -11,7 +11,7 @@ const localData = path.join(import.meta.dirname, "..", "..", "..", "local-data")
 const usage = [
   "usage: pnpm migrate --ynab-plan <id> [--owner-name <name>] [--time-zone <IANA zone>]",
   "       pnpm ynab-snapshot --ynab-plan <id> --out <export folder>",
-  "       pnpm reconcile --ynab-plan <id> --export <export folder>",
+  "       pnpm reconcile --ynab-plan <id> --export <export folder> [--resend-imports]",
 ].join("\n");
 
 function report(result: CommandResult): number {
@@ -30,6 +30,7 @@ async function main(argv: readonly string[]): Promise<number> {
       "time-zone": { type: "string" },
       out: { type: "string" },
       export: { type: "string" },
+      "resend-imports": { type: "boolean" },
     },
   });
   const ynabPlanId = values["ynab-plan"];
@@ -49,7 +50,7 @@ async function main(argv: readonly string[]): Promise<number> {
     try {
       return report(
         await reconcileCommand(
-          { ynabPlanId, exportDir },
+          { ynabPlanId, exportDir, resendImports: values["resend-imports"] === true },
           { reader, db: database.db, clock: () => new Date() },
         ),
       );

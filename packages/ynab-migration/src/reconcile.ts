@@ -19,6 +19,8 @@ import {
   type IsoDate,
   type Money,
   type PlanFacts,
+  type PlanState,
+  importOutcome,
   incomeVsExpense,
   netWorth,
   resolveRange,
@@ -30,8 +32,8 @@ import {
   type ReportLine,
   stepOf,
 } from "@ynab-v2/domain";
-import type { PlanDetail } from "ynab";
-import { withUuidTransactionIds } from "./map.ts";
+import type { PlanDetail, TransactionSummaryBase } from "ynab";
+import { withUuidIds, withUuidTransactionIds, ynabNames } from "./map.ts";
 
 /** What the reconciliation reads from an export folder (contracts/migration-cli.md). */
 export interface ExportFiles {
@@ -460,8 +462,23 @@ export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference
       ["approved", t.approved, o.approved],
       ["flagColor", t.flag_color, o.flagColor],
       ["debtTransactionType", t.debt_transaction_type, o.debtTransactionType],
+      // What the migration carries of imports and matches (R13, YR-86).
+      ["importId", t.import_id, o.importId],
+      ["importPayeeName", t.import_payee_name, o.importPayeeName],
+      ["importPayeeNameOriginal", t.import_payee_name_original, o.importPayeeNameOriginal],
+      ["matchedTransactionId", t.matched_transaction_id, o.matchedTransactionId],
     ]);
   }
+  // YNAB's Credit Card Interest category: its one internal category besides the fixed two (L-110).
+  const fixed: readonly string[] = [ynabNames.readyToAssign, ynabNames.uncategorized];
+  const interest = (plan.categories ?? []).filter(
+    (c) => c.internal && !c.deleted && !fixed.includes(c.name),
+  );
+  const ourInterest = facts.categories.filter((c) => c.kind === "creditCardInterest");
+  for (const c of interest)
+    if (!ourInterest.some((o) => o.id === c.id)) presence("", c.name, true, "category");
+  for (const o of ourInterest)
+    if (!interest.some((c) => c.id === o.id)) presence("", o.name, false, "category");
   const inYnab = new Set(live.map((t) => t.id));
   for (const o of facts.transactions) {
     if (!inYnab.has(o.id))
@@ -936,4 +953,119 @@ function reportRows(
       cells: cells(l),
     })),
   };
+}
+
+/**
+ * Each match's partner against YNAB's (R13, YR-86): the transactions history holds the import a
+ * match folded in, which names its live row as the live row names it. A match whose partner the
+ * history lacks is counted unread, not a difference: the migration carried it without one.
+ */
+export function comparePartners(
+  facts: PlanState,
+  ynabPlan: PlanDetail,
+  history: readonly TransactionSummaryBase[],
+): { differences: Difference[]; unread: number } {
+  const plan = withUuidTransactionIds(ynabPlan);
+  const live = (plan.transactions ?? []).filter((t) => !t.deleted);
+  const liveIds = new Set(live.map((t) => t.id));
+  const held = new Map(history.map((h) => withUuidIds(h)).map((h) => [h.id, h]));
+  const ours = new Map(facts.matchedPartners.map((p) => [p.id, p]));
+  const { differences, compare, presence } = collector();
+  const read = new Set<string>();
+  let unread = 0;
+  for (const t of live) {
+    const partnerId = t.matched_transaction_id;
+    if (partnerId == null) continue;
+    const h = held.get(partnerId);
+    if (h === undefined || liveIds.has(partnerId) || h.matched_transaction_id !== t.id) {
+      unread += 1;
+      continue;
+    }
+    read.add(partnerId);
+    const month = h.date.slice(0, 7);
+    const subject = `partner ${partnerId}`;
+    const o = ours.get(partnerId);
+    if (o === undefined) {
+      presence(month, subject, true, "partner");
+      continue;
+    }
+    compare(month, subject, [
+      ["transactionId", t.id, o.transactionId],
+      ["date", h.date, o.fields.date],
+      ["amount", h.amount, o.fields.amount],
+      ["payeeId", h.payee_id, o.fields.payeeId],
+      ["categoryId", h.category_id, o.fields.categoryId],
+      ["memo", h.memo, o.fields.memo],
+      ["cleared", h.cleared, o.fields.cleared],
+      ["approved", h.approved, o.fields.approved],
+      ["flagColor", h.flag_color, o.fields.flagColor],
+      ["importId", h.import_id, o.fields.importId],
+      ["importPayeeName", h.import_payee_name, o.fields.importPayeeName],
+      ["importPayeeNameOriginal", h.import_payee_name_original, o.fields.importPayeeNameOriginal],
+    ]);
+  }
+  for (const o of facts.matchedPartners)
+    if (!read.has(o.id)) presence(o.fields.date.slice(0, 7), `partner ${o.id}`, false, "partner");
+  return { differences, unread };
+}
+
+/**
+ * Re-sends every import id YNAB holds, live and deleted, through the plan's own import as API rows,
+ * without applying it (SC-001, US9-AS2): each must come back a duplicate or blocked, as YNAB's API
+ * answers 409 `duplicate_import_ids`. Any row the import would create or match is a difference.
+ */
+export function resendImports(
+  state: PlanState,
+  ynabPlan: PlanDetail,
+  history: readonly TransactionSummaryBase[],
+  newId: () => string,
+): { sent: number; differences: Difference[] } {
+  const plan = withUuidTransactionIds(ynabPlan);
+  const byAccount = new Map<string, Map<string, TransactionSummaryBase>>();
+  for (const t of [...(plan.transactions ?? []), ...history.map((h) => withUuidIds(h))]) {
+    if (t.import_id == null) continue;
+    const ids = byAccount.get(t.account_id) ?? new Map<string, TransactionSummaryBase>();
+    if (!ids.has(t.import_id)) ids.set(t.import_id, t);
+    byAccount.set(t.account_id, ids);
+  }
+  const differences: Difference[] = [];
+  let sent = 0;
+  for (const [accountId, ids] of byAccount) {
+    const sentRows = [...ids.entries()];
+    sent += sentRows.length;
+    const result = importOutcome(state, {
+      accountId,
+      includeBeforeReconciled: true,
+      rows: sentRows.map(([importId, t]) => ({
+        transactionId: newId(),
+        payeeId: newId(),
+        date: t.date,
+        amount: t.amount,
+        payeeText: t.import_payee_name ?? "",
+        importId,
+      })),
+    });
+    if (!result.ok) {
+      differences.push({
+        month: "",
+        subject: `import ${accountId}`,
+        figure: "resent",
+        ynab: "duplicate",
+        ours: result.error.code,
+      });
+      continue;
+    }
+    result.rows.forEach((outcome, i) => {
+      const row = sentRows[i];
+      if (row === undefined || outcome === "duplicate" || outcome === "blocked") return;
+      differences.push({
+        month: row[1].date.slice(0, 7),
+        subject: `import ${accountId} ${row[0]}`,
+        figure: "resent",
+        ynab: "duplicate",
+        ours: outcome,
+      });
+    });
+  }
+  return { sent, differences };
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createPerson, isoDate, migrationActor } from "@ynab-v2/domain";
@@ -16,7 +17,14 @@ import {
 } from "@ynab-v2/store";
 import { RateLimited, YnabApiError } from "@ynab-v2/ynab-api";
 import { MigrationRefused, planToSteps } from "./map.ts";
-import { compareExport, compareFacts, comparePublished, type ExportFiles } from "./reconcile.ts";
+import {
+  compareExport,
+  compareFacts,
+  comparePartners,
+  comparePublished,
+  resendImports,
+  type ExportFiles,
+} from "./reconcile.ts";
 import type { PlanDetail } from "ynab";
 import type { YnabReader } from "./ynab-client.ts";
 
@@ -247,17 +255,25 @@ class ExportUnreadable extends Error {}
  * (FR-024, research R11).
  */
 export async function reconcileCommand(
-  input: { readonly ynabPlanId: string; readonly exportDir: string },
+  input: {
+    readonly ynabPlanId: string;
+    readonly exportDir: string;
+    readonly resendImports?: boolean;
+  },
   io: { readonly reader: YnabReader; readonly db: Database; readonly clock: () => Date },
 ): Promise<CommandResult> {
   try {
     const files = await readExport(input.exportDir);
-    const { plan, serverKnowledge } = await io.reader.plan(input.ynabPlanId);
-    if (serverKnowledge !== files.knowledge)
+    const [{ plan, serverKnowledge }, history] = await Promise.all([
+      io.reader.plan(input.ynabPlanId),
+      io.reader.everyTransaction(input.ynabPlanId),
+    ]);
+    const moved = [serverKnowledge, history.serverKnowledge].find((k) => k !== files.knowledge);
+    if (moved !== undefined)
       return {
         code: 3,
         stdout: "",
-        stderr: `YNAB changed since the export (server knowledge ${String(files.knowledge)}, now ${String(serverKnowledge)}): export the plan again and rerun ynab-snapshot`,
+        stderr: `YNAB changed since the export (server knowledge ${String(files.knowledge)}, now ${String(moved)}): export the plan again and rerun ynab-snapshot`,
       };
     const migratedAt = await migratedKnowledge(io.db, input.ynabPlanId);
     if (migratedAt === null)
@@ -269,17 +285,34 @@ export async function reconcileCommand(
         `migrated at server knowledge ${String(migratedAt)}, the export at ${String(files.knowledge)}: run pnpm migrate, then reconcile`,
       );
     const facts = await loadPlanFacts(io.db, input.ynabPlanId);
+    // The plan as its owner holds it: the resent imports arrive as the owner's would.
+    const state = await findPlanState(io.db, input.ynabPlanId, facts.plan.ownerId, io.clock);
+    if (state === null) throw new Error(`plan ${input.ynabPlanId} vanished while it was read`);
     // YNAB computed its figures for today in the plan's zone, as the read is live.
     const today = isoDate(todayIn(facts.plan.timeZone, io.clock()));
+    const partners = comparePartners(state, plan, history.transactions);
+    const resent =
+      input.resendImports === true
+        ? resendImports(state, plan, history.transactions, () => randomUUID())
+        : null;
     const differences = [
       ...compareExport(facts, files),
       ...compareFacts(facts, plan),
       ...comparePublished(facts, plan, today),
+      ...partners.differences,
+      ...(resent?.differences ?? []),
     ];
     const lines = differences.map((d) => [d.month, d.subject, d.figure, d.ynab, d.ours].join(", "));
     return {
       code: differences.length === 0 ? 0 : 1,
-      stdout: [...lines, `${String(differences.length)} differences`].join("\n"),
+      stdout: [
+        ...lines,
+        `partners: ${String(partners.unread)} unread`,
+        // YNAB's API publishes no rule: the ones the data implies are all a migration carries (R13).
+        `rules: ${String(state.payeeRenameRules.length)} implied (YNAB's API publishes no CONTAINS rule, hand-made IS rule or "don't rename" setting: copy them from Manage Payees at cutover)`,
+        ...(resent === null ? [] : [`imports resent: ${String(resent.sent)}`]),
+        `${String(differences.length)} differences`,
+      ].join("\n"),
       stderr: "",
     };
   } catch (error) {

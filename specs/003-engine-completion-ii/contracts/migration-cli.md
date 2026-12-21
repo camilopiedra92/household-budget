@@ -20,3 +20,10 @@
 
 A new check, `reconcile --resend-imports`, re-sends every carried import id through
 `importTransactions` in a dry run, and expects 0 created (SC-001).
+
+As built (T048): `reconcile` reads YNAB's transactions history beside the plan, both at the
+export's server knowledge or exit 3. Each partner differing, held by one side only, or each resent
+import id the plan would create or match, is a difference line (`partner <id>`, `import <account>
+<import id>, resent, duplicate, created`). Before the total it prints `partners: N unread`, the
+rules line above and, with `--resend-imports`, `imports resent: N`. The Credit Card Interest
+category is compared as a category either side holds.

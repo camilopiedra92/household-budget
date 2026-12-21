@@ -109,7 +109,7 @@ export interface YnabRead {
 }
 
 /** YNAB's own names for its fixed rows, which the public API marks only by name. */
-const ynabNames = {
+export const ynabNames = {
   readyToAssign: "Inflow: Ready to Assign",
   uncategorized: "Uncategorized",
   paymentGroup: "Credit Card Payments",
@@ -542,7 +542,7 @@ const own = (ynabId: string) =>
 const pair = (ynabId: string | null | undefined) => (ynabId == null ? null : own(ynabId));
 
 /** A transaction under the ids the plan keeps: its own, its pair's and its match's. */
-const withUuidIds = <T extends TransactionSummaryBase>(t: T): T => ({
+export const withUuidIds = <T extends TransactionSummaryBase>(t: T): T => ({
   ...t,
   id: own(t.id),
   transfer_transaction_id: pair(t.transfer_transaction_id),

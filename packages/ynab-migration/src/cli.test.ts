@@ -336,6 +336,53 @@ describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
     expect(result.stdout.split("\n")).toContain("2026-11, Age of Money, ageOfMoney, 12, none");
   });
 
+  const rulesLine =
+    "rules: 0 implied (YNAB's API publishes no CONTAINS rule, hand-made IS rule or \"don't rename\" setting: copy them from Manage Payees at cutover)";
+
+  it("prints the unread partners and the implied rules beside the differences (R13)", async () => {
+    const { ynab, run, db } = await setup();
+    await run();
+    const result = await reconcileCommand(
+      { ynabPlanId: planId, exportDir: await exportFolder(7) },
+      { reader: ynab.reader, db, clock: () => now },
+    );
+    expect(result.stdout.split("\n")).toEqual(
+      expect.arrayContaining(["partners: 0 unread", rulesLine]),
+    );
+  });
+
+  it("refuses to judge when YNAB's history moved since the export (exit 3)", async () => {
+    const { ynab, run, db } = await setup();
+    await run();
+    ynab.state.historyKnowledge = 8;
+    const result = await reconcileCommand(
+      { ynabPlanId: planId, exportDir: await exportFolder(7) },
+      { reader: ynab.reader, db, clock: () => now },
+    );
+    expect(result.code).toBe(3);
+    expect(result.stderr).toMatch(/changed since the export/);
+  });
+
+  it("re-sends every import id with --resend-imports, and prints what it would create (US9-AS2)", async () => {
+    const { ynab, run, db } = await setup();
+    await run();
+    // A deleted import YNAB lists only after the migration ran: nothing blocks it here.
+    ynab.state.history = [
+      tx(61, 30, -5_000, { import_id: "YNAB:-5000:2026-11-02:1", deleted: true }),
+    ] as unknown as TransactionDetail[];
+    const result = await reconcileCommand(
+      { ynabPlanId: planId, exportDir: await exportFolder(7), resendImports: true },
+      { reader: ynab.reader, db, clock: () => now },
+    );
+    expect(result.stdout.split("\n")).toEqual(
+      expect.arrayContaining([
+        `2026-11, import ${id(30)} YNAB:-5000:2026-11-02:1, resent, duplicate, created`,
+        "imports resent: 1",
+      ]),
+    );
+    expect(result.code).toBe(1);
+  });
+
   it("prints one line per difference and their total, and exits 1 (US2-AS6)", async () => {
     const { ynab, run, db } = await setup();
     await run();
