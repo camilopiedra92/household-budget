@@ -355,6 +355,16 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
       .map((p) => ({ op: "update", type: "Payee", row: { ...p, defaultCategoryId: target } }));
     if (isMigration(state.actor)) return [tombstone, ...defaults];
     const changes: FactChange[] = [...defaults];
+    // A match's import keeps its category for an unmatch to re-create; it follows the
+    // transactions to the replacement, or to none (branch review F2). The migration keeps YNAB's.
+    for (const p of state.matchedPartners) {
+      if (p.fields.categoryId === id)
+        changes.push({
+          op: "update",
+          type: "MatchedPartner",
+          row: { ...p, fields: { ...p.fields, categoryId: target } },
+        });
+    }
     if (target !== null) {
       for (const t of state.transactions) {
         if (t.categoryId === id)

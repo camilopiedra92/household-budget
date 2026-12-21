@@ -480,6 +480,26 @@ function unmatching(
  * reconciled state reverted, which an edit refuses. A migrated match carries no prior state and
  * restores nothing (YR-86).
  */
+/** The import an unmatch re-creates, as it was when matched, under its own id (R4, L-107). */
+function recreatedInput(
+  live: RowOf<"Transaction">,
+  partner: RowOf<"MatchedPartner">,
+): TransactionInput {
+  const { fields } = partner;
+  return {
+    transactionId: partner.id,
+    accountId: live.accountId,
+    date: fields.date,
+    amount: fields.amount,
+    payeeId: fields.payeeId,
+    categoryId: fields.categoryId,
+    memo: fields.memo,
+    cleared: fields.cleared,
+    approved: fields.approved,
+    flagColor: fields.flagColor,
+  };
+}
+
 function restoreChanges(
   state: PlanState,
   live: RowOf<"Transaction">,
@@ -503,7 +523,9 @@ export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({
     const sides = unmatching(state, input);
     if ("code" in sides) return sides;
     const restored = restoreChanges(state, sides.live, sides.partner);
-    return "code" in restored ? restored : null;
+    if ("code" in restored) return restored;
+    // The re-created import meets an entry's rules, so no unmatch writes what an entry could not.
+    return checkTransaction(state, recreatedInput(sides.live, sides.partner));
   },
   apply: (state, input) => {
     const sides = unmatching(state, input);
@@ -512,18 +534,7 @@ export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({
     const restored = restoreChanges(state, live, partner);
     if ("code" in restored) throw new Error(restored.message);
     const { fields } = partner;
-    const [recreated] = transactionChanges(state, {
-      transactionId: partner.id,
-      accountId: live.accountId,
-      date: fields.date,
-      amount: fields.amount,
-      payeeId: fields.payeeId,
-      categoryId: fields.categoryId,
-      memo: fields.memo,
-      cleared: fields.cleared,
-      approved: fields.approved,
-      flagColor: fields.flagColor,
-    });
+    const [recreated] = transactionChanges(state, recreatedInput(live, partner));
     if (recreated?.op !== "insert" || recreated.type !== "Transaction") {
       throw new Error("an import is re-created as one transaction");
     }

@@ -140,8 +140,21 @@ function planMove(state: PlanState, input: MoveInput): FactChange[] | ActionErro
       l.transferTransactionId == null ? [] : [l.transferTransactionId],
     );
     const cleared = newEntryCleared(next, pairIds);
-    next = applyChanges(next, cleared);
-    changes.push(...made, ...cleared);
+    // A tracking account's transactions carry no category, so neither does the import an unmatch
+    // would re-create there (branch review F3).
+    const partner = next.matchedPartners.find((p) => p.transactionId === id);
+    const partnerKept: FactChange[] =
+      partner !== undefined && !isOnBudget(target.type) && partner.fields.categoryId !== null
+        ? [
+            {
+              op: "update",
+              type: "MatchedPartner",
+              row: { ...partner, fields: { ...partner.fields, categoryId: null } },
+            },
+          ]
+        : [];
+    next = applyChanges(next, [...cleared, ...partnerKept]);
+    changes.push(...made, ...cleared, ...partnerKept);
     now = next;
   }
   return changes;

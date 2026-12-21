@@ -16,6 +16,8 @@ import {
   unmatchTransaction,
 } from "./imports.ts";
 import { deleteTransaction, recordTransaction, updateTransaction } from "./transactions.ts";
+import { deleteCategory } from "./categories.ts";
+import { moveTransactions } from "./bulk.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const checking = uuid(1);
@@ -991,5 +993,67 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
       ok: false,
       error: { code: "input.invalid" },
     });
+  });
+});
+
+describe("a match's partner kept in step with the plan (branch review F2, F3)", () => {
+  const tracking = uuid(8);
+  const matched = (): PlanState => {
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .account(tracking, "otherAsset")
+      .categoryNamed(food)
+      .categoryNamed(home)
+      .transaction(checking, "2026-12-08", -294_230, home, { id: uuid(70) })
+      .build();
+    return imported(
+      stateOf(facts, "2026-12-21"),
+      input([{ importId: "bank-1", categoryId: food }]),
+    );
+  };
+  const applied = (state: PlanState, result: ActionResult) => {
+    if (!result.ok) throw new Error(result.error.message);
+    return applyChanges(state, result.changes);
+  };
+  const reimport = (state: PlanState) =>
+    applied(
+      state,
+      runAction(unmatchTransaction, state, { transactionId: uuid(70) }),
+    ).transactions.find((t) => t.id === uuid(100));
+
+  it("re-creates the import on the category its own was deleted into", () => {
+    const state = matched();
+    expect(state.matchedPartners[0]?.fields.categoryId).toBe(food);
+    const deleted = applied(
+      state,
+      runAction(deleteCategory, state, {
+        categoryId: food,
+        reassignTo: home,
+        movementIds: [],
+        movedAt: "2026-12-21T10:00:00.000Z",
+      }),
+    );
+    expect(reimport(deleted)).toMatchObject({ categoryId: home });
+  });
+
+  it("refuses an unmatch whose import would land on a deleted category, as an entry is refused", () => {
+    const state = matched();
+    const stale: PlanState = {
+      ...state,
+      categories: state.categories.map((c) => (c.id === food ? { ...c, deleted: true } : c)),
+    };
+    expect(runAction(unmatchTransaction, stale, { transactionId: uuid(70) })).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing" },
+    });
+  });
+
+  it("re-creates the import uncategorised in the tracking account its match moved to", () => {
+    const state = matched();
+    const moved = applied(
+      state,
+      runAction(moveTransactions, state, { transactionIds: [uuid(70)], toAccountId: tracking }),
+    );
+    expect(reimport(moved)).toMatchObject({ accountId: tracking, categoryId: null });
   });
 });
