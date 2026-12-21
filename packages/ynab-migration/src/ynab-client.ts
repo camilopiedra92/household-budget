@@ -5,6 +5,7 @@ import {
   UserApi,
   MonthsApi,
   TransactionsApi,
+  PlanDetailResponseFromJSON,
   type CurrencyFormat,
   type MonthSummary,
   type MoneyMovement,
@@ -57,7 +58,12 @@ export function createYnabReader(config: MigrationConfig): YnabReader {
   const transactions = new TransactionsApi(configuration);
   return {
     async plan(planId, knowledge) {
-      const response = await call(() => plans.getPlanById(planId, knowledge));
+      const response = await call(async () => {
+        const raw = await plans.getPlanByIdRaw(
+          knowledge === undefined ? { planId } : { planId, lastKnowledgeOfServer: knowledge },
+        );
+        return PlanDetailResponseFromJSON(withMonthCategories(await raw.raw.json()));
+      });
       const list = await call(() =>
         transactions.getTransactions(planId, undefined, undefined, undefined, knowledge),
       );
@@ -89,6 +95,19 @@ export function createYnabReader(config: MigrationConfig): YnabReader {
       );
     },
   };
+}
+
+/**
+ * A delta read sends a month none of whose categories changed with `categories: null`
+ * (a real plan's read after YNAB recalculated Age of Money, 2026-12-20: 6 of 8 months), which
+ * the SDK types as a list and cannot parse; it is read as the empty list it means.
+ */
+function withMonthCategories(body: unknown): unknown {
+  const months = (body as { data?: { plan?: { months?: unknown } } }).data?.plan?.months;
+  if (Array.isArray(months))
+    for (const month of months as { categories?: unknown }[])
+      if (month.categories === null) month.categories = [];
+  return body;
 }
 
 /**

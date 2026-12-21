@@ -101,6 +101,23 @@ describe("YNAB reader (T040, FR-027)", () => {
     ]);
   });
 
+  it("reads a delta's month whose categories YNAB sends as null as one with none changed", async () => {
+    // Observed 2026-12-20 on a real plan: after YNAB recalculated Age of Money, a delta read
+    // carried 8 months, 6 with `categories: null`, which the SDK's parser cannot map.
+    const month = { month: "2026-11-01", age_of_money: 12, deleted: false, categories: null };
+    const fetch = vi.fn<typeof globalThis.fetch>((input) =>
+      Promise.resolve(
+        urlOf(input).includes("/transactions")
+          ? json(200, { data: { transactions: [], server_knowledge: 9 } })
+          : json(200, { data: { plan: { id: plan, months: [month] }, server_knowledge: 9 } }),
+      ),
+    );
+    const read = await createYnabReader({ token, fetch }).plan(plan, 7);
+    expect(read.plan.months?.map((m) => [m.month, m.age_of_money, m.categories])).toEqual([
+      ["2026-11-01", 12, []],
+    ]);
+  });
+
   it("refuses a live transfer part the transactions list does not link", async () => {
     const part = {
       id: "part-1",
