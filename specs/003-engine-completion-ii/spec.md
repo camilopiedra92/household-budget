@@ -406,11 +406,12 @@ check the engine's tests follow it.
    Assign on a card in debt is on neither. A card payment category's Funded Spending is its activity
    less the payments from non-card budget accounts, and its Payments Made every budget-account
    transfer into the card, another card's included (L-118, observed 2026-12-21).
-2. **Given** a 50.00 target every 2 weeks (C-18, Lab L-119), **When** it is read in the Lab, **Then** our underfunded
-   and auto-assign figures match YNAB's.
-3. **Given** a weekly target whose partial week does not divide on the currency's step (C-19), **When** it
-   is read in the Lab (L-120), **Then** our rounding matches YNAB's, or the difference is recorded as kept ours
-   with its reason.
+2. **Given** a weekly target repeating every 2 or more weeks (C-18, Lab L-119), **When** YNAB is asked
+   for one, **Then** none can be made: the web app's weekly target takes only a weekday, its custom
+   target repeats by months or years, and the API's weekly frequency takes no interval (observed
+   2026-12-21). Ours refuses one too, a migration included, so the engine keeps no rule for it.
+3. **Given** a partly covered week of such a target (C-19, Lab L-120), **When** it is sought, **Then**
+   it cannot arise, as such a target cannot exist; C-19 closes with C-18.
 
 ---
 

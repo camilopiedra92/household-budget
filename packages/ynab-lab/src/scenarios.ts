@@ -2783,7 +2783,12 @@ export const webRecipes: readonly WebRecipe[] = [
     ],
     readings: ["this month", "next month", "preview"],
     hypothesis: "C-18: the target asks 50.00 once per two weeks, counted on its weekday",
-    expected: "pending",
+    expected: {
+      "this month":
+        "cannot be read: the web app's weekly target takes only a weekday, its custom target repeats by months or years, and the API's weekly frequency takes no interval",
+      "next month": "the same",
+      preview: "the same",
+    },
   },
   {
     id: "L-120",
@@ -2794,7 +2799,11 @@ export const webRecipes: readonly WebRecipe[] = [
     ],
     readings: ["needed", "underfunded"],
     hypothesis: "C-19: the partial amount rounds up to the currency's step",
-    expected: "pending",
+    expected: {
+      needed:
+        "cannot arise: a partly covered week needs a weekly target every 2 or more weeks, which YNAB no longer lets anyone make (L-119)",
+      underfunded: "the same",
+    },
   },
   {
     id: "L-121",
