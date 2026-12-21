@@ -150,8 +150,9 @@ fields.
    kept ([MATCH]).
 8. **Given** an unapproved import, **When** it is rejected, **Then** it is removed and its import id
    never imports into that account again. An approved transaction can be deleted but not rejected, and
-   nothing returns to awaiting approval ([MATCH]), except an entered transaction an API row matches
-   (FR-004, L-106). Rejecting such a pending match removes only the import and blocks its id: the entered
+   no import step returns it to awaiting approval ([MATCH]), except an entered transaction an API row
+   matches (FR-004, L-106); a member may still mark it unapproved by hand, as YNAB's web app and API do
+   (YR-32). Rejecting such a pending match removes only the import and blocks its id: the entered
    transaction stays as it was before the match (L-123, observed 2026-12-21).
 9. **Given** an approved transfer, **When** one side is approved, **Then** both sides are approved
    ([MATCH]).
@@ -462,8 +463,9 @@ approval state equals YNAB's. Check that re-sending any already imported transac
 - The same import id sent from two devices: the first applied creates it, the second is reported as a
   duplicate. Both operations stay in the operation log as the audit record (constitution V).
 - An import into a closed account is created, and the account stays closed (FR-006).
-- A file import dated before the account's starting date: left out unless the member includes it
-  ([FBI]). An API import is not (FR-006).
+- A file import dated before the account's starting date: imported, as YNAB does against its article
+  ([FBI] says it is left out; Lab L-122, observed 2026-12-21, YR-77). Only the reconciled cut-off applies
+  (FR-006).
 - A matched transaction deleted: its import id stays blocked in that account ([FBI]).
 - Renaming rules never rename past transactions: they apply only to later imports ([RENAME]).
 - Closing a card that holds debt: the adjustment's effect on the card's payment category is settled in
@@ -534,8 +536,10 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   - approve;
   - reject an unapproved transaction, which removes it and blocks its import id; a pending match
     gives up only its import, the entered transaction restored as before the match (L-123).
-    Approving one side of a transfer MUST approve both. No approved transaction MUST return to
-    awaiting approval, except an entered one an API row matches (FR-004). Unmatching MUST give the live
+    Approving one side of a transfer MUST approve both. No import step MUST return an approved
+    transaction to awaiting approval, except an entered one an API row matches (FR-004); a member's own
+    edit may mark it unapproved, on both sides of a transfer, as YNAB's web app and API do (YR-32, lab
+    session 7). Unmatching MUST give the live
     transaction back the amount, cleared state and approval it had before the match, even where they
     were edited since, keep its other edits, and re-create the import with the fields and approval it
     had when matched (R4; L-107, observed 2026-12-20: a cleared state edited after the match was

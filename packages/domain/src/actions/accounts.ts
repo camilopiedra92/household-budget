@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { f } from "../ontology/fields.ts";
 import {
+  importFormatSettings,
   accountTypes,
   creditAccountTypes,
   isOnBudget,
@@ -764,6 +765,49 @@ export const pairLoanCategory = defineAction<PlanState, PairInput>({
     return [
       ...made,
       { op: "update", type: "Category", row: { ...category, linkedAccountId: input.accountId } },
+    ];
+  },
+});
+
+const rememberInput = z.discriminatedUnion("format", [
+  z.object({
+    accountId: f.id().schema,
+    format: z.literal("csv"),
+    options: importFormatSettings.csv,
+  }),
+  z.object({
+    accountId: f.id().schema,
+    format: z.literal("ofx"),
+    options: importFormatSettings.ofx,
+  }),
+  z.object({
+    accountId: f.id().schema,
+    format: z.literal("qif"),
+    options: importFormatSettings.qif,
+  }),
+]);
+
+/**
+ * Remembers the mapping and options a file import used for the account, keeping the other
+ * formats' ("Remember setting for this account", "File-Based Import: A Guide",
+ * https://support.ynab.com/en_us/file-based-import-a-guide-Bkj4Sszyo; FR-001, research R15).
+ */
+export const rememberImportSettings = defineAction<PlanState, z.infer<typeof rememberInput>>({
+  name: "rememberImportSettings",
+  input: rememberInput,
+  preconditions: (state, input) =>
+    checkRef(state.accounts, input.accountId, state.plan.id, "Account"),
+  apply: (state, input): FactChange[] => {
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    return [
+      {
+        op: "update",
+        type: "Account",
+        row: {
+          id: input.accountId,
+          importSettings: { ...(account?.importSettings ?? {}), [input.format]: input.options },
+        },
+      },
     ];
   },
 });

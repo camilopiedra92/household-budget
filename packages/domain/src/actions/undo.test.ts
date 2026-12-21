@@ -13,6 +13,7 @@ import {
   deleteAccount,
   pairLoanCategory,
   reopenAccount,
+  rememberImportSettings,
   replaceWithLoanAccount,
   setLoanTerms,
   updateAccount,
@@ -567,6 +568,11 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
   });
   step(deleteAccount, { accountId: unused });
   step(updateAccount, { accountId: savings, name: `${word()} Reserve`, note: memo() });
+  step(rememberImportSettings, {
+    accountId: savings,
+    format: "ofx",
+    options: { importMemos: true, swapPayeeMemo: false, swapInflowOutflow: false },
+  });
   step(setLoanTerms, {
     accountId: mortgage,
     month,

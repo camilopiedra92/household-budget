@@ -96,9 +96,9 @@ group, created the first time a card transaction uses it (L-110).
 
 ### Account (new field, rules changed)
 
-| Field            | Type           | Rule                                                           |
-| ---------------- | -------------- | -------------------------------------------------------------- |
-| `importSettings` | json, optional | The last file mapping and options used for this account (R15). |
+| Field            | Type           | Rule                                                                                                                                                                                                          |
+| ---------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `importSettings` | json, optional | The last file mapping and options used for this account, one set per format: CSV columns, header, swap and date format; OFX/QFX and QIF options, QIF's date order (R15). Written by `rememberImportSettings`. |
 
 - `type` is immutable.
 - `deleteAccount` deletes an account whose only transaction is its starting balance, with it; any other

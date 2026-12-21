@@ -128,6 +128,42 @@ export const targetKinds = [
   "debtPayment",
 ] as const;
 
+/**
+ * The file import settings YNAB's dialog remembers per account ("Remember setting for this
+ * account", "File-Based Import: A Guide", https://support.ynab.com/en_us/file-based-import-a-guide-Bkj4Sszyo;
+ * research R15): for CSV, the columns and date format (the amount format is the plan's own); for
+ * OFX, QFX and QIF, the options; QIF adds its date order. One set per format, the last used.
+ */
+const column = z.number().int().min(0);
+const fileOptions = z.object({
+  importMemos: z.boolean(),
+  swapPayeeMemo: z.boolean(),
+  swapInflowOutflow: z.boolean(),
+});
+export const importFormatSettings = {
+  csv: z
+    .object({
+      date: column,
+      payee: column.optional(),
+      memo: column.optional(),
+      outflow: column.optional(),
+      inflow: column.optional(),
+      header: z.boolean(),
+      swapInflowOutflow: z.boolean(),
+      dateFormat: z.string().min(1),
+    })
+    .refine((m) => m.outflow !== undefined || m.inflow !== undefined, {
+      error: "a column holds the amount",
+    }),
+  ofx: fileOptions,
+  qif: fileOptions.extend({ dateOrder: z.enum(["MDY", "DMY"]) }),
+} as const;
+const importSettings = z.object({
+  csv: importFormatSettings.csv.optional(),
+  ofx: importFormatSettings.ofx.optional(),
+  qif: importFormatSettings.qif.optional(),
+});
+
 const currencyFormat = z.object({
   isoCode: z.string().min(1),
   decimalSeparator: z.string(),
@@ -209,7 +245,7 @@ export const objectTypes = {
       lastReconciledAt: optional(f.timestamp()),
       loanDetails: optional(f.json(loanDetails)),
       /** The last file mapping and options used for this account (research R15). */
-      importSettings: optional(f.json(z.record(z.string(), z.unknown()))),
+      importSettings: optional(f.json(importSettings)),
     },
     {
       // data-model Account.name: unique among open accounts in the plan.

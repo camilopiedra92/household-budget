@@ -14,6 +14,7 @@ import {
   createAccount,
   deleteAccount,
   reopenAccount,
+  rememberImportSettings,
   pairLoanCategory,
   replaceWithLoanAccount,
   updateAccount,
@@ -918,5 +919,63 @@ describe("an account created with its starting balance (api.ynab.com createAccou
         startingBalance: { transactionId: uuid(142), payeeId: sb, amount: 1_001 },
       }),
     ).toMatchObject({ ok: false, error: { code: "amount.precision" } });
+  });
+});
+
+describe("an account's file import settings (FR-001, research R15)", () => {
+  const checking = uuid(10);
+  const facts = planFacts("2026-12").account(checking, "checking").build();
+  const state = stateOf(facts, "2026-12-12", "person-1");
+  const csv = {
+    date: 0,
+    payee: 1,
+    outflow: 2,
+    inflow: 2,
+    header: true,
+    swapInflowOutflow: false,
+    dateFormat: "DD/MM/YYYY",
+  };
+  const settingsOf = (s: PlanState) => s.accounts.find((a) => a.id === checking)?.importSettings;
+
+  it("remembers the last mapping and options used for each format, keeping the others", () => {
+    const first = runAction(rememberImportSettings, state, {
+      accountId: checking,
+      format: "csv",
+      options: csv,
+    });
+    if (!first.ok) throw new Error(first.error.code);
+    const withCsv = applyChanges(state, first.changes);
+    expect(settingsOf(withCsv)).toEqual({ csv });
+    const qif = {
+      importMemos: true,
+      swapPayeeMemo: false,
+      swapInflowOutflow: false,
+      dateOrder: "DMY",
+    };
+    const second = runAction(rememberImportSettings, withCsv, {
+      accountId: checking,
+      format: "qif",
+      options: qif,
+    });
+    if (!second.ok) throw new Error(second.error.code);
+    expect(settingsOf(applyChanges(withCsv, second.changes))).toEqual({ csv, qif });
+  });
+
+  it("refuses a CSV mapping with no amount column, and an account it does not know", () => {
+    const noAmount = { date: 0, header: true, swapInflowOutflow: false, dateFormat: "DD/MM/YYYY" };
+    expect(
+      runAction(rememberImportSettings, state, {
+        accountId: checking,
+        format: "csv",
+        options: noAmount,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    expect(
+      runAction(rememberImportSettings, state, {
+        accountId: uuid(99),
+        format: "csv",
+        options: csv,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "ref.missing" } });
   });
 });
