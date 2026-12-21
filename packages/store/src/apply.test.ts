@@ -69,6 +69,12 @@ describe("applying Actions (FR-019 to FR-024, research R9)", () => {
     // draft asks (422 for a reused key), and nothing applied (review F2, 2026-12-12).
     const other = await applyAction(db, setNote, loadNote, envelope(op(2), "Different"));
     expect(other).toMatchObject({ ok: false, error: { code: "operation.reused" } });
+    // Nor is it under another group: undo by group would miss it (review of US5, F4).
+    const grouped = await applyAction(db, setNote, loadNote, {
+      ...envelope(op(2), "Bonus"),
+      groupId: op(90),
+    });
+    expect(grouped).toMatchObject({ ok: false, error: { code: "operation.reused" } });
     expect(await count("operations")).toBe(1);
     const note = await client.query<{ note: string }>("select note from month_notes");
     expect(note.rows).toEqual([{ note: "Bonus" }]);

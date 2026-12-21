@@ -140,6 +140,7 @@ async function applyOne<S, I>(
       actor: column(operations, "actor"),
       input: column(operations, "input"),
       changes: column(operations, "changes"),
+      groupId: column(operations, "groupId"),
     })
     .from(operations)
     .where(eq(column(operations, "id"), envelope.operationId))) as {
@@ -148,13 +149,15 @@ async function applyOne<S, I>(
     actor: string;
     input: unknown;
     changes: AppliedChange[];
+    groupId: string | null;
   }[];
   if (earlier !== undefined) {
     const same =
       earlier.planId === envelope.planId &&
       earlier.action === action.name &&
       earlier.actor === envelope.actor &&
-      canonical(earlier.input) === canonical(envelope.input);
+      canonical(earlier.input) === canonical(envelope.input) &&
+      earlier.groupId === (envelope.groupId ?? null);
     // Another request under a used id is refused, never answered with the first one's
     // changes, which may belong to another plan (review F2, 2026-12-12).
     if (!same) {
