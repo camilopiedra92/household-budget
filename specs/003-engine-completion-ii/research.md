@@ -396,7 +396,7 @@ Decision 0009, in MADR shape, supersedes 0006's feature table:
 
 Cutover follows 007. 008 moves before cutover under 0004's condition, which now applies: the
 household's automation enters transactions through YNAB's API today. 0009 is written before this
-feature's PR opens and linked from `CLAUDE.md`.
+feature's PR opens and linked from `CLAUDE.md`. **Written** 2026-12-21: [0009](../../docs/decisions/0009-engine-completion-ii-before-the-app.md); R10 moved to [0010](../../docs/decisions/0010-undo-from-the-operation-log.md), as the app and sync features would otherwise reopen it.
 
 ## R15. Checklist resolutions (domain checklist review, 2026-12-20)
 
