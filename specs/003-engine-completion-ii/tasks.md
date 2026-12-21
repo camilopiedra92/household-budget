@@ -81,7 +81,7 @@ quickstart.md states.
 
 - [x] T007 [US1] Parse OFX 1.x/2.x and QFX from bytes in `packages/domain/src/import/ofx.ts`
       Cases (`ofx.test.ts`): US1-AS1 two identical rows parsed as two; FR-001 importMemos off drops memos, swapPayeeMemo, swapInflowOutflow; R15 `CHARSET` 1252 and an XML-prolog encoding decode; an unsupported charset, invalid bytes and a malformed line refuse the file as `import.format` listing every bad line
-- [ ] T008 [US1] Parse QIF in `packages/domain/src/import/qif.ts`
+- [x] T008 [US1] Parse QIF in `packages/domain/src/import/qif.ts`
       Cases (`qif.test.ts`): dateOrder MDY and DMY; the OFX options; a malformed record refuses the file listing its lines
 - [ ] T009 [US1] Parse CSV with a column mapping in `packages/domain/src/import/csv.ts`, through `csv-parse/sync` (R2; check the browser condition, else the own RFC 4180 fallback R2 names)
       Cases (`csv.test.ts`): US1-AS11 one signed column mapped to both inflow and outflow; separate columns; header row on and off; swap; the date format option; a quoted field with a comma and a newline; UTF-8 with BOM; a bad row refuses the file listing it

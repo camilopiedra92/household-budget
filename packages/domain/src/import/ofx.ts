@@ -1,6 +1,8 @@
 import { parseAmount } from "../money/parse.ts";
 import { isoDate, InvalidDate, type IsoDate } from "../time/time.ts";
 import {
+  refuse,
+  undecodableLines,
   withOptions,
   type BadLine,
   type FileOptions,
@@ -49,25 +51,6 @@ function declaredEncoding(bytes: Uint8Array): Declared {
   return label === undefined
     ? { bad: { line: lineOf(charset.index), reason: `unsupported charset ${name}` } }
     : { label };
-}
-
-/** Each line that does not decode in `label`, so a refusal names them all (R15). */
-function undecodableLines(bytes: Uint8Array, label: string): BadLine[] {
-  const decoder = new TextDecoder(label, { fatal: true });
-  const bad: BadLine[] = [];
-  let start = 0;
-  let line = 1;
-  for (let i = 0; i <= bytes.length; i++) {
-    if (i < bytes.length && bytes[i] !== 0x0a) continue;
-    try {
-      decoder.decode(bytes.subarray(start, i));
-    } catch {
-      bad.push({ line, reason: `bytes invalid in ${label}` });
-    }
-    start = i + 1;
-    line++;
-  }
-  return bad;
 }
 
 const entities: Readonly<Record<string, string>> = {
@@ -158,11 +141,6 @@ function readRow(fields: ReadonlyMap<string, Field>, opened: number, bad: BadLin
     ...(memo === undefined ? {} : { memo }),
   };
 }
-
-const refuse = (lines: readonly BadLine[]): StatementParse => ({
-  ok: false,
-  error: { code: "import.format", message: "the file has lines it cannot read", details: lines },
-});
 
 /** The 1-based line of a character offset. */
 function lineIndex(text: string): (offset: number) => number {

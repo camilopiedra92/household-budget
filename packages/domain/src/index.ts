@@ -36,3 +36,4 @@ export * from "./engine/ageOfMoney.ts";
 export * from "./engine/schedules.ts";
 export * from "./import/statement.ts";
 export * from "./import/ofx.ts";
+export * from "./import/qif.ts";
