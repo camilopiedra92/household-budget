@@ -194,8 +194,9 @@ figure, so for the real plans the check is internal consistency only (SC-003).
 2. **Given** spending of −120 and a refund of +20 in Clothing, **When** Income v Expense is computed,
    **Then** Clothing's expense is 100 and the refund is not income ([IVE]).
 3. **Given** a card payment, a starting balance and activity in a tracking account, **When** Income v
-   Expense is computed, **Then** none of them count. A categorised transfer to a tracking account counts
-   as an expense of its category ([IVE]).
+   Expense is computed, **Then** none of them count. A transfer between a budget account and a tracking
+   one counts on the budget side: categorised, as an expense of its category ([IVE]); uncategorised, under
+   Uncategorized (L-121, YR-80).
 4. **Given** a range of several months, **When** Income v Expense is computed, **Then** each row has
    these columns:
    - one per month;
@@ -552,7 +553,7 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   - count as expenses every other amount, by group and category, refunds netted, an inflow left in a
     category netting it below zero; uncategorised amounts as one row of their own; the Credit Card
     Interest category left out (L-110, observed 2026-12-20);
-    - leave out transfers between budget accounts, card payments, starting balances (a transaction whose payee is the plan's Starting Balance payee and whose category is Ready to Assign or none), and the rows of tracking accounts themselves; a transfer between a budget account and a tracking one counts on the budget side, under its category or, with none, Uncategorized (L-121; YR-80);
+  - leave out transfers between budget accounts, card payments, starting balances (a transaction whose payee is the plan's Starting Balance payee and whose category is Ready to Assign or none), and the rows of tracking accounts themselves; a transfer between a budget account and a tracking one counts on the budget side, under its category or, with none, Uncategorized (L-121; YR-80);
   - give monthly columns, an average and a total, with net income = income − expenses in each; the
     average is the total divided by the months in the range, the current month included, exact: YNAB rounds it, as every report figure, only for display (L-110: 35.00 over 3 months shown 11.67; L-121: one month's −51.925 shown −51.92 and three months' −1,694.834 shown −564.94; YR-80).
     ([IVE])

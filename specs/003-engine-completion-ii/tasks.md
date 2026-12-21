@@ -128,7 +128,7 @@ on the Lab plan, SC-003 (L-121).
 - [x] T022 [US2] Compare the four reports with L-121's Reflect readings for the Lab plan, every preset range, in `packages/ynab-migration/src/reconcile.ts`
       Cases (`reconcile.test.ts`): SC-003 a report equal to its reading reports 0 differences; a differing cell is reported by report, row and month
       Done 2026-12-21: the 28 readings against the archived Lab's snapshot gave 0 differences (`local-data/reads/t022-reports.ts`, gitignored), with the Credit Card Interest category put back by hand until T047 maps it; rerun after T047 without that step. The run found YR-79 and YR-80, fixed in their own commits
-- [ ] T023 Close US2 with review
+- [x] T023 Close US2 with review
 
 ---
 
