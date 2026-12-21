@@ -2,7 +2,7 @@ import * as z from "zod";
 import { f } from "../ontology/fields.ts";
 import { objectTypes, type ObjectTypeName, type PlanState } from "../ontology/objects.ts";
 import { isMigration } from "./actor.ts";
-import { applyChanges, rowAt, rowsOf } from "./apply-changes.ts";
+import { applyChanges, rowAt, rowIndex, rowsOf } from "./apply-changes.ts";
 import { autoAssignGroupOf, undoAutoAssign } from "./auto-assign.ts";
 import { defineAction, runAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
@@ -114,20 +114,32 @@ function inverseOf(c: RecordedChange): FactChange {
  */
 function refsHold(before: PlanState, after: PlanState, inverse: readonly FactChange[]): boolean {
   const types = Object.keys(objectTypes) as ObjectTypeName[];
+  const atBefore = rowIndex(before);
+  const atAfter = rowIndex(after);
+  // The ids each type's rows point at through refs to `target`, gathered once per target.
+  const pointedAt = new Map<string, Set<unknown>>();
+  const pointedAtOf = (target: string): Set<unknown> => {
+    let ids = pointedAt.get(target);
+    if (ids === undefined) {
+      ids = new Set();
+      for (const type of types) {
+        const fields = Object.entries(objectTypes[type].fields)
+          .filter(([, spec]) => (spec as { ref?: string }).ref === target)
+          .map(([field]) => field);
+        if (fields.length === 0) continue;
+        for (const r of rowsOf(after, type)) for (const field of fields) ids.add(r[field]);
+      }
+      pointedAt.set(target, ids);
+    }
+    return ids;
+  };
   for (const c of inverse) {
     if (c.op === "delete") {
       if (!("id" in c.key)) continue;
-      for (const type of types) {
-        const refs = Object.entries(objectTypes[type].fields).filter(
-          ([, spec]) => (spec as { ref?: string }).ref === c.type,
-        );
-        if (refs.some(([field]) => rowsOf(after, type).some((r) => r[field] === c.key["id"]))) {
-          return false;
-        }
-      }
+      if (pointedAtOf(c.type).has(c.key["id"])) return false;
       continue;
     }
-    const row = rowAt(after, c.type, c.row);
+    const row = atAfter(c.type, c.row);
     if (row === undefined) continue;
     for (const [field, spec] of Object.entries(objectTypes[c.type].fields)) {
       const target = (spec as { ref?: string }).ref;
@@ -135,14 +147,14 @@ function refsHold(before: PlanState, after: PlanState, inverse: readonly FactCha
       if (target === undefined || target === "Person" || value === null || value === undefined) {
         continue;
       }
-      const referenced = rowAt(after, target as ObjectTypeName, { id: value });
+      const referenced = atAfter(target as ObjectTypeName, { id: value });
       if (referenced === undefined) return false;
       // A deleted group or category stays as a tombstone, which no row may point to anew, as the
       // write path refuses (transactions.ts, categories.ts): a row put back, a ref changed back,
       // or a deleted category brought back. A row that only keeps its ref may, as deleteCategory
       // leaves schedules and targets; so may the movement history, which deleteCategory writes
       // for the category it deletes.
-      const prior = rowAt(before, c.type, c.row);
+      const prior = atBefore(c.type, c.row);
       const revived = prior?.["deleted"] === true && row["deleted"] !== true;
       const anew = prior?.[field] !== value || revived;
       if (anew && c.type !== "MoneyMovement" && referenced["deleted"] === true) return false;
@@ -197,8 +209,9 @@ function reverse(state: UndoState, ops: readonly RecordedOperation[], input: Und
     if (!result.ok) return result.error.code === "autoAssign.changed" ? changed : result.error;
     return { changes: result.changes };
   }
+  const atNow = rowIndex(state);
   for (const { type, key, row } of leftBehind(ops).values()) {
-    const now = rowAt(state, type, key);
+    const now = atNow(type, key);
     if (row === null ? now !== undefined : now === undefined || canonical(now) !== canonical(row)) {
       return changed;
     }

@@ -18,7 +18,6 @@ import { stateOf } from "./state.ts";
 import { applyChanges } from "../actions/apply-changes.ts";
 import { runAction } from "../actions/define.ts";
 import { importTransactions } from "../actions/imports.ts";
-import { recordTransaction } from "../actions/transactions.ts";
 import { undoOperation, type UndoState } from "../actions/undo.ts";
 
 /**
@@ -200,25 +199,20 @@ describe(
       payeeText: `SHOP ${String(i % 50)}`,
     }));
     const importing = { accountId: account, rows, includeBeforeReconciled: true };
-    const entered = runAction(recordTransaction, state, {
-      transactionId: uuid(9000),
-      accountId: account,
-      date: "2026-12-01",
-      amount: -5_000,
-      cleared: "cleared",
-      approved: true,
-    });
-    if (!entered.ok) throw new Error(entered.error.message);
+    // The undo timed is the largest step a member takes here: the whole 1,000-row import
+    // (branch review F9).
+    const importedOnce = runAction(importTransactions, state, importing);
+    if (!importedOnce.ok) throw new Error(importedOnce.error.message);
     const undoState: UndoState = {
-      ...applyChanges(state, entered.changes),
+      ...applyChanges(state, importedOnce.changes),
       history: [
         {
           id: uuid(9001),
-          action: "recordTransaction",
+          action: "importTransactions",
           actor: "person-1",
           groupId: null,
           undoes: null,
-          changes: entered.changes,
+          changes: importedOnce.changes,
         },
       ],
     };
@@ -242,7 +236,7 @@ describe(
       expect(medianMs(run)).toBeLessThan(1000);
     });
 
-    it("undoes a step in under 100 ms", () => {
+    it("undoes the 1,000-row import in under 100 ms", () => {
       expect(medianMs(() => runAction(undoOperation, undoState, undoing))).toBeLessThan(100);
     });
   },
