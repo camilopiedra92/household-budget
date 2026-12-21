@@ -830,16 +830,53 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
 });
 
 /** Deletes a transaction with its parts and every pair they made (FR-015, FR-016). */
-export const deleteTransaction = defineAction<PlanState, { transactionId: string }>({
+const deleteInput = z.object({
+  transactionId: f.id().schema,
+  /** When the import id of an imported transaction is blocked; required for one (R3). */
+  blockedAt: f.timestamp().schema.optional(),
+});
+
+/**
+ * Deletes a transaction with its parts and transfer pair. An imported one's import id is blocked
+ * in its account, so it never imports again, and a matched one's partner goes with it ("Approving
+ * and Matching Transactions": "Once a transaction is rejected or deleted, it won't import again",
+ * https://support.ynab.com/en_us/approving-and-matching-transactions-a-guide-ByYNZaQ1i; data-model
+ * MatchedPartner).
+ */
+export const deleteTransaction = defineAction<PlanState, z.infer<typeof deleteInput>>({
   name: "deleteTransaction",
-  input: z.object({ transactionId: f.id().schema }),
+  input: deleteInput,
   preconditions: (state, input) => {
     const tx = findTransaction(state, input.transactionId);
-    return "code" in tx ? tx : null;
+    if ("code" in tx) return tx;
+    if (tx.importId !== null && input.blockedAt === undefined) {
+      return invalid("deleting an imported transaction blocks its import id: give blockedAt");
+    }
+    return null;
   },
-  apply: (state, input) => {
+  apply: (state, input): FactChange[] => {
     const tx = findTransaction(state, input.transactionId);
     if ("code" in tx) throw new Error(tx.message);
-    return diff(state, tx, []);
+    const partner = state.matchedPartners.find((p) => p.transactionId === tx.id);
+    return [
+      ...(partner === undefined
+        ? []
+        : [{ op: "delete", type: "MatchedPartner", key: { id: partner.id } } as const]),
+      ...diff(state, tx, []),
+      ...(tx.importId === null || input.blockedAt === undefined
+        ? []
+        : [
+            {
+              op: "insert",
+              type: "BlockedImportId",
+              row: {
+                planId: state.plan.id,
+                accountId: tx.accountId,
+                importId: tx.importId,
+                blockedAt: input.blockedAt,
+              },
+            } as const,
+          ]),
+    ];
   },
 });

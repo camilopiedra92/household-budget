@@ -11,7 +11,12 @@ import { matchCandidates } from "../engine/matching.ts";
 import { applyChanges } from "./apply-changes.ts";
 import type { ActionError } from "./errors.ts";
 import { enterInput, enterScheduledOccurrence } from "./schedules.ts";
-import { checkTransaction, transactionChanges, type TransactionInput } from "./transactions.ts";
+import {
+  checkTransaction,
+  deleteTransaction,
+  transactionChanges,
+  type TransactionInput,
+} from "./transactions.ts";
 
 const rowInput = z.object({
   /** The id the row's transaction takes, or its MatchedPartner when it matches (R4). */
@@ -514,5 +519,77 @@ export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({
         },
       },
     ];
+  },
+});
+
+const idsInput = z.object({ transactionIds: z.array(f.id().schema).min(1) });
+type IdsInput = z.infer<typeof idsInput>;
+
+function checkIds(state: PlanState, ids: readonly string[]): ActionError | null {
+  for (const id of ids) {
+    const tx = findTransaction(state, id);
+    if ("code" in tx) return tx;
+  }
+  return null;
+}
+
+/**
+ * Approves each transaction and each transfer's other side, its parts' included ("Approving and
+ * Matching Transactions": approving one side of a transfer approves both,
+ * https://support.ynab.com/en_us/approving-and-matching-transactions-a-guide-ByYNZaQ1i).
+ */
+export const approveTransactions = defineAction<PlanState, IdsInput>({
+  name: "approveTransactions",
+  input: idsInput,
+  preconditions: (state, input) => checkIds(state, input.transactionIds),
+  apply: (state, input): FactChange[] => {
+    const given = new Set(input.transactionIds);
+    const sides = new Set(input.transactionIds);
+    for (const t of state.transactions) {
+      if (given.has(t.id) && t.transferTransactionId !== null) sides.add(t.transferTransactionId);
+    }
+    for (const p of state.subtransactions) {
+      if (given.has(p.transactionId) && p.transferTransactionId !== null)
+        sides.add(p.transferTransactionId);
+    }
+    return state.transactions
+      .filter((t) => sides.has(t.id) && !t.approved)
+      .map((t) => ({ op: "update", type: "Transaction", row: { ...t, approved: true } }));
+  },
+});
+
+const rejectInput = idsInput.extend({ blockedAt: f.timestamp().schema });
+type RejectInput = z.infer<typeof rejectInput>;
+
+/**
+ * Rejects transactions awaiting approval: each is deleted as deleteTransaction deletes, its import
+ * id blocked ("Approving and Matching Transactions": "Once a transaction is rejected or deleted, it
+ * won't import again"). Nothing approved is rejected; it is deleted instead (FR-005).
+ */
+export const rejectTransactions = defineAction<PlanState, RejectInput>({
+  name: "rejectTransactions",
+  input: rejectInput,
+  preconditions: (state, input) => {
+    const missing = checkIds(state, input.transactionIds);
+    if (missing) return missing;
+    if (state.transactions.some((t) => input.transactionIds.includes(t.id) && t.approved)) {
+      return {
+        code: "transaction.approved",
+        message: "an approved transaction is deleted, not rejected",
+      };
+    }
+    return null;
+  },
+  apply: (state, input): FactChange[] => {
+    let now = state;
+    const changes: FactChange[] = [];
+    for (const transactionId of input.transactionIds) {
+      // A transfer's two sides rejected together: the first deletion took the second.
+      if (!now.transactions.some((t) => t.id === transactionId)) continue;
+      const made = deleteTransaction.apply(now, { transactionId, blockedAt: input.blockedAt });
+      now = applyChanges(now, made);
+      changes.push(...made);
+    }
+    return changes;
   },
 });

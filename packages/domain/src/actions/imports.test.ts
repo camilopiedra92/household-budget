@@ -8,11 +8,14 @@ import { isoDate } from "../time/time.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { runAction, type ActionResult } from "./define.ts";
 import {
+  approveTransactions,
   importOutcome,
   importTransactions,
   matchTransactions,
+  rejectTransactions,
   unmatchTransaction,
 } from "./imports.ts";
+import { deleteTransaction } from "./transactions.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const checking = uuid(1);
@@ -552,5 +555,159 @@ describe("matchTransactions and unmatchTransaction (FR-005, R4)", () => {
     expect(code(runAction(unmatchTransaction, state, { transactionId: enteredId }))).toBe(
       "input.invalid",
     );
+  });
+});
+
+describe("approveTransactions and rejectTransactions (FR-005)", () => {
+  const blockedAt = "2026-12-21T10:00:00.000Z";
+  const apply = (state: PlanState, result: ActionResult) => {
+    if (!result.ok) throw new Error(result.error.message);
+    return applyChanges(state, result.changes);
+  };
+
+  it("rejects an import, which never imports into that account again (US1-AS8)", () => {
+    const once = imported(base(), input([{}]));
+    const after = apply(
+      once,
+      runAction(rejectTransactions, once, { transactionIds: [uuid(100)], blockedAt }),
+    );
+    expect(after.transactions).toEqual([]);
+    expect(after.blockedImportIds).toEqual([
+      { planId: "plan", accountId: checking, importId: "YNAB:-294230:2026-12-10:1", blockedAt },
+    ]);
+    expect(importOutcome(after, input([{ transactionId: uuid(120) }]))).toEqual({
+      ok: true,
+      rows: ["blocked"],
+    });
+  });
+
+  it("refuses to reject an approved transaction (transaction.approved)", () => {
+    const once = imported(base(), input([{ importId: "bank-1", approved: true }]));
+    expect(
+      runAction(rejectTransactions, once, { transactionIds: [uuid(100)], blockedAt }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "transaction.approved" },
+    });
+  });
+
+  it("approves both sides of a transfer when one is approved (US1-AS9)", () => {
+    const savings = uuid(9);
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .account(savings, "savings")
+      .transaction(checking, "2026-12-10", -5_000, null, {
+        id: uuid(60),
+        approved: false,
+        transferAccountId: savings,
+        transferTransactionId: uuid(61),
+      })
+      .transaction(savings, "2026-12-10", 5_000, null, {
+        id: uuid(61),
+        approved: false,
+        transferAccountId: checking,
+        transferTransactionId: uuid(60),
+      })
+      .transaction(checking, "2026-12-11", -1_000, null, { id: uuid(62), approved: false })
+      .build();
+    const state = stateOf(facts, "2026-12-21");
+    const after = apply(
+      state,
+      runAction(approveTransactions, state, { transactionIds: [uuid(60)] }),
+    );
+    expect(after.transactions.map((t) => [t.id, t.approved])).toEqual([
+      [uuid(60), true],
+      [uuid(61), true],
+      [uuid(62), false],
+    ]);
+  });
+
+  it("deleting a matched transaction removes its partner and keeps its import id blocked (EC, data-model)", () => {
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .transaction(checking, "2026-12-08", -294_230, null, { id: uuid(70) })
+      .build();
+    const matched = imported(stateOf(facts, "2026-12-21"), input([{}]));
+    expect(matched.matchedPartners).toHaveLength(1);
+    const after = apply(
+      matched,
+      runAction(deleteTransaction, matched, { transactionId: uuid(70), blockedAt }),
+    );
+    expect(after.transactions).toEqual([]);
+    expect(after.matchedPartners).toEqual([]);
+    expect(after.blockedImportIds.map((b) => b.importId)).toEqual(["YNAB:-294230:2026-12-10:1"]);
+  });
+
+  describe("transfers and parts", () => {
+    const savings = uuid(9);
+    /** An unapproved −5.00 split whose second part transfers to savings, and its pair there. */
+    const splitTransfer = (): PlanState => {
+      const facts = planFacts("2026-11")
+        .account(checking, "checking")
+        .account(savings, "savings")
+        .categoryNamed(food)
+        .transaction(checking, "2026-12-10", -5_000, null, { id: uuid(60), approved: false })
+        .split(uuid(60), [
+          { amount: -2_000, category: food },
+          { amount: -3_000, category: null, transferAccountId: savings, id: uuid(65) },
+        ])
+        .transaction(savings, "2026-12-10", 3_000, null, {
+          id: uuid(61),
+          approved: false,
+          transferAccountId: checking,
+        })
+        .build();
+      return stateOf(
+        {
+          ...facts,
+          subtransactions: facts.subtransactions.map((p) =>
+            p.id === uuid(65) ? { ...p, transferTransactionId: uuid(61) } : p,
+          ),
+        },
+        "2026-12-21",
+      );
+    };
+
+    it("approves a part's transfer side with its split", () => {
+      const state = splitTransfer();
+      const after = apply(
+        state,
+        runAction(approveTransactions, state, { transactionIds: [uuid(60)] }),
+      );
+      expect(after.transactions.map((t) => [t.id, t.approved])).toEqual([
+        [uuid(60), true],
+        [uuid(61), true],
+      ]);
+    });
+
+    it("rejects both sides of a transfer given together", () => {
+      const facts = planFacts("2026-11")
+        .account(checking, "checking")
+        .account(savings, "savings")
+        .transaction(checking, "2026-12-10", -5_000, null, {
+          id: uuid(60),
+          approved: false,
+          transferAccountId: savings,
+          transferTransactionId: uuid(61),
+        })
+        .transaction(savings, "2026-12-10", 5_000, null, {
+          id: uuid(61),
+          approved: false,
+          transferAccountId: checking,
+          transferTransactionId: uuid(60),
+        })
+        .build();
+      const state = stateOf(facts, "2026-12-21");
+      const ids = { transactionIds: [uuid(60), uuid(61)], blockedAt };
+      expect(apply(state, runAction(rejectTransactions, state, ids)).transactions).toEqual([]);
+    });
+  });
+
+  it("refuses to delete an imported transaction without blockedAt (input.invalid)", () => {
+    const once = imported(base(), input([{}]));
+    expect(runAction(deleteTransaction, once, { transactionId: uuid(100) })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
   });
 });
