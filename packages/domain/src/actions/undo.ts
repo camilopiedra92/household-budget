@@ -108,8 +108,11 @@ function inverseOf(c: RecordedChange): FactChange {
   return { op: "insert", type: c.type, row: prior } as FactChange;
 }
 
-/** Whether every ref of a written row still finds its row, and no row refers to a deleted one. */
-function refsHold(after: PlanState, inverse: readonly FactChange[]): boolean {
+/**
+ * Whether every ref of a written row still finds its row, and no ref written points at a deleted
+ * one: `before` and `after` are the plan either side of the inverse.
+ */
+function refsHold(before: PlanState, after: PlanState, inverse: readonly FactChange[]): boolean {
   const types = Object.keys(objectTypes) as ObjectTypeName[];
   for (const c of inverse) {
     if (c.op === "delete") {
@@ -135,9 +138,11 @@ function refsHold(after: PlanState, inverse: readonly FactChange[]): boolean {
       const referenced = rowAt(after, target as ObjectTypeName, { id: value });
       if (referenced === undefined) return false;
       // A deleted group or category stays as a tombstone, which no row may point to anew, as the
-      // write path refuses (transactions.ts, categories.ts); but the movement history, which
-      // deleteCategory itself writes for the category it deletes.
-      if (c.type !== "MoneyMovement" && referenced["deleted"] === true) return false;
+      // write path refuses (transactions.ts, categories.ts): a row put back, or a ref changed
+      // back. A row that only keeps its ref may, as deleteCategory leaves schedules and targets;
+      // so may the movement history, which deleteCategory writes for the category it deletes.
+      const anew = rowAt(before, c.type, c.row)?.[field] !== value;
+      if (anew && c.type !== "MoneyMovement" && referenced["deleted"] === true) return false;
     }
   }
   return true;
@@ -197,7 +202,9 @@ function reverse(state: UndoState, ops: readonly RecordedOperation[], input: Und
   }
   const inverse = [...ops].reverse().flatMap((op) => [...op.changes].reverse().map(inverseOf));
   const after = applyChanges(state, inverse);
-  return refsHold(after, inverse) && uniqueHolds(after, inverse) ? { changes: inverse } : changed;
+  return refsHold(state, after, inverse) && uniqueHolds(after, inverse)
+    ? { changes: inverse }
+    : changed;
 }
 
 function planUndo(state: UndoState, input: UndoInput): Reversal {

@@ -276,6 +276,39 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
     });
   });
 
+  it("undoes an edit to a row that only keeps its deleted category (T043 re-check)", () => {
+    const fun = uuid(12);
+    let s = did(plan(), createCategoryGroup, { groupId: uuid(13), name: "Fun things" });
+    s = did(s, createCategory, { categoryId: fun, groupId: uuid(13), name: "Fun" });
+    s = did(s, createScheduledTransaction, {
+      scheduledTransactionId: uuid(14),
+      accountId: checking,
+      frequency: "monthly",
+      date: "2027-01-05",
+      amount: -5_000,
+      categoryId: fun,
+    });
+    s = did(s, updateScheduledTransaction, { scheduledTransactionId: uuid(14), memo: "Cinema" });
+    const memo = lastId(s);
+    s = did(s, setTarget, {
+      categoryId: fun,
+      kind: "monthlySavings",
+      amount: 10_000,
+      month: "2026-12",
+    });
+    s = did(s, setTarget, {
+      categoryId: fun,
+      kind: "monthlySavings",
+      amount: 20_000,
+      month: "2026-12",
+    });
+    const target = lastId(s);
+    s = did(s, deleteCategory, { categoryId: fun, movementIds: [], movedAt: at });
+    // Each undo writes back a memo or an amount; neither points anything at Fun anew.
+    expect(runAction(undoOperation, s, { target: memo, at })).toMatchObject({ ok: true });
+    expect(runAction(undoOperation, s, { target, at })).toMatchObject({ ok: true });
+  });
+
   it("refuses a second undo and a second redo (undo.done)", () => {
     const undone = undo(did(plan(), recordTransaction, entry));
     const first = undone.history[0]?.id ?? "";
