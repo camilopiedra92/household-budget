@@ -532,20 +532,36 @@ export function comparePublished(
   // 2026-12-20), which compareFacts checks entry by entry. The engine's Ready to Assign, which
   // counts card amounts as debt, is compared through to_be_budgeted.
   const inflowCategory = facts.categories.find((c) => c.kind === "readyToAssignInflow")?.id;
+  const held = new Set(facts.categories.map((c) => c.id));
   for (const m of (ynabPlan.months ?? []).filter((x) => !x.deleted)) {
     const month = yearMonth(m.month.slice(0, 7));
     const figures = targetFigures(facts, today, month);
     const inYnab = new Map(m.categories.filter((c) => !c.deleted).map((c) => [c.id, c]));
-    // Each category's figures by id: the export names categories, so it cannot tell apart two
-    // of one name in a group (YR-31), and a swap between them shows only here.
-    for (const c of inYnab.values()) {
-      if (c.id === inflowCategory) continue;
-      const o = computed.get(month)?.get(c.id);
-      compare(month, `category ${c.id}`, [
-        ["assigned", c.budgeted, o?.assigned],
-        ["activity", c.activity, o?.activity],
-        ["available", c.balance, o?.available],
+    // Each category's figures by id, on either side: the export names categories, so it cannot
+    // tell apart two of one name in a group (YR-31), and a swap between them shows only here.
+    // YNAB's internal categories other than the two the plan holds are not migrated (map.ts).
+    const cells = computed.get(month);
+    if (cells === undefined) {
+      presence(month, "month", true, "month");
+    } else {
+      const ids = new Set([
+        ...[...inYnab.values()].filter((c) => !c.internal || held.has(c.id)).map((c) => c.id),
+        ...cells.keys(),
       ]);
+      ids.delete(inflowCategory ?? "");
+      for (const categoryId of ids) {
+        const c = inYnab.get(categoryId);
+        const o = cells.get(categoryId);
+        if (c === undefined || o === undefined) {
+          presence(month, `category ${categoryId}`, c !== undefined, "category");
+          continue;
+        }
+        compare(month, `category ${categoryId}`, [
+          ["assigned", c.budgeted, o.assigned],
+          ["activity", c.activity, o.activity],
+          ["available", c.balance, o.available],
+        ]);
+      }
     }
     for (const categoryId of new Set([...inYnab.keys(), ...figures.keys()])) {
       const c = inYnab.get(categoryId);

@@ -451,9 +451,16 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
       months: [
         month("2026-11-01", {
           age_of_money: null,
-          // November's food: 150 assigned, 110 spent, 40 available.
+          // YNAB lists every category each month. November: food 150 assigned, 110 spent, 40
+          // available; 100 spent uncategorized; the card's 30 of food spending set aside.
           categories: [
             { ...food, budgeted: 150_000, activity: -110_000, balance: 40_000, ...figures },
+            {
+              ...category(21, id(10), "Uncategorized", { internal: true }),
+              activity: -100_000,
+              balance: -100_000,
+            },
+            { ...category(22, id(11), names.card), activity: 30_000, balance: 30_000 },
           ],
         }),
       ],
@@ -546,6 +553,38 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
     ]);
   });
 
+  it("reports a category only one side holds figures for, but not an internal one YNAB keeps to itself", () => {
+    // The migration carries Ready to Assign and Uncategorized of YNAB's internal categories, no
+    // other (map.ts); a category the engine holds and YNAB's month lacks is a difference.
+    const oneSided = read((p) => {
+      const months = p.months ?? [];
+      const november = months[0];
+      if (november === undefined) throw new Error("no November");
+      november.categories = november.categories.filter((c) => c.id !== id(22));
+      november.categories.push({
+        ...category(29, id(10), "Deferred Income SubCategory", { internal: true, hidden: true }),
+      });
+    });
+    expect(
+      comparePublished(ours, oneSided, today)
+        .filter((d) => d.subject.startsWith("category"))
+        .map((d) => [d.subject, d.figure, d.ynab, d.ours]),
+    ).toEqual([[`category ${id(22)}`, "category", "missing", "present"]]);
+  });
+
+  it("reports once a month YNAB shows that the engine does not cover", () => {
+    const later = read((p) => {
+      p.months?.push(
+        month("2027-06-01", { categories: [{ ...category(23, id(12), names.food) }] }),
+      );
+    });
+    expect(
+      comparePublished(ours, later, today)
+        .filter((d) => d.month === "2027-06" && !d.subject.startsWith("target"))
+        .map((d) => [d.subject, d.figure, d.ynab, d.ours]),
+    ).toEqual([["month", "month", "present", "missing"]]);
+  });
+
   it("leaves YNAB's Ready to Assign category, a sum of entries, to the entry comparison", () => {
     // Its activity is every entry filed under Ready to Assign, card ones included, where the
     // engine counts card amounts as debt (L-7, L-8, L-31); compareFacts checks those entries.
@@ -626,6 +665,8 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
               goal_overall_left: null,
               goal_percentage_complete: null,
             },
+            { ...category(21, id(10), "Uncategorized", { internal: true }) },
+            { ...category(22, id(11), names.card) },
           ],
         }),
         ...(p.months ?? []),
@@ -674,7 +715,9 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
       if (first !== undefined) first.categories = [];
     });
     expect(
-      comparePublished(ours, missing, today).map((d) => [d.subject, d.figure, d.ynab, d.ours]),
+      comparePublished(ours, missing, today)
+        .filter((d) => d.subject.startsWith("target"))
+        .map((d) => [d.subject, d.figure, d.ynab, d.ours]),
     ).toEqual([
       [`target ${id(23)}`, "monthsToBudget", "none", "1"],
       [`target ${id(23)}`, "overallFunded", "none", "150000"],
