@@ -1,12 +1,14 @@
 import type { ActionError } from "../actions/errors.ts";
 import { allocate } from "../money/allocate.ts";
-import { money, neg, sum, type Money } from "../money/money.ts";
+import { money, neg, sum, ZERO, type Money } from "../money/money.ts";
 import { stepOf } from "../money/precision.ts";
 import { roundHalfAwayToStep } from "../money/rounding.ts";
+import { accountBalances } from "./accountBalances.ts";
 import { categoryFlows } from "./activity.ts";
 import type { PlanFacts } from "../ontology/objects.ts";
 import {
   addMonths,
+  lastDayOf,
   monthOf,
   monthsBetween,
   yearMonth,
@@ -377,4 +379,43 @@ function spent(facts: PlanFacts, range: MonthRange, filters: ReportFilters): Cou
   return counted(facts, range, filters).filter(
     (a) => kindOf.get(a.categoryId) !== "readyToAssignInflow",
   );
+}
+
+export interface NetWorth {
+  readonly months: readonly YearMonth[];
+  readonly accounts: readonly { readonly id: string; readonly balances: readonly Money[] }[];
+  readonly assets: readonly Money[];
+  readonly debts: readonly Money[];
+  readonly net: readonly Money[];
+}
+
+/**
+ * Net Worth ([NW], https://support.ynab.com/en_us/net-worth-BkwQO5WA5; FR-009): every account's
+ * balance at each month's last day, or today for the current month, tracking, loan and closed
+ * accounts included; an account counts to assets or debts by its balance's sign that month, as L-111
+ * observed (an overdrawn checking account among the debts). O(months × transactions); index by date
+ * if a range of many years over a large plan is ever slow.
+ */
+export function netWorth(
+  facts: PlanFacts,
+  range: MonthRange,
+  today: IsoDate,
+  filters: Pick<ReportFilters, "accountIds"> = {},
+): NetWorth {
+  const monthList = monthsOf(range);
+  const ids = facts.accounts
+    .map((a) => a.id)
+    .filter((id) => filters.accountIds === undefined || filters.accountIds.includes(id));
+  const columns = monthList.map((m) => {
+    const last = lastDayOf(m);
+    const balances = accountBalances(facts, last < today ? last : today);
+    return ids.map((id) => balances.get(id)?.total ?? ZERO);
+  });
+  return {
+    months: monthList,
+    accounts: ids.map((id, row) => ({ id, balances: columns.map((c) => c[row] ?? ZERO) })),
+    assets: columns.map((c) => sum(c.filter((b) => b > 0))),
+    debts: columns.map((c) => sum(c.filter((b) => b < 0))),
+    net: columns.map((c) => sum(c)),
+  };
 }

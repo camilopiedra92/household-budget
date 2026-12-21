@@ -123,7 +123,7 @@ on the Lab plan, SC-003 (L-121).
       Cases (`reports.test.ts`): US2-AS1 income to Ready to Assign counts, a reconciliation adjustment too; US2-AS2 a refund nets; US2-AS3 card payments, starting balances and tracking activity left out; US2-AS4 per-month columns, average (total ÷ months, half away from zero, L-110) and total; US2-AS6 the current month included; FR-007 uncategorised as one row, the Credit Card Interest category left out (L-110); FR-007 filters
 - [x] T020 [US2] Add `spendingBreakdown` and `spendingTrends` in `packages/domain/src/engine/reports.ts`
       Cases (`reports.test.ts`): US2-AS5 Breakdown lists inflow-exceeding categories apart; US2-AS8 Trends per month by group and category with average and total, inflow categories netted into the month, not apart; uncategorised left out of Trends (L-110); FR-008 the Credit Card Interest category and inactive categories excluded; hidden included; filters by category and account
-- [ ] T021 [US2] Add `netWorth` in `packages/domain/src/engine/reports.ts`
+- [x] T021 [US2] Add `netWorth` in `packages/domain/src/engine/reports.ts`
       Cases (`reports.test.ts`): US2-AS7 assets, debts and net per month end, tracking included, today for the current month; each account to assets or debts by its balance's sign; a closed account with its balance (L-111); internal consistency: net equals the sum of `accountBalances`
 - [ ] T022 [US2] Compare the four reports with L-121's Reflect readings for the Lab plan, every preset range, in `packages/ynab-migration/src/reconcile.ts`
       Cases (`reconcile.test.ts`): SC-003 a report equal to its reading reports 0 differences; a differing cell is reported by report, row and month

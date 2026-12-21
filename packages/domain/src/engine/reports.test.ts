@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { isoDate, yearMonth } from "../time/time.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
+import { accountBalances } from "./accountBalances.ts";
 import { planFacts } from "./facts-builder.ts";
 import {
   incomeVsExpense,
+  netWorth,
   resolveRange,
   spendingBreakdown,
   spendingTrends,
@@ -272,5 +274,53 @@ describe("spendingBreakdown and spendingTrends (FR-008, [SB], [TRENDS])", () => 
       spendingBreakdown(facts(), range, { accountIds: ["card"] }).spending.map((l) => l.id),
     ).toEqual(["b", "uncategorized"]);
     expect(spendingTrends(facts(), range, { categoryIds: ["a", "c"] }).total.total).toBe(-40_000);
+  });
+});
+
+describe("netWorth (FR-009, [NW], L-111)", () => {
+  const facts = (): PlanFacts =>
+    planFacts("2026-10")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .account("house", "otherAsset")
+      .account("mortgage", "mortgage")
+      .transaction("checking", "2026-10-01", 1_000_000, "rta")
+      .transaction("card", "2026-10-05", -200_000, null)
+      .transaction("house", "2026-11-01", 90_000_000, null)
+      .transaction("mortgage", "2026-11-01", -70_000_000, null)
+      .transaction("checking", "2026-12-02", -1_500_000, null)
+      .transaction("checking", "2026-12-30", 900_000, "rta")
+      .build();
+
+  it("gives assets, debts and net at each month end, tracking and loans included, each account by its balance's sign (US2-AS7)", () => {
+    const report = netWorth(facts(), months("2026-10", "2026-11"), isoDate("2026-12-21"));
+    expect(report.months).toEqual(["2026-10", "2026-11"]);
+    expect(report.assets).toEqual([1_000_000, 91_000_000]);
+    expect(report.debts).toEqual([-200_000, -70_200_000]);
+    expect(report.net).toEqual([800_000, 20_800_000]);
+    expect(report.accounts.map((a) => [a.id, a.balances])).toEqual([
+      ["checking", [1_000_000, 1_000_000]],
+      ["card", [-200_000, -200_000]],
+      ["house", [0, 90_000_000]],
+      ["mortgage", [0, -70_000_000]],
+    ]);
+  });
+
+  it("takes the current month at today, and an account overdrawn counts among the debts (US2-AS7, L-111)", () => {
+    const report = netWorth(facts(), months("2026-12", "2026-12"), isoDate("2026-12-21"));
+    expect(report.assets).toEqual([90_000_000]);
+    expect(report.debts).toEqual([-70_700_000]);
+    expect(report.net).toEqual([19_300_000]);
+  });
+
+  it("equals the sum of accountBalances at each month end, and filters by account (FR-009)", () => {
+    const plan = facts();
+    const balances = accountBalances(plan, isoDate("2026-11-30"));
+    const sum = [...balances.values()].reduce((acc, b) => acc + b.total, 0);
+    expect(netWorth(plan, months("2026-11", "2026-11"), isoDate("2026-12-21")).net).toEqual([sum]);
+    const card = netWorth(plan, months("2026-11", "2026-11"), isoDate("2026-12-21"), {
+      accountIds: ["card", "house"],
+    });
+    expect([card.assets, card.debts, card.net]).toEqual([[90_000_000], [-200_000], [89_800_000]]);
   });
 });
