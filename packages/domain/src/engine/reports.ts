@@ -1,10 +1,11 @@
 import type { ActionError } from "../actions/errors.ts";
 import { allocate } from "../money/allocate.ts";
 import { money, neg, sum, ZERO, type Money } from "../money/money.ts";
-import { roundHalfAwayToStep } from "../money/rounding.ts";
+import { rational, type Rational } from "../money/rounding.ts";
 import { accountBalances } from "./accountBalances.ts";
 import { categoryFlows } from "./activity.ts";
-import type { PlanFacts } from "../ontology/objects.ts";
+import { unwrittenLoanEstimates } from "./loans.ts";
+import { loanAccountTypes, type PlanFacts } from "../ontology/objects.ts";
 import {
   addMonths,
   lastDayOf,
@@ -79,7 +80,8 @@ export interface ReportFilters {
 export interface ReportLine {
   readonly id: string | null;
   readonly months: readonly Money[];
-  readonly average: Money;
+  /** total ÷ the range's months, exact: a display rounds it to the plan's step (YR-80). */
+  readonly average: Rational;
   readonly total: Money;
 }
 export interface ReportGroup {
@@ -157,9 +159,9 @@ function counted(facts: PlanFacts, range: MonthRange, filters: ReportFilters): C
 
 /**
  * A row of monthly columns, its total, and its average: the total over the range's months, the
- * current month included (L-110), to the milliunit, a tie away from zero. YNAB's average is the
- * plain quotient, shown at the step only for display (L-121: one month's −51.925 shown −51.92, which
- * a quotient rounded to the cent would show −51.93); the milliunit is the nearest Money to it.
+ * current month included (L-110), as the exact quotient. YNAB keeps the plain quotient and rounds it
+ * only for display (L-121: one month's −51.925 shown −51.92, three months' −1,694.834 shown
+ * −564.94, which a quotient rounded to the cent or the milliunit first would not give; YR-80).
  */
 function line(
   id: string | null,
@@ -170,7 +172,7 @@ function line(
     sum(amounts.filter((a) => a.month === m).map((a) => a.amount)),
   );
   const total = sum(columns);
-  return { id, months: columns, average: roundHalfAwayToStep(total, monthList.length, 1), total };
+  return { id, months: columns, average: rational(BigInt(total), BigInt(monthList.length)), total };
 }
 
 const byName = <T extends { readonly name: string }>(a: T, b: T): number =>
@@ -393,10 +395,25 @@ export function netWorth(
   const ids = facts.accounts
     .map((a) => a.id)
     .filter((id) => filters.accountIds === undefined || filters.accountIds.includes(id));
+  // YNAB's client writes a loan's missing interest and escrow estimates when the plan opens, so
+  // its Net Worth counts them, each from its date (L-121: Lab Mortgage −925.00 against −900.00 of
+  // written entries; YR-80).
+  const loans = new Set(
+    facts.accounts.filter((a) => loanAccountTypes.includes(a.type)).map((a) => a.id),
+  );
+  const estimates = new Map(
+    ids.filter((id) => loans.has(id)).map((id) => [id, unwrittenLoanEstimates(facts, id, today)]),
+  );
   const columns = monthList.map((m) => {
     const last = lastDayOf(m);
-    const balances = accountBalances(facts, last < today ? last : today);
-    return ids.map((id) => balances.get(id)?.total ?? ZERO);
+    const asOf = last < today ? last : today;
+    const balances = accountBalances(facts, asOf);
+    return ids.map((id) =>
+      sum([
+        balances.get(id)?.total ?? ZERO,
+        ...(estimates.get(id) ?? []).filter((e) => e.date <= asOf).map((e) => e.amount),
+      ]),
+    );
   });
   return {
     months: monthList,

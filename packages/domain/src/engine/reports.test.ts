@@ -146,7 +146,7 @@ describe("incomeVsExpense (FR-007, [IVE])", () => {
     expect(report.totalExpenses.total).toBe(-20_000);
   });
 
-  it("gives a column per month, the average to the milliunit, and the total; net in each (US2-AS4, US2-AS6, L-121)", () => {
+  it("gives a column per month, the average as the exact quotient, and the total; net in each (US2-AS4, US2-AS6, L-121)", () => {
     const facts = planFacts("2026-10")
       .account("cash", "cash")
       .categoryNamed("e")
@@ -160,13 +160,13 @@ describe("incomeVsExpense (FR-007, [IVE])", () => {
     expect(report.totalExpenses).toEqual({
       id: null,
       months: [-10_000, -20_000, -5_000],
-      average: -11_667,
+      average: { num: -35_000n, den: 3n },
       total: -35_000,
     });
     expect(report.netIncome).toEqual({
       id: null,
       months: [-10_000, -20_000, 95_000],
-      average: 21_667,
+      average: { num: 65_000n, den: 3n },
       total: 65_000,
     });
   });
@@ -266,7 +266,7 @@ describe("spendingBreakdown and spendingTrends (FR-008, [SB], [TRENDS])", () => 
     expect(report.total).toEqual({
       id: null,
       months: [-40_000, -21_000],
-      average: -30_500,
+      average: { num: -30_500n, den: 1n },
       total: -61_000,
     });
   });
@@ -324,5 +324,34 @@ describe("netWorth (FR-009, [NW], L-111)", () => {
       accountIds: ["card", "house"],
     });
     expect([card.assets, card.debts, card.net]).toEqual([[90_000_000], [-200_000], [89_800_000]]);
+  });
+
+  it("counts a loan's estimates not yet written, as YNAB's client writes them on load (L-121, YR-80)", () => {
+    // Opened in November at 10,000.00 and 12%, paid 300.00 in December: December's interest
+    // estimate is −100.00 (US6-AS1), unwritten until the household opens the plan.
+    const built = planFacts("2026-11")
+      .account("loan", "personalLoan")
+      .transaction("loan", "2026-11-05", -10_000_000, null, {
+        payeeId: "starting",
+        debtTransactionType: "charge",
+      })
+      .transaction("loan", "2026-12-10", 300_000, null, { debtTransactionType: "payment" })
+      .build();
+    const facts = withPayees(
+      {
+        ...built,
+        accounts: built.accounts.map((a) => ({
+          ...a,
+          loanDetails: {
+            interestRates: { [isoDate("2026-11-01")]: 12_000 },
+            minimumPayments: {},
+            escrowAmounts: {},
+          },
+        })),
+      },
+      [payee("starting", "startingBalance")],
+    );
+    const report = netWorth(facts, months("2026-11", "2026-12"), isoDate("2026-12-21"));
+    expect(report.accounts).toEqual([{ id: "loan", balances: [-10_000_000, -9_800_000] }]);
   });
 });
