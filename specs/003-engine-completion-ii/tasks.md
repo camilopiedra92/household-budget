@@ -85,7 +85,7 @@ quickstart.md states.
       Cases (`qif.test.ts`): dateOrder MDY and DMY; the OFX options; a malformed record refuses the file listing its lines
 - [x] T009 [US1] Parse CSV with a column mapping in `packages/domain/src/import/csv.ts`, through `csv-parse/sync` (R2; check the browser condition, else the own RFC 4180 fallback R2 names)
       Cases (`csv.test.ts`): US1-AS11 one signed column mapped to both inflow and outflow; separate columns; header row on and off; swap; the date format option; a quoted field with a comma and a newline; UTF-8 with BOM; a bad row refuses the file listing it
-- [ ] T010 [US1] Assign import ids in `packages/domain/src/import/importIds.ts`
+- [x] T010 [US1] Assign import ids in `packages/domain/src/import/importIds.ts`
       Cases (`importIds.test.ts`): US1-AS1 `YNAB:-294230:2015-12-30:1` and `:2`; FR-002 occurrence counted within one import from 1; rows of other amounts or dates counted apart
 - [ ] T011 [US1] Rank match candidates in `packages/domain/src/engine/matching.ts` (R4)
       Cases (`matching.test.ts`): US1-AS3 10 days apart matches, 11 does not (L-106); US1-AS4 a scheduled occurrence is a candidate; EC:two candidates → closest date, then earliest entered; EC:split by its total; EC:reconciled is a candidate and stays reconciled (L-106); EC:across accounts never; an imported or already matched transaction never

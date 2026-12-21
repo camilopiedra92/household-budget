@@ -8,6 +8,8 @@ export interface StatementRow {
   readonly amount: Money;
   readonly payeeText: string;
   readonly memo?: string;
+  /** `YNAB:<milliunits>:<date>:<occurrence>` for a file's row (R3); the API's own for an API row. */
+  readonly importId?: string;
 }
 
 /**
