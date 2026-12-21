@@ -257,9 +257,12 @@ function planImport(state: PlanState, input: ImportInput): Planned | ActionError
   let now = state;
   const changes: FactChange[] = [];
   const outcomes: RowOutcome[] = [];
+  // Each step's default-category upkeep is taken with it, so a later row reads the default an
+  // earlier one wrote, the rows taken in order (FR-013; US3 review F3).
   const take = (made: readonly FactChange[]) => {
-    now = applyChanges(now, made);
-    changes.push(...made);
+    const kept = withDefaultUpkeep(now, made);
+    now = applyChanges(now, kept);
+    changes.push(...kept);
   };
   for (const row of input.rows) {
     const file = row.importId == null;
@@ -339,7 +342,7 @@ export const importTransactions = defineAction<PlanState, ImportInput>({
   apply: (state, input) => {
     const planned = planImport(state, input);
     if ("code" in planned) throw new Error(planned.message);
-    return withDefaultUpkeep(state, planned.changes);
+    return planned.changes;
   },
 });
 

@@ -678,6 +678,27 @@ describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () 
     expect(result.ok && defaultOf(applyChanges(start(), result.changes))).toBe(home);
   });
 
+  it("fills an import's later row from the default an earlier row wrote (review F3)", () => {
+    const once = entered(start(), { categoryId: food });
+    const result = runAction(importTransactions, once, {
+      accountId: checking,
+      includeBeforeReconciled: false,
+      // Amounts no entry matches: a matched row keeps its entry's category.
+      rows: [{ categoryId: home, amount: -3_000 }, { amount: -4_000 }].map((row, i) => ({
+        transactionId: uuid(196 + i),
+        payeeId: uuid(198),
+        date: "2026-12-12",
+        payeeText: "Grocer",
+        importId: `api-f3-${String(i)}`,
+        ...row,
+      })),
+    });
+    if (!result.ok) throw new Error(result.error.message);
+    const after = applyChanges(once, result.changes);
+    expect(after.transactions.find((t) => t.id === uuid(197))?.categoryId).toBe(home);
+    expect(defaultOf(after)).toBe(home);
+  });
+
   it("keeps a chosen category through later entries, and after returning to history until the next", () => {
     const chosen = entered(start("chosen"), { categoryId: food });
     expect(defaultOf(chosen)).toBe(home);
