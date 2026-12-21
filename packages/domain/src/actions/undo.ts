@@ -238,7 +238,7 @@ const asAction = (plan: (state: UndoState, input: UndoInput) => Reversal) => ({
 /**
  * Undoes a step a member took, an operation or a bulk step's group, as one step (US6, FR-018,
  * research R10; YNAB's undo, https://support.ynab.com/en_us/how-to-fix-mistakes-with-undo-and-redo-HJzO5CfA9;
- * a manual assignment's movement deleted, not offset, register YR-72): recorded as an Operation
+ * register YR-85; a manual assignment's movement deleted, not offset, YR-72): recorded as an Operation
  * that names what it undoes.
  */
 export const undoOperation = defineAction<UndoState, UndoInput>({
