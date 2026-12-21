@@ -8,6 +8,7 @@ import { createAccount } from "./accounts.ts";
 import { migrationActor } from "./actor.ts";
 import { runAction } from "./define.ts";
 import {
+  setPayeeCategorization,
   combinePayees,
   deletePayee,
   removePayeeRenameRule,
@@ -17,7 +18,7 @@ import {
 } from "./payees.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { importTransactions } from "./imports.ts";
-import { updateTransaction } from "./transactions.ts";
+import { recordTransaction, updateTransaction } from "./transactions.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const payee = uuid(1);
@@ -539,5 +540,180 @@ describe("combining and deleting payees (US3-AS7, US3-AS8, FR-012)", () => {
       ok: false,
       error: { code: "id.taken" },
     });
+  });
+});
+
+describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () => {
+  const checking = uuid(100);
+  const food = uuid(101);
+  const home = uuid(102);
+  const grocer = uuid(103);
+  const start = (categorization: "history" | "chosen" | "off" = "history"): PlanState => {
+    const state = stateOf(
+      planFacts("2026-11")
+        .account(checking, "checking")
+        .categoryNamed(food)
+        .categoryNamed(home)
+        .build(),
+      "2026-12-21",
+    );
+    return {
+      ...state,
+      payees: [
+        {
+          id: grocer,
+          planId: state.plan.id,
+          name: "Grocer",
+          transferAccountId: null,
+          hidden: false,
+          kind: "standard",
+          renameOnImport: true,
+          categorization,
+          defaultCategoryId: categorization === "chosen" ? home : null,
+        },
+      ],
+    };
+  };
+  const step = (
+    state: PlanState,
+    action: typeof recordTransaction | typeof updateTransaction,
+    raw: Record<string, unknown>,
+  ): PlanState => {
+    const result = runAction(action as typeof recordTransaction, state, raw as never);
+    if (!result.ok) throw new Error(result.error.message);
+    return applyChanges(state, result.changes);
+  };
+  let n = 110;
+  const entered = (state: PlanState, fields: Record<string, unknown>): PlanState =>
+    step(state, recordTransaction, {
+      transactionId: uuid(n++),
+      accountId: checking,
+      date: "2026-12-10",
+      amount: -1_000,
+      payeeId: grocer,
+      cleared: "uncleared",
+      approved: true,
+      ...fields,
+    });
+  const defaultOf = (state: PlanState) =>
+    state.payees.find((p) => p.id === grocer)?.defaultCategoryId;
+
+  it("follows the transaction entered last with a category, whatever its date", () => {
+    const later = entered(start(), { date: "2026-12-10", categoryId: food });
+    expect(defaultOf(entered(later, { date: "2026-12-01", categoryId: home }))).toBe(home);
+  });
+
+  it("follows an edit", () => {
+    const once = entered(start(), { transactionId: uuid(150), categoryId: food });
+    const edited = step(once, updateTransaction, { transactionId: uuid(150), categoryId: home });
+    expect(defaultOf(edited)).toBe(home);
+  });
+
+  it("counts Ready to Assign", () => {
+    const rta = uuid(104);
+    const state = start();
+    const withRta = {
+      ...state,
+      categories: state.categories.map((c) =>
+        c.kind === "readyToAssignInflow" ? { ...c, id: rta } : c,
+      ),
+    };
+    expect(defaultOf(entered(withRta, { amount: 5_000, categoryId: rta }))).toBe(rta);
+  });
+
+  it("is left by a split and by an uncategorised entry", () => {
+    const once = entered(start(), { categoryId: food });
+    const split = entered(once, {
+      amount: -3_000,
+      categoryId: null,
+      subtransactions: [
+        { subtransactionId: uuid(160), amount: -1_000, categoryId: home },
+        { subtransactionId: uuid(161), amount: -2_000, categoryId: home },
+      ],
+    });
+    expect(defaultOf(split)).toBe(food);
+    const none = entered(once, { transactionId: uuid(162), categoryId: null });
+    expect(defaultOf(none)).toBe(food);
+    expect(none.transactions.find((t) => t.id === uuid(162))?.categoryId).toBeNull();
+  });
+
+  it("fills in a new transaction without a category, entered or imported", () => {
+    const once = entered(start(), { categoryId: food });
+    const next = entered(once, { transactionId: uuid(170) });
+    expect(next.transactions.find((t) => t.id === uuid(170))?.categoryId).toBe(food);
+    const imported = runAction(importTransactions, once, {
+      accountId: checking,
+      includeBeforeReconciled: false,
+      rows: [
+        {
+          transactionId: uuid(171),
+          payeeId: uuid(172),
+          date: "2026-12-12",
+          amount: -2_500,
+          payeeText: "GROCER",
+        },
+      ],
+    });
+    const after = imported.ok ? applyChanges(once, imported.changes) : once;
+    expect(after.transactions.find((t) => t.id === uuid(171))?.categoryId).toBe(food);
+  });
+
+  it("takes the last of several written by one Action, as an import's rows in order", () => {
+    const result = runAction(importTransactions, start(), {
+      accountId: checking,
+      includeBeforeReconciled: false,
+      rows: [
+        { categoryId: food, amount: -1_000 },
+        { categoryId: home, amount: -2_000 },
+      ].map((row, i) => ({
+        transactionId: uuid(190 + i),
+        payeeId: uuid(195),
+        date: "2026-12-12",
+        payeeText: "Grocer",
+        importId: `api-${String(i)}`,
+        ...row,
+      })),
+    });
+    expect(result.ok && defaultOf(applyChanges(start(), result.changes))).toBe(home);
+  });
+
+  it("keeps a chosen category through later entries, and after returning to history until the next", () => {
+    const chosen = entered(start("chosen"), { categoryId: food });
+    expect(defaultOf(chosen)).toBe(home);
+    const result = runAction(setPayeeCategorization, chosen, {
+      payeeId: grocer,
+      categorization: "history",
+    });
+    const back = result.ok ? applyChanges(chosen, result.changes) : chosen;
+    expect(defaultOf(back)).toBe(home);
+    expect(defaultOf(entered(back, { categoryId: food }))).toBe(food);
+  });
+
+  it("leaves new transactions uncategorised when off", () => {
+    const off = {
+      ...start("off"),
+      payees: start("off").payees.map((p) => ({ ...p, defaultCategoryId: food })),
+    };
+    const next = entered(off, { transactionId: uuid(180) });
+    expect(next.transactions.find((t) => t.id === uuid(180))?.categoryId).toBeNull();
+  });
+
+  it("sets a chosen category, which needs one, and refuses transfer and YNAB's own payees", () => {
+    expect(
+      runAction(setPayeeCategorization, start(), {
+        payeeId: grocer,
+        categorization: "chosen",
+        categoryId: food,
+      }),
+    ).toMatchObject({
+      ok: true,
+      changes: [{ type: "Payee", row: { categorization: "chosen", defaultCategoryId: food } }],
+    });
+    expect(
+      runAction(setPayeeCategorization, start(), { payeeId: grocer, categorization: "chosen" }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    expect(
+      runAction(setPayeeCategorization, withPayees(), { payeeId: uuid(4), categorization: "off" }),
+    ).toMatchObject({ ok: false, error: { code: "payee.system" } });
   });
 });

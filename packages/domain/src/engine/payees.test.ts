@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RowOf } from "../ontology/objects.ts";
-import { foldText, resolvePayee } from "./payees.ts";
+import { planFacts } from "./facts-builder.ts";
+import { foldText, payeeSuggestions, resolvePayee } from "./payees.ts";
 
 describe("foldText: how renaming rules and payee names compare (FR-011, research R15, Lab L-108)", () => {
   it("ignores case", () => {
@@ -102,5 +103,49 @@ describe("resolvePayee: the payee an imported text takes (FR-011, research R5)",
     const shop = payee(3, "Netflix Store");
     const rules = [rule(10, 1, "contains", "netflix")];
     expect(resolvePayee([netflix, shop], rules, "netflix store")).toBe(netflix.id);
+  });
+});
+
+describe("payeeSuggestions: other categories used with a payee (FR-013, research R6, L-109)", () => {
+  const shop = uuid(1);
+  const categories = [2, 3, 4, 5, 6, 7, 8].map(uuid);
+  const [a = "", b = "", c = "", d = "", e = "", f = "", g = ""] = categories;
+  const facts = () => {
+    const builder = planFacts("2026-01").account("cash", "cash");
+    for (const id of categories) builder.categoryNamed(id);
+    const dated = (day: number, category: string | null, payeeId: string | null = shop) =>
+      builder.transaction("cash", `2026-03-${String(day).padStart(2, "0")}`, -1_000, category, {
+        payeeId,
+      });
+    dated(1, a);
+    dated(2, b);
+    dated(3, c);
+    dated(4, a);
+    dated(5, d);
+    dated(6, e);
+    dated(7, f);
+    dated(8, g);
+    dated(9, null);
+    dated(10, "uncategorized");
+    dated(11, "rta");
+    dated(12, b, null);
+    const built = builder.build();
+    return { ...built, payees: [{ ...payee(1, "Shop"), defaultCategoryId: g }] };
+  };
+
+  it("gives up to five other distinct categories, newest by date, Ready to Assign in, uncategorised out", () => {
+    expect(payeeSuggestions(facts(), shop)).toEqual(["rta", f, e, d, a]);
+  });
+
+  it("puts the later entry first on the same date", () => {
+    const built = planFacts("2026-01")
+      .account("cash", "cash")
+      .categoryNamed(a)
+      .categoryNamed(b)
+      .transaction("cash", "2026-03-01", -1_000, b, { id: uuid(21), payeeId: shop })
+      .transaction("cash", "2026-03-01", -1_000, a, { id: uuid(22), payeeId: shop })
+      .build();
+    const facts = { ...built, payees: [payee(1, "Shop")] };
+    expect(payeeSuggestions(facts, shop)).toEqual([a, b]);
   });
 });

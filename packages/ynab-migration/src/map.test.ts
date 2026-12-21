@@ -195,6 +195,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           accountId: id(32),
           date: "2026-11-05",
           amount: 5_000,
+          categoryId: null,
           cleared: "cleared",
           approved: true,
           debtTransactionType: "interest",
@@ -320,6 +321,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           accountId: id(30),
           date: "2026-11-05",
           amount: -300_000,
+          categoryId: null,
           cleared: "cleared",
           approved: true,
           debtTransactionType: null,
@@ -533,6 +535,20 @@ describe("a mapped plan through the real Actions (T041, US2-AS1)", () => {
     expect(again.map((s) => [s.action.name, s.input])).toEqual([
       ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 7, ranAt: now }],
     ]);
+  });
+
+  it("keeps an uncategorised transaction uncategorised, whatever its payee's default (R6)", () => {
+    const { p, movements } = richPlan();
+    p.transactions = [
+      ...(p.transactions ?? []),
+      tx(57, 30, -1_000, { payee_id: id(40) }),
+    ] as NonNullable<PlanDetail["transactions"]>;
+    const state = applySteps(
+      planToSteps(read(p, { moneyMovements: movements }), options),
+      actor,
+      "2026-12-12",
+    );
+    expect(state.transactions.find((t) => t.id === id(57))?.categoryId).toBeNull();
   });
 
   const migrated = () => {

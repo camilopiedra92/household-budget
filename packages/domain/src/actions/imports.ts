@@ -5,9 +5,9 @@ import { f } from "../ontology/fields.ts";
 import { flagColors, notImported, type PlanState, type RowOf } from "../ontology/objects.ts";
 import { addDays, type IsoDate } from "../time/time.ts";
 import { defineAction, runAction, type FactChange } from "./define.ts";
-import { byId } from "../engine/entryOrder.ts";
 import { matchCandidates } from "../engine/matching.ts";
 import { applyChanges } from "./apply-changes.ts";
+import { defaultCategoryOf, withDefaultUpkeep } from "./payee-defaults.ts";
 import type { ActionError } from "./errors.ts";
 import { enterInput, enterScheduledOccurrence } from "./schedules.ts";
 import {
@@ -55,19 +55,6 @@ const titleCase = (text: string): string =>
   text
     .toLowerCase()
     .replace(/(^|\s)(\S)/g, (_, space: string, letter: string) => space + letter.toUpperCase());
-
-/**
- * A payee's default category under "history", YNAB's default: the category of its transaction last
- * entered with one, whatever its date; a split does not count (FR-013, L-109). Entry order is id
- * order (decision 0005). US4 adds the payee's other settings.
- */
-function defaultCategory(state: PlanState, payeeId: string): string | null {
-  const split = new Set(state.subtransactions.map((s) => s.transactionId));
-  const latest = state.transactions
-    .filter((t) => t.payeeId === payeeId && t.categoryId !== null && !split.has(t.id))
-    .sort((a, b) => byId(b.id, a.id))[0];
-  return latest?.categoryId ?? null;
-}
 
 /**
  * The earliest date a file row may carry, or null for none (FR-006; "File-Based Import: A Guide":
@@ -134,7 +121,7 @@ function arrivalInput(
     date: row.date,
     amount: row.amount,
     payeeId,
-    categoryId: row.categoryId ?? defaultCategory(state, payeeId),
+    categoryId: row.categoryId ?? defaultCategoryOf(state, payeeId),
     memo: row.memo ?? null,
     cleared: file ? "cleared" : (row.cleared ?? "uncleared"),
     approved: file ? false : (row.approved ?? false),
@@ -352,7 +339,7 @@ export const importTransactions = defineAction<PlanState, ImportInput>({
   apply: (state, input) => {
     const planned = planImport(state, input);
     if ("code" in planned) throw new Error(planned.message);
-    return planned.changes;
+    return withDefaultUpkeep(state, planned.changes);
   },
 });
 

@@ -1,0 +1,64 @@
+import type { PlanState, RowOf } from "../ontology/objects.ts";
+import type { FactChange } from "./define.ts";
+
+/** A payee that takes a default category: standard, not a transfer's (FR-013). */
+const takesDefault = (p: RowOf<"Payee"> | undefined): p is RowOf<"Payee"> =>
+  p?.kind === "standard" && p.transferAccountId === null;
+
+/**
+ * The category a new transaction of the payee takes when it brings none: its stored default,
+ * unless its categorisation is off (FR-013, research R6, Lab L-109).
+ */
+export function defaultCategoryOf(
+  state: PlanState,
+  payeeId: string | null | undefined,
+): string | null {
+  const p = state.payees.find((x) => x.id === payeeId);
+  return takesDefault(p) && p.categorization !== "off" ? p.defaultCategoryId : null;
+}
+
+/**
+ * The changes, followed by the default-category updates they imply (FR-013, research R6): under
+ * `history`, each transaction an Action creates or edits with a category, Ready to Assign included,
+ * makes that category its payee's default, whatever its date, the last one written winning (Lab
+ * L-109: a transaction entered last but dated earliest set it). A split, whose parent carries no
+ * category, an uncategorised transaction, and a payee under `chosen` or `off` leave it as it is.
+ */
+export function withDefaultUpkeep(state: PlanState, changes: readonly FactChange[]): FactChange[] {
+  // Read from the changes and the state, never by applying them: a change the store will refuse,
+  // such as an insert of a taken id, must reach the store and be refused there (id.taken).
+  const rows = new Map<string, Partial<RowOf<"Transaction">>>();
+  const payees = new Map(state.payees.map((p) => [p.id, p]));
+  for (const c of changes) {
+    if (c.op === "delete") {
+      if (c.type === "Transaction") rows.delete(String(c.key["id"]));
+      continue;
+    }
+    // An update's row holds the fields it changes, of the row its id names.
+    if (c.type === "Transaction") {
+      const row = c.row as Partial<RowOf<"Transaction">> & { readonly id: string };
+      const before = rows.get(row.id) ?? state.transactions.find((t) => t.id === row.id);
+      rows.set(row.id, { ...before, ...row });
+    } else if (c.type === "Payee") {
+      const row = c.row as Partial<RowOf<"Payee">> & { readonly id: string };
+      payees.set(row.id, { ...payees.get(row.id), ...row } as RowOf<"Payee">);
+    }
+  }
+  const uncategorized = new Set(
+    state.categories.filter((c) => c.kind === "uncategorized").map((c) => c.id),
+  );
+  const latest = new Map<string, string>();
+  for (const t of rows.values()) {
+    if (t.payeeId == null || t.categoryId == null) continue;
+    if (uncategorized.has(t.categoryId)) continue;
+    latest.set(t.payeeId, t.categoryId);
+  }
+  const updates = [...latest].flatMap(([payeeId, categoryId]): FactChange[] => {
+    const p = payees.get(payeeId);
+    if (!takesDefault(p) || p.categorization !== "history" || p.defaultCategoryId === categoryId) {
+      return [];
+    }
+    return [{ op: "update", type: "Payee", row: { ...p, defaultCategoryId: categoryId } }];
+  });
+  return [...changes, ...updates];
+}

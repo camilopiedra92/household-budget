@@ -16,6 +16,7 @@ import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
 import { foldText } from "../engine/payees.ts";
+import { defaultCategoryOf, withDefaultUpkeep } from "./payee-defaults.ts";
 
 const debtTypes = objectTypes.Transaction.fields.debtTransactionType.schema;
 
@@ -414,12 +415,25 @@ function checkGivenDebtType(
 }
 
 /** Records a transaction: one category, a transfer and its pair, or a split (FR-014 to FR-017). */
+/**
+ * A whole, non-transfer entry brought without a category takes its payee's default (FR-013); one
+ * given as null stays uncategorised, as the member chose.
+ */
+function withDefault(state: PlanState, input: TransactionInput): TransactionInput {
+  const whole = (input.subtransactions ?? []).length === 0 && input.transferAccountId == null;
+  return input.categoryId === undefined && whole
+    ? { ...input, categoryId: defaultCategoryOf(state, input.payeeId) }
+    : input;
+}
+
 export const recordTransaction = defineAction<PlanState, TransactionInput>({
   name: "recordTransaction",
   input: transactionInput,
   preconditions: (state, input) =>
-    checkTransaction(state, input) ?? checkGivenDebtType(state, input.debtTransactionType),
-  apply: transactionChanges,
+    checkTransaction(state, withDefault(state, input)) ??
+    checkGivenDebtType(state, input.debtTransactionType),
+  apply: (state, input) =>
+    withDefaultUpkeep(state, transactionChanges(state, withDefault(state, input))),
 });
 
 type TransactionRow = RowOf<"Transaction">;
@@ -886,13 +900,13 @@ export const updateTransaction = defineAction<PlanState, z.infer<typeof transact
     }
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) throw new Error(tx.message);
-    return [
+    return withDefaultUpkeep(state, [
       ...diff(state, tx, transactionChanges(state, merged(state, tx, patch)), {
         sideOnly: patch.sideOnly === true,
         debtTypeGiven: patch.debtTransactionType !== undefined,
       }),
       ...correctionRule(state, tx, patch, renameRuleId).changes,
-    ];
+    ]);
   },
 });
 

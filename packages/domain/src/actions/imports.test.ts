@@ -186,7 +186,8 @@ describe("importTransactions", () => {
             kind: "standard",
             renameOnImport: true,
             categorization: "history",
-            defaultCategoryId: null,
+            // What history wrote: the last entered with a category (id 51, food), whatever its date (R6).
+            defaultCategoryId: food,
           },
         ],
       },

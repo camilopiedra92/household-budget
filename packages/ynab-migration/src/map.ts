@@ -734,7 +734,8 @@ function transactionSteps(
           date: isoDate(t.date),
           amount: t.amount,
           ...given("payeeId", payeeOf(t)),
-          ...given("categoryId", category),
+          // YNAB's category, none included: an absent one would take the payee's default (R6).
+          categoryId: category,
           ...given("transferAccountId", t.transfer_account_id),
           ...given("transferTransactionId", t.transfer_transaction_id),
           ...given("memo", t.memo),

@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { f } from "../ontology/fields.ts";
-import { payeeKinds, type PlanState } from "../ontology/objects.ts";
+import { payeeCategorizations, payeeKinds, type PlanState } from "../ontology/objects.ts";
 import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import { checkRef } from "./refs.ts";
@@ -335,5 +335,43 @@ export const setRenameOnImport = defineAction<PlanState, z.infer<typeof renameOn
     const p = state.payees.find((x) => x.id === input.payeeId);
     if (p === undefined) throw new Error(`no Payee ${input.payeeId}`);
     return [{ op: "update", type: "Payee", row: { ...p, renameOnImport: input.enabled } }];
+  },
+});
+
+const categorizationInput = z.object({
+  payeeId: f.id().schema,
+  categorization: z.enum(payeeCategorizations),
+  /** The member's category, required for `chosen`. */
+  categoryId: f.id().schema.optional(),
+});
+
+/**
+ * Sets how new transactions of the payee are categorised, as Manage Payees offers (FR-013, research
+ * R6, Lab L-109): `chosen` writes the member's category, which later entries leave; `history` and
+ * `off` keep the default as it is, history moving it again at the next entry or edit.
+ */
+export const setPayeeCategorization = defineAction<PlanState, z.infer<typeof categorizationInput>>({
+  name: "setPayeeCategorization",
+  input: categorizationInput,
+  preconditions: (state, input) => {
+    const system = systemPayee(state, input.payeeId);
+    if (system) return system;
+    if (input.categorization !== "chosen") return null;
+    return input.categoryId === undefined
+      ? { code: "input.invalid", message: "a chosen categorisation needs its category" }
+      : checkRef(state.categories, input.categoryId, state.plan.id, "Category");
+  },
+  apply: (state, input): FactChange[] => {
+    const p = state.payees.find((x) => x.id === input.payeeId);
+    if (p === undefined) throw new Error(`no Payee ${input.payeeId}`);
+    const defaultCategoryId =
+      input.categorization === "chosen" ? (input.categoryId ?? null) : p.defaultCategoryId;
+    return [
+      {
+        op: "update",
+        type: "Payee",
+        row: { ...p, categorization: input.categorization, defaultCategoryId },
+      },
+    ];
   },
 });

@@ -7,7 +7,7 @@
  * (docs/ynab-reference.md YR-64).
  */
 
-import type { RowOf } from "../ontology/objects.ts";
+import type { PlanFacts, RowOf } from "../ontology/objects.ts";
 import { byId } from "./entryOrder.ts";
 
 /**
@@ -54,4 +54,23 @@ export function resolvePayee(
   const matches = (r: Rule) =>
     r.operator === "is" ? key === r.operandKey : key.includes(r.operandKey);
   return rules.filter(matches).sort(byPrecedence)[0]?.payeeId ?? named?.id ?? null;
+}
+
+/**
+ * The other categories the plan offers with a payee, beside its default: up to five distinct ones
+ * its transactions used, Ready to Assign included, uncategorised left out (FR-013, Lab L-109).
+ * Newest by date first, then the later entry (decision 0005): ours, as L-109 fitted date order once
+ * and frequency once (research R6).
+ */
+export function payeeSuggestions(facts: PlanFacts, payeeId: string): string[] {
+  const own = facts.payees.find((p) => p.id === payeeId)?.defaultCategoryId ?? null;
+  const uncategorized = new Set(
+    facts.categories.filter((c) => c.kind === "uncategorized").map((c) => c.id),
+  );
+  const used = facts.transactions
+    .filter((t) => t.payeeId === payeeId)
+    .sort((x, y) => (x.date === y.date ? byId(y.id, x.id) : x.date < y.date ? 1 : -1))
+    .flatMap((t) => (t.categoryId === null ? [] : [t.categoryId]))
+    .filter((id) => id !== own && !uncategorized.has(id));
+  return [...new Set(used)].slice(0, 5);
 }
