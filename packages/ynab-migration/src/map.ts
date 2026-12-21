@@ -301,6 +301,7 @@ export function planToSteps(
       ),
     ...transactions.writes,
     ...importSteps(
+      plan.id,
       plan.transactions ?? [],
       read.transactionHistory.map((t) => withUuidIds(t)),
       known,
@@ -313,9 +314,10 @@ export function planToSteps(
             .map((p) => [p.id, p.kind] as const),
           ...live(payees).map((p) => [p.id, payeeKinds.get(p.id) ?? "standard"] as const),
         ]),
+        // Transfer payees included: the plan holds them through their accounts.
         names: new Map([
           ...[...known.payees.values()].map((p) => [p.id, p.name] as const),
-          ...live(payees).map((p) => [p.id, p.name] as const),
+          ...live(plan.payees ?? []).map((p) => [p.id, p.name] as const),
         ]),
       },
       options.now,
@@ -886,9 +888,12 @@ function transactionSteps(
     });
   const partPairs = new Set(known.parts.flatMap((p) => p.transferTransactionId ?? []));
   const deletes: MigrationStep[] = [];
+  // A matched import folds into its match (recordMatchedPartner) and keeps its id unblocked.
+  const folded = foldedImports(transactions);
   for (const t of transactions) {
     const k = known.transactions.get(t.id);
-    if (!t.deleted || k === undefined || gone.has(t.id) || partPairs.has(t.id)) continue;
+    if (!t.deleted || k === undefined || gone.has(t.id) || partPairs.has(t.id) || folded.has(t.id))
+      continue;
     // A deleted import never imports again: its id is blocked at the run's time (R3).
     deletes.push(step(deleteTransaction, { transactionId: t.id, blockedAt: now }));
     if (k.transferTransactionId !== null) gone.add(k.transferTransactionId);
@@ -920,11 +925,28 @@ interface Holders {
 }
 
 /**
+ * The imports a member matched in YNAB since the last run: a row the delta holds live names one
+ * as its match, and the delta holds that one deleted or not at all (YNAB's whole read leaves a
+ * partner out, YR-86). The plan's live copy folds into the match instead of being deleted.
+ */
+function foldedImports(transactions: readonly TransactionSummaryBase[]): ReadonlySet<string> {
+  const live = new Set(transactions.filter((t) => !t.deleted).map((t) => t.id));
+  return new Set(
+    transactions.flatMap((t) =>
+      t.deleted || t.matched_transaction_id == null || live.has(t.matched_transaction_id)
+        ? []
+        : [t.matched_transaction_id],
+    ),
+  );
+}
+
+/**
  * What YNAB holds of its imports (research R13, YR-86): each transaction's import fields; each
  * match's partner, which only the transaction history returns; the import ids of deleted imports,
  * which never import again; and the IS rules the corrected imports imply.
  */
 function importSteps(
+  planId: string,
   transactions: readonly TransactionSummaryBase[],
   history: readonly TransactionSummaryBase[],
   known: Known,
@@ -953,6 +975,8 @@ function importSteps(
       matchedTransactionId: k.matchedTransactionId,
     });
   const fieldWrites: MigrationStep[] = [];
+  // An import matched in YNAB since the last run is no longer live: its match holds it.
+  for (const folded of foldedImports(transactions)) liveRows.delete(folded);
   for (const t of transactions) {
     if (t.deleted) {
       liveRows.delete(t.id);
@@ -988,21 +1012,29 @@ function importSteps(
         fields: {
           date: isoDate(h.date),
           amount: money(h.amount),
-          payeeId: h.payee_id ?? null,
+          // A payee YNAB no longer lists, even deleted (6 of 38 partners, observed 2026-12-21),
+          // is none: an unmatch re-creates the import, which keeps its imported name (YR-86).
+          payeeId: h.payee_id != null && holders.names.has(h.payee_id) ? h.payee_id : null,
           categoryId: h.category_id ?? null,
           memo: textOf(h.memo),
           cleared: h.cleared,
           approved: h.approved,
           flagColor: flagOf(h.flag_color),
-          importId: h.import_id ?? "",
+          importId: h.import_id ?? null,
           importPayeeName: textOf(h.import_payee_name),
           importPayeeNameOriginal: textOf(h.import_payee_name_original),
         },
       }),
     );
 
-  // A deleted row the plan holds live is deleted by this run, which blocks its id itself.
+  // A deleted row the plan holds live is deleted by this run, which blocks its id itself. A
+  // match's partner is not blocked: its match keeps the id, even when its live row does not show
+  // it (an API match, YR-77).
   const held = new Set([...liveRows.values()].map((r) => `${r.accountId} ${r.importId ?? ""}`));
+  const partnerIds = new Set([
+    ...known.partners,
+    ...[...liveRows.values()].flatMap((r) => r.matchedTransactionId ?? []),
+  ]);
   const blocked = new Map<string, { accountId: string; importId: string }>();
   for (const h of history) {
     const importId = h.import_id;
@@ -1010,6 +1042,7 @@ function importSteps(
     if (
       !h.deleted ||
       importId == null ||
+      partnerIds.has(h.id) ||
       known.transactions.has(h.id) ||
       !holders.accounts.has(h.account_id) ||
       held.has(key) ||
@@ -1020,12 +1053,14 @@ function importSteps(
   }
 
   return [
-    ...fieldWrites,
+    // A write that clears an import id first: an unmatch hands the id back to the import.
+    ...fieldWrites.filter((s) => (s.input as { importId: string | null }).importId === null),
+    ...fieldWrites.filter((s) => (s.input as { importId: string | null }).importId !== null),
     ...partners,
     ...(blocked.size === 0
       ? []
       : [step(recordBlockedImportIds, { blocked: [...blocked.values()], blockedAt: now })]),
-    ...impliedRuleSteps([...liveRows.entries()], known, holders),
+    ...impliedRuleSteps(planId, [...liveRows.entries()], known, holders),
   ];
 }
 
@@ -1037,6 +1072,7 @@ function importSteps(
  * implies none.
  */
 function impliedRuleSteps(
+  planId: string,
   rows: readonly (readonly [
     string,
     {
@@ -1064,7 +1100,7 @@ function impliedRuleSteps(
       latest.set(key, { id, date: r.date, text, payeeId });
   }
   return [...latest.entries()].flatMap(([key, rule]) => {
-    const ruleId = derivedId(`ynab-rename:${key}`);
+    const ruleId = derivedId(`${planId}/ynab-rename:${key}`);
     const k = known.rules.get(ruleId);
     return k?.payeeId === rule.payeeId && k.operand === rule.text
       ? []

@@ -200,6 +200,55 @@ describe("what a migration carries of YNAB's imports (US9, research R13)", () =>
     });
   });
 
+  // Between two runs a member matches or unmatches in YNAB (review of US9).
+  it("folds an import the plan holds live into the match YNAB made of it since", () => {
+    const held = applied(
+      as(migration),
+      runAction(recordImportFields, as(migration), {
+        ...imported,
+        transactionId: other,
+        matchedTransactionId: null,
+      }),
+    );
+    // The live row and its partner both carry the import id (YR-86): no duplicate.
+    const named = applied(
+      held,
+      runAction(recordImportFields, held, { ...imported, matchedTransactionId: other }),
+    );
+    const folded = applied(
+      named,
+      runAction(recordMatchedPartner, named, {
+        partnerId: other,
+        transactionId: live,
+        fields: partnerFields,
+      }),
+    );
+    expect(folded.transactions.some((t) => t.id === other)).toBe(false);
+    expect(folded.matchedPartners.map((m) => [m.id, m.transactionId])).toEqual([[other, live]]);
+  });
+
+  it("drops a match's partner once YNAB holds the transaction unmatched", () => {
+    const matched = applied(
+      withImport,
+      runAction(recordMatchedPartner, withImport, {
+        partnerId: partner,
+        transactionId: live,
+        fields: partnerFields,
+      }),
+    );
+    const unmatched = applied(
+      matched,
+      runAction(recordImportFields, matched, {
+        transactionId: live,
+        importId: null,
+        importPayeeName: null,
+        importPayeeNameOriginal: null,
+        matchedTransactionId: null,
+      }),
+    );
+    expect(unmatched.matchedPartners).toEqual([]);
+  });
+
   it("blocks the import ids of YNAB's deleted imports, each once per account (R3)", () => {
     const input = {
       blocked: [

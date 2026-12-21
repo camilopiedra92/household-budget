@@ -475,8 +475,15 @@ export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference
     (c) => c.internal && !c.deleted && !fixed.includes(c.name),
   );
   const ourInterest = facts.categories.filter((c) => c.kind === "creditCardInterest");
-  for (const c of interest)
-    if (!ourInterest.some((o) => o.id === c.id)) presence("", c.name, true, "category");
+  for (const c of interest) {
+    const o = ourInterest.find((k) => k.id === c.id);
+    if (o === undefined) presence("", c.name, true, "category");
+    else
+      compare("", c.name, [
+        ["name", c.name, o.name],
+        ["hidden", c.hidden, o.hidden],
+      ]);
+  }
   for (const o of ourInterest)
     if (!interest.some((c) => c.id === o.id)) presence("", o.name, false, "category");
   const inYnab = new Set(live.map((t) => t.id));
@@ -1022,8 +1029,10 @@ export function resendImports(
 ): { sent: number; differences: Difference[] } {
   const plan = withUuidTransactionIds(ynabPlan);
   const byAccount = new Map<string, Map<string, TransactionSummaryBase>>();
+  // An account YNAB holds deleted, which the migration does not carry, re-sends nothing.
+  const deletedAccounts = new Set((plan.accounts ?? []).filter((a) => a.deleted).map((a) => a.id));
   for (const t of [...(plan.transactions ?? []), ...history.map((h) => withUuidIds(h))]) {
-    if (t.import_id == null) continue;
+    if (t.import_id == null || deletedAccounts.has(t.account_id)) continue;
     const ids = byAccount.get(t.account_id) ?? new Map<string, TransactionSummaryBase>();
     if (!ids.has(t.import_id)) ids.set(t.import_id, t);
     byAccount.set(t.account_id, ids);

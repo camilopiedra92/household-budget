@@ -1966,4 +1966,174 @@ describe("YNAB's imports, matches and renaming rules (T047, US9, research R13)",
     });
     expect(state.transactions.find((t) => t.id === id(63))?.categoryId).toBe(id(24));
   });
+
+  // Delta runs between which a member matches or unmatches in YNAB (review of US9).
+  const later = (
+    state: ReturnType<typeof applySteps>,
+    transactions: object[],
+    history: object[],
+  ) => {
+    const delta = read({ id: id(2), transactions } as unknown as PlanDetail, {
+      serverKnowledge: 9,
+      transactionHistory: [...imported().history, ...history],
+    });
+    const after = applySteps(planToSteps(delta, options, state), actor, "2026-12-12", state);
+    // A second run on the same read changes nothing (SC-004).
+    expect(planToSteps(delta, options, after).map((s) => s.action.name)).toEqual([
+      "recordMigrationRun",
+    ]);
+    return after;
+  };
+  const laterImport = "YNAB:-4000:2026-11-05:1";
+  const withImport = () => {
+    const { state } = migrate(true);
+    const row = tx(70, 31, -4_000, { import_id: laterImport, approved: false });
+    return {
+      row,
+      state: applySteps(
+        planToSteps(
+          read({ id: id(2), transactions: [row] } as unknown as PlanDetail, {
+            serverKnowledge: 8,
+            transactionHistory: imported().history,
+          }),
+          options,
+          state,
+        ),
+        actor,
+        "2026-12-12",
+        state,
+      ),
+    };
+  };
+
+  it.each([
+    ["sends the import deleted", true],
+    ["leaves the import out", false],
+  ])(
+    "folds an import a member matched in YNAB since the last run, when the delta %s",
+    (_n, sent) => {
+      const { row, state } = withImport();
+      const entered = tx(63, 31, -4_000, {
+        category_id: id(24),
+        import_id: laterImport,
+        matched_transaction_id: id(70),
+      });
+      const partner = { ...row, matched_transaction_id: id(63), deleted: sent };
+      const after = later(state, sent ? [entered, partner] : [entered], [partner]);
+      expect(after.transactions.some((t) => t.id === id(70))).toBe(false);
+      expect(after.transactions.find((t) => t.id === id(63))).toMatchObject({
+        importId: laterImport,
+        matchedTransactionId: id(70),
+      });
+      expect(after.matchedPartners.map((m) => [m.id, m.transactionId])).toContainEqual([
+        id(70),
+        id(63),
+      ]);
+      expect(after.blockedImportIds.map((b) => b.importId)).not.toContain(laterImport);
+    },
+  );
+
+  it.each([
+    ["the import first", true],
+    ["the live row first", false],
+  ])("unmatches a migrated match a member unmatched in YNAB, the delta sending %s", (_n, first) => {
+    const { state } = migrate(true);
+    const live = (imported().p.transactions ?? []).find((t) => t.id === id(51));
+    const unmatched = {
+      ...live,
+      import_id: null,
+      import_payee_name: null,
+      import_payee_name_original: null,
+      matched_transaction_id: null,
+    };
+    const back = { ...imported().history[0], matched_transaction_id: null, deleted: false };
+    const after = later(state, first ? [back, unmatched] : [unmatched, back], [back]);
+    expect(after.matchedPartners).toEqual([]);
+    expect(after.transactions.find((t) => t.id === id(51))).toMatchObject({
+      importId: null,
+      matchedTransactionId: null,
+    });
+    expect(after.transactions.find((t) => t.id === id(60))?.importId).toBe(importId);
+  });
+
+  it("blocks no partner's import id when the match left the live row without it (YR-77)", () => {
+    const plan = imported();
+    plan.p.transactions = (plan.p.transactions ?? []).map((t) =>
+      t.id === id(51) ? { ...t, import_id: null } : t,
+    );
+    const state = applySteps(
+      planToSteps(
+        read(plan.p, { moneyMovements: plan.movements, transactionHistory: plan.history }),
+        options,
+      ),
+      actor,
+      "2026-12-12",
+    );
+    expect(state.blockedImportIds.map((b) => b.importId)).not.toContain(importId);
+  });
+
+  it("carries a partner YNAB returns with no import id", () => {
+    const plan = imported();
+    const history = plan.history.map((h) => (h.id === id(60) ? { ...h, import_id: null } : h));
+    const state = applySteps(
+      planToSteps(
+        read(plan.p, { moneyMovements: plan.movements, transactionHistory: history }),
+        options,
+      ),
+      actor,
+      "2026-12-12",
+    );
+    expect(state.matchedPartners[0]?.fields.importId).toBeNull();
+  });
+
+  // 6 of 38 partners of the active real plan, observed 2026-12-21 (counts only): an unmatch
+  // re-creates the import, whose payee must be one the plan holds.
+  it("carries a partner's payee that YNAB no longer lists as none, its imported name kept", () => {
+    const plan = imported();
+    const history = plan.history.map((h) => (h.id === id(60) ? { ...h, payee_id: id(199) } : h));
+    const state = applySteps(
+      planToSteps(
+        read(plan.p, { moneyMovements: plan.movements, transactionHistory: history }),
+        options,
+      ),
+      actor,
+      "2026-12-12",
+    );
+    expect(state.matchedPartners[0]?.fields).toMatchObject({
+      payeeId: null,
+      importPayeeName: "SHOP 77",
+    });
+  });
+
+  it("keeps a partner's transfer payee, which the plan holds through its account", () => {
+    const plan = imported();
+    const history = plan.history.map((h) => (h.id === id(60) ? { ...h, payee_id: id(130) } : h));
+    const state = applySteps(
+      planToSteps(
+        read(plan.p, { moneyMovements: plan.movements, transactionHistory: history }),
+        options,
+      ),
+      actor,
+      "2026-12-12",
+    );
+    expect(state.matchedPartners[0]?.fields.payeeId).toBe(id(130));
+  });
+
+  it("gives each plan's implied rules ids of its own", () => {
+    const ruleIds = (planId: string) => {
+      const plan = imported();
+      return planToSteps(
+        read(
+          { ...plan.p, id: planId },
+          { moneyMovements: plan.movements, transactionHistory: plan.history },
+        ),
+        options,
+      )
+        .filter((s) => s.action.name === "setPayeeRenameRule")
+        .map((s) => (s.input as { id: string }).id);
+    };
+    const [first] = ruleIds(id(2));
+    expect(first).toBeDefined();
+    expect(ruleIds(id(3))).not.toContain(first);
+  });
 });

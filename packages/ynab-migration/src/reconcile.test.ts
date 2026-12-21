@@ -1397,6 +1397,47 @@ describe("the imports a migration carries (T048, US9, research R13)", () => {
     ]);
   });
 
+  it("compares the Credit Card Interest category's name and hidden state (review of US9)", () => {
+    const { p, movements } = ynab();
+    const listed = {
+      ...p,
+      categories: [
+        ...(p.categories ?? []),
+        category(24, id(10), "Credit Card Interest", { internal: true }),
+      ],
+    } as PlanDetail;
+    const ours = applySteps(
+      planToSteps(
+        {
+          plan: listed,
+          serverKnowledge: 7,
+          moneyMovements: movements,
+          moneyMovementGroups: [],
+          transactionHistory: [],
+        },
+        { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
+      ),
+      `migration:ynab:${id(1)}`,
+      "2026-11-20",
+    );
+    const hidden = {
+      ...listed,
+      categories: (listed.categories ?? []).map((c) =>
+        c.id === id(24) ? { ...c, name: "Interest", hidden: true } : c,
+      ),
+    } as PlanDetail;
+    expect(compareFacts(ours, hidden)).toEqual([
+      {
+        month: "",
+        subject: "Interest",
+        figure: "name",
+        ynab: "Interest",
+        ours: "Credit Card Interest",
+      },
+      { month: "", subject: "Interest", figure: "hidden", ynab: "true", ours: "false" },
+    ]);
+  });
+
   it("re-sends every import id YNAB holds and creates nothing (US9-AS2, SC-001)", () => {
     const { p, history } = ynab();
     let n = 700;
@@ -1422,6 +1463,15 @@ describe("the imports a migration carries (T048, US9, research R13)", () => {
         },
       ],
     });
+    // An account YNAB holds deleted the migration does not carry: nothing of it is re-sent.
+    const gone = {
+      ...p,
+      accounts: [...(p.accounts ?? []), { ...(p.accounts ?? [])[0], id: id(98), deleted: true }],
+    } as PlanDetail;
+    const inGone = [tx(62, 98, -1_000, { import_id: "YNAB:-1000:2026-11-03:1", deleted: true })];
+    expect(
+      resendImports(state(migrated()), gone, inGone as unknown as TransactionDetail[], newId),
+    ).toEqual({ sent: 1, differences: [] });
     // A deleted import the migration did not block would import again.
     expect(resendImports(state(migrated(false)), p, history, newId)).toEqual({
       sent: 2,
