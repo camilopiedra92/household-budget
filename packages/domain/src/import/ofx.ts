@@ -65,12 +65,21 @@ const entities: Readonly<Record<string, string>> = {
  * XML's five named entities and numeric references, which OFX 1.x files use too; null when a
  * reference names no character.
  */
+/** XML 1.0's Char production: what a character reference may name. */
+const xmlChar = (code: number): boolean =>
+  code === 0x9 ||
+  code === 0xa ||
+  code === 0xd ||
+  (code >= 0x20 && code <= 0xd7ff) ||
+  (code >= 0xe000 && code <= 0xfffd) ||
+  (code >= 0x10000 && code <= 0x10ffff);
+
 function unescape(text: string): string | null {
   const references = /&(#x[0-9a-f]+|#\d+|[a-z]+);/gi;
   const code = (ref: string): number =>
     /^#x/i.test(ref) ? parseInt(ref.slice(2), 16) : Number(ref.slice(1));
   for (const [, ref = ""] of text.matchAll(references)) {
-    if (ref.startsWith("#") && code(ref) > 0x10ffff) return null;
+    if (ref.startsWith("#") && !xmlChar(code(ref))) return null;
   }
   return text.replace(references, (whole, ref: string) =>
     ref.startsWith("#") ? String.fromCodePoint(code(ref)) : (entities[ref.toLowerCase()] ?? whole),
@@ -119,7 +128,7 @@ export function parseOfx(bytes: Uint8Array, options: FileOptions): StatementPars
   const body = text.search(/<OFX>/i);
   if (body === -1) return refuse([{ line: 1, reason: "no OFX element" }]);
   // Every "<" in the body opens a tag; one that does not is a line the parser cannot read.
-  for (const broken of text.slice(body).matchAll(/<(?!\/?[A-Za-z0-9.]+\/?>)/g)) {
+  for (const broken of text.slice(body).matchAll(/<(?!\/?[A-Za-z0-9.]+\s*\/?>)/g)) {
     bad.push({ line: lineAt(body + broken.index), reason: "a tag that does not close" });
   }
   const rows: StatementRow[] = [];
@@ -127,7 +136,7 @@ export function parseOfx(bytes: Uint8Array, options: FileOptions): StatementPars
   let opened = 0;
   const unclosed = (line: number) =>
     bad.push({ line, reason: "a transaction that does not close" });
-  for (const tag of text.slice(body).matchAll(/<(\/?)([A-Za-z0-9.]+)(\/?)>([^<]*)/g)) {
+  for (const tag of text.slice(body).matchAll(/<(\/?)([A-Za-z0-9.]+)\s*(\/?)>([^<]*)/g)) {
     const name = (tag[2] ?? "").toUpperCase();
     const line = lineAt(body + tag.index);
     if (name === "STMTTRN" && tag[1] === "") {

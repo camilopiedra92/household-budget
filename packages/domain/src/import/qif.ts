@@ -19,14 +19,13 @@ const withGroups = { currencySymbol: "", decimalSeparator: ".", groupSeparator: 
 
 /**
  * A QIF date: two numbers in the given order, either space-padded, and a year, separated by "/",
- * "-", "." or Quicken's "'". A two-digit year is in the 2000s after "'" and the 1900s otherwise,
- * as Quicken writes them.
+ * "-", "." or Quicken's "'". A two-digit year is read as 20YY.
  */
 function qifDate(text: string, order: QifOptions["dateOrder"]): IsoDate | null {
-  const match = /^\s*(\d{1,2})[/.-]\s*(\d{1,2})([/.-]|')\s*(\d{2}|\d{4})$/.exec(text.trim());
+  const match = /^\s*(\d{1,2})[/.-]\s*(\d{1,2})(?:[/.-]|')\s*(\d{2}|\d{4})$/.exec(text.trim());
   if (match === null) return null;
-  const [first = "", second = "", mark = "", short = ""] = match.slice(1);
-  const year = short.length === 4 ? short : `${mark === "'" ? "20" : "19"}${short}`;
+  const [first = "", second = "", short = ""] = match.slice(1);
+  const year = short.length === 4 ? short : `20${short}`;
   const [month, day] = order === "MDY" ? [first, second] : [second, first];
   try {
     return isoDate(`${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`);

@@ -667,6 +667,12 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
       runAction(rejectTransactions, matched, { transactionIds: [uuid(70)], blockedAt }),
     );
     expect(after.transactions).toEqual(before.transactions);
+    // The same id twice rejects once (re-check of review F5).
+    const twice = apply(
+      matched,
+      runAction(rejectTransactions, matched, { transactionIds: [uuid(70), uuid(70)], blockedAt }),
+    );
+    expect(twice.transactions).toEqual(before.transactions);
     expect(after.matchedPartners).toEqual([]);
     expect(after.blockedImportIds.map((b) => b.importId)).toEqual(["bank-1"]);
   });

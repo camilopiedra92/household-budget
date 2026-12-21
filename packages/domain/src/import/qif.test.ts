@@ -23,9 +23,9 @@ describe("parseQif", () => {
     });
   });
 
-  it("reads Quicken's own dates: a space-padded day, ' for the 2000s and / for the 1900s, and CR line ends (review F8, F9)", () => {
+  it("reads a space-padded day and CR line ends; a two-digit year is 20YY after / or ' (review F8)", () => {
     const file =
-      `!Type:Bank\r${record("1/ 5'21", "-1.00", "A")}${record("12/31/98", "-2.00", "B")}`.replace(
+      `!Type:Bank\r${record("1/ 5'21", "-1.00", "A")}${record("12/10/26", "-2.00", "B")}`.replace(
         /\n/g,
         "\r",
       );
@@ -33,7 +33,7 @@ describe("parseQif", () => {
       ok: true,
       rows: [
         { date: "2021-01-05", amount: -1_000, payeeText: "A" },
-        { date: "1998-12-31", amount: -2_000, payeeText: "B" },
+        { date: "2026-12-10", amount: -2_000, payeeText: "B" },
       ],
     });
   });

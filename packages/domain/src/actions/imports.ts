@@ -601,7 +601,8 @@ export const rejectTransactions = defineAction<PlanState, RejectInput>({
   apply: (state, input): FactChange[] => {
     let now = state;
     const changes: FactChange[] = [];
-    for (const transactionId of input.transactionIds) {
+    // An id given twice is rejected once: a kept match would otherwise be deleted the second time.
+    for (const transactionId of new Set(input.transactionIds)) {
       // A transfer's two sides rejected together: the first deletion took the second.
       if (!now.transactions.some((t) => t.id === transactionId)) continue;
       // A pending match is rejected by unmatching it and deleting the import it gives back: the

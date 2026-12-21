@@ -84,7 +84,7 @@ describe("parseOfx", () => {
       `<?xml version="1.0" encoding="UTF-8"?>\n<!-- exported by a bank -->\n` +
       `<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>` +
       `<STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20261218</DTPOSTED><TRNAMT>-7.00</TRNAMT>` +
-      `<FITID>X2</FITID><SIC/><NAME><![CDATA[A & B <SHOP>]]></NAME></STMTTRN>` +
+      `<FITID>X2</FITID><SIC/><CHECKNUM /><NAME><![CDATA[A & B <SHOP>]]></NAME></STMTTRN>` +
       `</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`;
     expect(parseOfx(utf8(xml), plain)).toEqual({
       ok: true,
@@ -122,8 +122,10 @@ describe("parseOfx", () => {
         ok: false,
         error: { code: "import.format" },
       });
-      const huge = sgml(trn("20261217", "-1.00", "X&#99999999;Y"));
-      expect(badLines(parseOfx(utf8(huge), plain))).toEqual([lineOf(huge, "X&#")]);
+      for (const ref of ["&#99999999;", "&#xD800;", "&#0;"]) {
+        const huge = sgml(trn("20261217", "-1.00", `X${ref}Y`));
+        expect(badLines(parseOfx(utf8(huge), plain)), ref).toEqual([lineOf(huge, "X&#")]);
+      }
     });
 
     it("lists every bad line: a broken tag, an amount and a date it cannot read, a row with no amount", () => {
