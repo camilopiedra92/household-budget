@@ -617,7 +617,7 @@ approval state equals YNAB's. Check that re-sending any already imported transac
 - **FR-013**: Each payee MUST carry a categorisation setting, as YNAB's Manage Payees offers (L-109):
   - **history** (the default): its default category is the category of its transaction last entered or
     edited with one, whatever that transaction's date; Ready to Assign counts, a split does not change
-    it, nor does an uncategorised one;
+    it, nor does an uncategorised one, nor an imported row that brings one (L-133);
   - **chosen**: a category the member picks, which later entries and edits do not change; returning to
     history keeps it until the next entry or edit;
   - **off**: no default.

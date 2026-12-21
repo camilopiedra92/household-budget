@@ -7,7 +7,7 @@ import { addDays, type IsoDate } from "../time/time.ts";
 import { defineAction, runAction, type FactChange } from "./define.ts";
 import { matchCandidates } from "../engine/matching.ts";
 import { applyChanges } from "./apply-changes.ts";
-import { defaultCategoryOf, withDefaultUpkeep } from "./payee-defaults.ts";
+import { defaultCategoryOf } from "./payee-defaults.ts";
 import type { ActionError } from "./errors.ts";
 import { enterInput, enterScheduledOccurrence } from "./schedules.ts";
 import {
@@ -259,12 +259,13 @@ function planImport(state: PlanState, input: ImportInput): Planned | ActionError
   let now = state;
   const changes: FactChange[] = [];
   const outcomes: RowOutcome[] = [];
-  // Each step's default-category upkeep is taken with it, so a later row reads the default an
-  // earlier one wrote, the rows taken in order (FR-013; US3 review F3).
+  // An import's rows never set a payee's default category: a row the bank or an API client sends
+  // with one leaves it as it was, and a later row without one takes the default from before the
+  // import (FR-013; Lab L-133, observed 2026-12-21: in YNAB only an entry or edit a person makes
+  // sets it, never a row written through its API).
   const take = (made: readonly FactChange[]) => {
-    const kept = withDefaultUpkeep(now, made);
-    now = applyChanges(now, kept);
-    changes.push(...kept);
+    now = applyChanges(now, made);
+    changes.push(...made);
   };
   for (const row of input.rows) {
     const file = row.importId == null;

@@ -682,8 +682,10 @@ describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () 
     expect(after.transactions.find((t) => t.id === uuid(171))?.categoryId).toBe(food);
   });
 
-  it("takes the last of several written by one Action, as an import's rows in order", () => {
-    const result = runAction(importTransactions, start(), {
+  it("is left by an import's categorised rows, whose later rows take the default from before it (Lab L-133)", () => {
+    const fresh = start();
+    const before = defaultOf(fresh);
+    const two = runAction(importTransactions, fresh, {
       accountId: checking,
       includeBeforeReconciled: false,
       rows: [
@@ -698,10 +700,7 @@ describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () 
         ...row,
       })),
     });
-    expect(result.ok && defaultOf(applyChanges(start(), result.changes))).toBe(home);
-  });
-
-  it("fills an import's later row from the default an earlier row wrote (review F3)", () => {
+    expect(two.ok && defaultOf(applyChanges(fresh, two.changes))).toBe(before);
     const once = entered(start(), { categoryId: food });
     const result = runAction(importTransactions, once, {
       accountId: checking,
@@ -712,14 +711,14 @@ describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () 
         payeeId: uuid(198),
         date: "2026-12-12",
         payeeText: "Grocer",
-        importId: `api-f3-${String(i)}`,
+        importId: `api-l133-${String(i)}`,
         ...row,
       })),
     });
     if (!result.ok) throw new Error(result.error.message);
     const after = applyChanges(once, result.changes);
-    expect(after.transactions.find((t) => t.id === uuid(197))?.categoryId).toBe(home);
-    expect(defaultOf(after)).toBe(home);
+    expect(after.transactions.find((t) => t.id === uuid(197))?.categoryId).toBe(food);
+    expect(defaultOf(after)).toBe(food);
   });
 
   it("keeps a chosen category through later entries, and after returning to history until the next", () => {
