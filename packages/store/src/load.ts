@@ -228,16 +228,17 @@ function asOperation(row: Record<string, unknown>): StoredOperation {
  */
 const held = new WeakMap<Transaction, Map<string, PlanContents>>();
 
-/**
- * Brings a plan held in `tx` up to date with the changes an Action on it just wrote, as the
- * database now stores them. Every write in a transaction is an Action on its envelope's plan
- * (FR-004), and `applyOne` calls this after each, so a held plan never falls behind.
- */
 /** Whether a change creates a plan, or a row of a plan other than this one. */
 const writesElsewhere = (change: FactChange, planId: string): boolean =>
   change.op === "insert" &&
   (change.type === "Plan" || ("planId" in change.row && change.row.planId !== planId));
 
+/**
+ * Brings a plan held in `tx` up to date with the changes an Action on it just wrote, as the
+ * database now stores them; `applyOne` calls this after each, so a held plan never falls behind.
+ * An Action that writes another plan, as a Fresh Start does, drops the held copy instead, to be
+ * read again.
+ */
 export function keepCurrent(
   tx: Transaction,
   planId: string | null,
