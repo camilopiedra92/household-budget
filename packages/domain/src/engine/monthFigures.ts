@@ -133,7 +133,16 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
   );
   const paymentsMade = new Map<string, Money>();
   const paymentsFromCards = new Map<string, Money>();
-  for (const t of facts.transactions) {
+  // A transfer part of a split on the card counts as the transfer it would be (YR-10, L-50).
+  const parents = new Map(facts.transactions.map((t) => [t.id, t]));
+  const legs = [
+    ...facts.transactions,
+    ...facts.subtransactions.flatMap((p) => {
+      const parent = parents.get(p.transactionId);
+      return parent === undefined ? [] : [{ ...p, accountId: parent.accountId, date: parent.date }];
+    }),
+  ];
+  for (const t of legs) {
     const id = paymentOf.get(t.accountId);
     if (id === undefined || t.amount <= 0) continue;
     if (t.transferAccountId === null || !onBudget.has(t.transferAccountId)) continue;

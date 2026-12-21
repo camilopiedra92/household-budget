@@ -252,6 +252,30 @@ describe("a card payment category's lines (US8-AS1, Lab L-118, YR-73)", () => {
   });
 });
 
+describe("a payment held as a split part on the card (YR-56, YR-10)", () => {
+  it("counts a transfer part into the card in Payments Made", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .categoryNamed("a")
+      .transaction("checking", "2026-12-01", 100_000, "rta")
+      .assign("a", "2026-12", 10_000)
+      .transaction("card", "2026-12-02", -10_000, "a")
+      .transaction("checking", "2026-12-05", -3_000, null, { transferAccountId: "card" })
+      .transaction("card", "2026-12-05", 4_000, null, { id: "split" })
+      .split("split", [
+        { amount: 3_000, category: null, transferAccountId: "checking" },
+        { amount: 1_000, category: "a" },
+      ])
+      .build();
+    expect(
+      availableBreakdown(monthFigures(facts, today), yearMonth("2026-12"), "pay-card"),
+    ).toMatchObject({
+      paymentsMade: -3_000,
+    });
+  });
+});
+
 describe("the breakdowns add up (SC-004, research R13)", () => {
   // Card plans gain income filed to Ready to Assign on the cards, which the inflows line carries.
   const withCardIncome = fc
