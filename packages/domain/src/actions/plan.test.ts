@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { runAction } from "./define.ts";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
+import * as domain from "../index.ts";
 import type { PlanState } from "../ontology/objects.ts";
 import { closeAccount, createAccount, updateAccount } from "./accounts.ts";
 import { applyChanges } from "./apply-changes.ts";
@@ -183,6 +184,16 @@ describe("membership (FR-003, US3, data-model PlanMember)", () => {
 });
 
 describe("freshStart (US7, R11, YR-76, L-116)", () => {
+  it("is the only way to a second plan from one: no copy is offered (US7-AS3, YR-17)", () => {
+    const everything: unknown[] = Object.values(domain);
+    const actions = everything.filter(
+      (value): value is { readonly name: string } =>
+        typeof value === "object" && value !== null && "apply" in value && "name" in value,
+    );
+    expect(actions.map((a) => a.name)).toContain("freshStart");
+    expect(actions.filter((a) => /cop(y|ies)|clone|duplicatePlan/i.test(a.name))).toEqual([]);
+  });
+
   const checking = uuid(201);
   const card = uuid(202);
   const savings = uuid(203);
