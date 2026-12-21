@@ -276,6 +276,19 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
     });
   });
 
+  it("refuses to bring a category back into its deleted group (T043 second re-check)", () => {
+    const fun = uuid(12);
+    let s = did(plan(), createCategoryGroup, { groupId: uuid(13), name: "Fun things" });
+    s = did(s, createCategory, { categoryId: fun, groupId: uuid(13), name: "Fun" });
+    s = did(s, deleteCategory, { categoryId: fun, movementIds: [], movedAt: at });
+    const deleted = lastId(s);
+    s = did(s, deleteCategoryGroup, { groupId: uuid(13) });
+    expect(refusal(s, undoOperation, deleted)).toMatchObject({
+      ok: false,
+      error: { code: "undo.changed" },
+    });
+  });
+
   it("undoes an edit to a row that only keeps its deleted category (T043 re-check)", () => {
     const fun = uuid(12);
     let s = did(plan(), createCategoryGroup, { groupId: uuid(13), name: "Fun things" });

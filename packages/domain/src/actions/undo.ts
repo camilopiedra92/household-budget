@@ -138,10 +138,13 @@ function refsHold(before: PlanState, after: PlanState, inverse: readonly FactCha
       const referenced = rowAt(after, target as ObjectTypeName, { id: value });
       if (referenced === undefined) return false;
       // A deleted group or category stays as a tombstone, which no row may point to anew, as the
-      // write path refuses (transactions.ts, categories.ts): a row put back, or a ref changed
-      // back. A row that only keeps its ref may, as deleteCategory leaves schedules and targets;
-      // so may the movement history, which deleteCategory writes for the category it deletes.
-      const anew = rowAt(before, c.type, c.row)?.[field] !== value;
+      // write path refuses (transactions.ts, categories.ts): a row put back, a ref changed back,
+      // or a deleted category brought back. A row that only keeps its ref may, as deleteCategory
+      // leaves schedules and targets; so may the movement history, which deleteCategory writes
+      // for the category it deletes.
+      const prior = rowAt(before, c.type, c.row);
+      const revived = prior?.["deleted"] === true && row["deleted"] !== true;
+      const anew = prior?.[field] !== value || revived;
       if (anew && c.type !== "MoneyMovement" && referenced["deleted"] === true) return false;
     }
   }
