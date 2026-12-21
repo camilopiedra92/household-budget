@@ -12,7 +12,16 @@ import { applyChanges } from "./apply-changes.ts";
 import { defineAction, type Action, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
-import { currentInput, deleteTransaction, importIdOf, updateTransaction } from "./transactions.ts";
+import {
+  checkTransaction,
+  currentInput,
+  deleteTransaction,
+  importIdOf,
+  transactionChanges,
+  updateTransaction,
+  type TransactionInput,
+} from "./transactions.ts";
+import { withDefaultUpkeep } from "./payee-defaults.ts";
 import { approveTransactions, importIdsIn, rejectTransactions } from "./imports.ts";
 
 const moveInput = z.object({
@@ -45,6 +54,24 @@ function movedCategory(
   const other = state.accounts.find((a) => a.id === line.otherAccountId);
   if (other !== undefined && isOnBudget(other.type)) return null;
   return input.categoryIds?.[line.id] ?? line.categoryId ?? undefined;
+}
+
+/**
+ * Sets each other side to its own account's new-transaction cleared state, as YNAB's web app does
+ * when a move re-points it or a copy creates it: cleared in a cash account, else uncleared; a
+ * reconciled side stays reconciled (L-114).
+ */
+function newEntryCleared(state: PlanState, ids: readonly string[]): FactChange[] {
+  const cleared: FactChange[] = [];
+  for (const side of state.transactions.filter((t) => ids.includes(t.id))) {
+    if (side.cleared === "reconciled") continue;
+    const own = state.accounts.find((a) => a.id === side.accountId);
+    const want = own?.type === "cash" ? "cleared" : "uncleared";
+    if (side.cleared !== want) {
+      cleared.push({ op: "update", type: "Transaction", row: { id: side.id, cleared: want } });
+    }
+  }
+  return cleared;
 }
 
 /**
@@ -112,15 +139,7 @@ function planMove(state: PlanState, input: MoveInput): FactChange[] | ActionErro
     const pairIds = [current, ...parts].flatMap((l) =>
       l.transferTransactionId == null ? [] : [l.transferTransactionId],
     );
-    const cleared: FactChange[] = [];
-    for (const pair of next.transactions.filter((t) => pairIds.includes(t.id))) {
-      if (pair.cleared === "reconciled") continue;
-      const own = next.accounts.find((a) => a.id === pair.accountId);
-      const want = own?.type === "cash" ? "cleared" : "uncleared";
-      if (pair.cleared !== want) {
-        cleared.push({ op: "update", type: "Transaction", row: { id: pair.id, cleared: want } });
-      }
-    }
+    const cleared = newEntryCleared(next, pairIds);
     next = applyChanges(next, cleared);
     changes.push(...made, ...cleared);
     now = next;
@@ -226,3 +245,97 @@ export function planBulkEdit(
       );
   }
 }
+
+const copyInput = z.object({
+  copies: z
+    .array(
+      z.object({
+        transactionId: f.id().schema,
+        copyId: f.id().schema,
+        transferCopyId: f.id().schema.optional(),
+        parts: z
+          .array(
+            z.object({
+              subtransactionId: f.id().schema,
+              transferTransactionId: f.id().schema.optional(),
+            }),
+          )
+          .optional(),
+      }),
+    )
+    .min(1),
+});
+type CopyInput = z.infer<typeof copyInput>;
+
+/**
+ * Copies each transaction as a new entry in its account (FR-017, research R9; Lab L-114, register
+ * YR-71): date, amount, payee, category, memo, flag, parts and cleared state, a reconciled one
+ * becoming cleared, approved, with no import fields and no match; a loan entry keeps its debt
+ * type. A transfer's copy is a new transfer with both sides, the other side taking its account's
+ * new-transaction cleared state. Each copy is checked as recordTransaction checks an entry.
+ */
+function planCopy(state: PlanState, input: CopyInput): FactChange[] | ActionError {
+  let now = state;
+  const changes: FactChange[] = [];
+  for (const copy of input.copies) {
+    const missing = checkRef(now.transactions, copy.transactionId, now.plan.id, "Transaction");
+    if (missing) return missing;
+    const tx = now.transactions.find((t) => t.id === copy.transactionId);
+    if (tx === undefined) throw new Error("checked above");
+    const source = currentInput(now, tx);
+    const parts = source.subtransactions ?? [];
+    const given = copy.parts ?? [];
+    // A transfer's pair id, given or missing, is checked as recordTransaction checks an entry.
+    if (parts.length !== given.length) {
+      return invalid(`${tx.id} has ${String(parts.length)} parts: give each copy part an id`);
+    }
+    const entry: TransactionInput = {
+      ...source,
+      transactionId: copy.copyId,
+      transferTransactionId: copy.transferCopyId ?? null,
+      cleared: source.cleared === "reconciled" ? "cleared" : source.cleared,
+      approved: true,
+      debtTransactionType: tx.debtTransactionType,
+      ...(parts.length === 0
+        ? {}
+        : {
+            subtransactions: parts.map((p, i) => {
+              const ids = given[i];
+              if (ids === undefined) throw new Error("checked above");
+              return {
+                ...p,
+                subtransactionId: ids.subtransactionId,
+                transferTransactionId: ids.transferTransactionId ?? null,
+              };
+            }),
+          }),
+    };
+    const refused = checkTransaction(now, entry);
+    if (refused) return refused;
+    const made = withDefaultUpkeep(now, transactionChanges(now, entry));
+    let next = applyChanges(now, made);
+    const sides = [copy.transferCopyId, ...given.map((p) => p.transferTransactionId)].filter(
+      (id): id is string => id !== undefined,
+    );
+    const cleared = newEntryCleared(next, sides);
+    next = applyChanges(next, cleared);
+    changes.push(...made, ...cleared);
+    now = next;
+  }
+  return changes;
+}
+
+/** Duplicates transactions as YNAB's duplicate does (US5-AS4, FR-017). */
+export const duplicateTransactions = defineAction<PlanState, CopyInput>({
+  name: "duplicateTransactions",
+  input: copyInput,
+  preconditions: (state, input) => {
+    const planned = planCopy(state, input);
+    return "code" in planned ? planned : null;
+  },
+  apply: (state, input) => {
+    const planned = planCopy(state, input);
+    if ("code" in planned) throw new Error(planned.message);
+    return planned;
+  },
+});

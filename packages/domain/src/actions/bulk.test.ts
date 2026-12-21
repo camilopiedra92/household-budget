@@ -7,7 +7,7 @@ import { isoDate } from "../time/time.ts";
 import type { PlanState } from "../ontology/objects.ts";
 import { closeAccount, createAccount } from "./accounts.ts";
 import { applyChanges } from "./apply-changes.ts";
-import { moveTransactions, planBulkEdit, type BulkStep } from "./bulk.ts";
+import { duplicateTransactions, moveTransactions, planBulkEdit, type BulkStep } from "./bulk.ts";
 import { runAction, type Action } from "./define.ts";
 import { recordTransaction } from "./transactions.ts";
 
@@ -403,5 +403,257 @@ describe("bulk edits, one batch sharing a group id (US5, FR-017, research R9)", 
     );
     if (typeof after === "string") throw new Error(after);
     expect(after.transactions.filter((t) => ids.includes(t.id))).toEqual([]);
+  });
+});
+
+const duplicated = (state: PlanState, copies: readonly Record<string, unknown>[]) => {
+  const result = runAction(duplicateTransactions, state, { copies });
+  if (!result.ok) throw new Error(result.error.message);
+  return applyChanges(state, result.changes);
+};
+
+describe("duplicating transactions (US5-AS4, FR-017, L-114, YR-71)", () => {
+  it("copies date, amount, payee, category, memo and flag; approved, cleared, not imported, not matched", () => {
+    const planned = plan();
+    const withShop: PlanState = {
+      ...planned,
+      payees: [
+        ...planned.payees,
+        {
+          id: uuid(139),
+          planId: planned.plan.id,
+          name: "Shop",
+          transferAccountId: null,
+          hidden: false,
+          kind: "standard",
+          renameOnImport: true,
+          categorization: "history",
+          defaultCategoryId: null,
+        },
+      ],
+    };
+    const base = recorded(withShop, {
+      transactionId: uuid(140),
+      categoryId: food,
+      payeeId: uuid(139),
+      memo: "Weekly shop",
+      flagColor: "red",
+      cleared: "reconciled",
+      approved: false,
+    });
+    const state: PlanState = {
+      ...base,
+      transactions: base.transactions.map((t) =>
+        t.id === uuid(140)
+          ? { ...t, importId: "YNAB:-1000:2026-12-10:1", importPayeeName: "SHOP" }
+          : t,
+      ),
+      matchedPartners: [
+        {
+          id: uuid(141),
+          planId: base.plan.id,
+          transactionId: uuid(140),
+          fields: {
+            date: isoDate("2026-12-10"),
+            amount: money(-1_000),
+            payeeId: null,
+            categoryId: null,
+            memo: null,
+            cleared: "cleared",
+            approved: false,
+            flagColor: null,
+            importId: "YNAB:-1000:2026-12-10:2",
+            importPayeeName: null,
+            importPayeeNameOriginal: null,
+          },
+          enteredBefore: { amount: money(-1_000), cleared: "uncleared", approved: true },
+        },
+      ],
+    };
+    const after = duplicated(state, [{ transactionId: uuid(140), copyId: uuid(142) }]);
+    expect(tx(after, uuid(142))).toMatchObject({
+      accountId: checking,
+      date: "2026-12-10",
+      amount: -1_000,
+      payeeId: uuid(139),
+      categoryId: food,
+      memo: "Weekly shop",
+      flagColor: "red",
+      cleared: "cleared",
+      approved: true,
+      importId: null,
+      importPayeeName: null,
+    });
+    expect(after.matchedPartners.map((p) => p.transactionId)).toEqual([uuid(140)]);
+    expect(tx(after, uuid(140))?.cleared).toBe("reconciled");
+  });
+
+  it("copies a split with its parts under new ids, and keeps an uncleared one uncleared", () => {
+    const state = recorded(plan(), {
+      transactionId: uuid(143),
+      amount: -3_000,
+      subtransactions: [
+        { subtransactionId: uuid(144), amount: -1_000, categoryId: food },
+        { subtransactionId: uuid(145), amount: -2_000, categoryId: food, memo: "b" },
+      ],
+    });
+    const after = duplicated(state, [
+      {
+        transactionId: uuid(143),
+        copyId: uuid(146),
+        parts: [{ subtransactionId: uuid(147) }, { subtransactionId: uuid(148) }],
+      },
+    ]);
+    expect(tx(after, uuid(146))).toMatchObject({ amount: -3_000, cleared: "uncleared" });
+    expect(
+      after.subtransactions
+        .filter((p) => p.transactionId === uuid(146))
+        .map((p) => [p.id, p.amount, p.memo]),
+    ).toEqual([
+      [uuid(147), -1_000, null],
+      [uuid(148), -2_000, "b"],
+    ]);
+  });
+
+  it("copies a transfer with both sides, the other side cleared in a cash account, else uncleared", () => {
+    let state = recorded(plan(), {
+      transactionId: uuid(150),
+      transferAccountId: cash,
+      transferTransactionId: uuid(151),
+    });
+    state = recorded(state, {
+      transactionId: uuid(152),
+      transferAccountId: savings,
+      transferTransactionId: uuid(153),
+    });
+    const after = duplicated(state, [
+      { transactionId: uuid(150), copyId: uuid(154), transferCopyId: uuid(155) },
+      { transactionId: uuid(152), copyId: uuid(156), transferCopyId: uuid(157) },
+    ]);
+    expect(tx(after, uuid(154))).toMatchObject({
+      accountId: checking,
+      transferTransactionId: uuid(155),
+    });
+    expect(tx(after, uuid(155))).toMatchObject({
+      accountId: cash,
+      amount: 1_000,
+      cleared: "cleared",
+    });
+    expect(tx(after, uuid(157))).toMatchObject({ accountId: savings, cleared: "uncleared" });
+  });
+
+  it("makes the copy's category its payee's default, as the last entry written", () => {
+    const fun = uuid(2);
+    let state = stateOf(
+      planFacts("2026-12").categoryNamed(food).categoryNamed(fun).build(),
+      "2026-12-20",
+    );
+    state = step(state, createAccount, {
+      accountId: checking,
+      name: "Checking",
+      type: "checking",
+      transferPayeeId: uuid(20),
+    });
+    state = {
+      ...state,
+      payees: [
+        ...state.payees,
+        {
+          id: uuid(139),
+          planId: state.plan.id,
+          name: "Shop",
+          transferAccountId: null,
+          hidden: false,
+          kind: "standard",
+          renameOnImport: true,
+          categorization: "history",
+          defaultCategoryId: null,
+        },
+      ],
+    };
+    state = recorded(state, { transactionId: uuid(173), payeeId: uuid(139), categoryId: food });
+    state = recorded(state, { transactionId: uuid(174), payeeId: uuid(139), categoryId: fun });
+    expect(state.payees.find((p) => p.id === uuid(139))?.defaultCategoryId).toBe(fun);
+    const after = duplicated(state, [{ transactionId: uuid(173), copyId: uuid(175) }]);
+    expect(after.payees.find((p) => p.id === uuid(139))?.defaultCategoryId).toBe(food);
+  });
+
+  it("keeps a loan entry's debt type", () => {
+    const base = recorded(plan(), { transactionId: uuid(160), accountId: loan, amount: 5_000 });
+    const state: PlanState = {
+      ...base,
+      transactions: base.transactions.map((t) =>
+        t.id === uuid(160) ? { ...t, debtTransactionType: "balanceAdjustment" } : t,
+      ),
+    };
+    const after = duplicated(state, [{ transactionId: uuid(160), copyId: uuid(161) }]);
+    expect(tx(after, uuid(161))?.debtTransactionType).toBe("balanceAdjustment");
+  });
+
+  it("refuses ids that do not fit the transaction copied", () => {
+    const state = recorded(plan(), {
+      transactionId: uuid(162),
+      transferAccountId: cash,
+      transferTransactionId: uuid(163),
+    });
+    expect(
+      runAction(duplicateTransactions, state, {
+        copies: [{ transactionId: uuid(162), copyId: uuid(164) }],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    const split = recorded(state, {
+      transactionId: uuid(165),
+      amount: -2_000,
+      subtransactions: [
+        { subtransactionId: uuid(166), amount: -1_000, categoryId: food },
+        { subtransactionId: uuid(167), amount: -1_000, categoryId: food },
+      ],
+    });
+    expect(
+      runAction(duplicateTransactions, split, {
+        copies: [
+          { transactionId: uuid(165), copyId: uuid(168), parts: [{ subtransactionId: uuid(169) }] },
+        ],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    // A pair id for a part that is no transfer would be stored with no pair.
+    expect(
+      runAction(duplicateTransactions, split, {
+        copies: [
+          {
+            transactionId: uuid(165),
+            copyId: uuid(168),
+            parts: [
+              { subtransactionId: uuid(169), transferTransactionId: uuid(176) },
+              { subtransactionId: uuid(177) },
+            ],
+          },
+        ],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    // An amount off the plan's step, as the migration may carry (YR-79), is refused as an entry.
+    const offStep: PlanState = {
+      ...state,
+      transactions: state.transactions.map((t) =>
+        t.id === uuid(162) ? { ...t, amount: money(-1_001) } : t,
+      ),
+    };
+    const offStepEntry = recorded(offStep, { transactionId: uuid(171), categoryId: food });
+    const carried: PlanState = {
+      ...offStepEntry,
+      transactions: offStepEntry.transactions.map((t) =>
+        t.id === uuid(171) ? { ...t, amount: money(-1_001) } : t,
+      ),
+    };
+    expect(
+      runAction(duplicateTransactions, carried, {
+        copies: [{ transactionId: uuid(171), copyId: uuid(172) }],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "amount.precision" } });
+    expect(
+      runAction(duplicateTransactions, state, {
+        copies: [{ transactionId: uuid(170), copyId: uuid(164) }],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "ref.missing" } });
   });
 });
