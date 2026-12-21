@@ -106,7 +106,8 @@ quickstart.md states.
       and an unsourced QIF 19YY year (both introduced by the fixes), <X /> and non-XML character
       references, fixed in the second round. Owner's list, closed after the feature by Lab L-131 and L-132: a split at another amount is refused
       and a transfer's other side moves, as YNAB does; a reconciled transaction at another amount changes it, as YNAB does;
-      a space-padded one-digit QIF year (D1/ 5' 4) is refused, unverified whether Quicken writes it
+      a space-padded one-digit QIF year (D1/ 5' 4), which Quicken writes, is read after the feature, and a
+      two-digit year after "/" follows the POSIX pivot
 
 ---
 

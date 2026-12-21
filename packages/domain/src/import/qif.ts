@@ -18,14 +18,18 @@ export interface QifOptions extends FileOptions {
 const withGroups = { currencySymbol: "", decimalSeparator: ".", groupSeparator: "," };
 
 /**
- * A QIF date: two numbers in the given order, either space-padded, and a year, separated by "/",
- * "-", "." or Quicken's "'". A two-digit year is read as 20YY.
+ * A QIF date: two numbers in the given order and a year, separated by "/", "-", "." or Quicken's
+ * "'". Quicken pads a one-digit day, month or year with a space ("3/ 1' 8" is 2008-03-01) and writes
+ * "'" before a year from 2000 on, so a year after it is 20YY. A two-digit year after another
+ * separator follows the POSIX pivot strptime's %y uses: 69 to 99 are 19YY, 00 to 68 20YY
+ * (https://pubs.opengroup.org/onlinepubs/9799919799/functions/strptime.html).
  */
 function qifDate(text: string, order: QifOptions["dateOrder"]): IsoDate | null {
-  const match = /^\s*(\d{1,2})[/.-]\s*(\d{1,2})(?:[/.-]|')\s*(\d{2}|\d{4})$/.exec(text.trim());
+  const match = /^(\d{1,2})[/.-]\s*(\d{1,2})([/.-]|')\s*(\d{1,2}|\d{4})$/.exec(text.trim());
   if (match === null) return null;
-  const [first = "", second = "", short = ""] = match.slice(1);
-  const year = short.length === 4 ? short : `20${short}`;
+  const [first = "", second = "", separator = "", short = ""] = match.slice(1);
+  const century = separator === "'" || Number(short) < 69 ? "20" : "19";
+  const year = short.length === 4 ? short : `${century}${short.padStart(2, "0")}`;
   const [month, day] = order === "MDY" ? [first, second] : [second, first];
   try {
     return isoDate(`${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`);
