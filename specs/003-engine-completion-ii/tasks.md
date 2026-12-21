@@ -64,7 +64,7 @@ No new workspace dependency: `csv-parse` moves into `packages/domain` (plan, Tec
 **Purpose**: settle L-106 to L-121 (research R12) in the Lab plan before their rules are
 built. Writes go only to the Lab plan.
 
-- [ ] T004 Add recipes L-106 to L-121 as typed data in `packages/ynab-lab/src/scenarios.ts`, each with its steps, readings and `pending` verdict; a recipe the public API cannot perform records its web-app steps. L-116 (Fresh Start) is marked as needing the owner's approval at the moment it runs
+- [x] T004 Add recipes L-106 to L-121 as typed data in `packages/ynab-lab/src/scenarios.ts`, each with its steps, readings and `pending` verdict; a recipe the public API cannot perform records its web-app steps. L-116 (Fresh Start) is marked as needing the owner's approval at the moment it runs
       Cases (`scenarios.test.ts`): every new recipe has an id, a question naming its research row, and readings; none names a plan other than the Lab's; amounts are synthetic; L-116 carries the approval flag
 - [ ] T005 Run the API-performable recipes (L-117's API import, L-106's matches through `import_id`) with the owner's token from `local-data/.env`, never printed
 - [ ] T006 Run the web-app recipes in the Lab plan through the browser, read every reading back, and record each verdict in docs/ynab-reference.md (synthetic numbers only). Where a verdict differs from its hypothesis, correct the spec's scenario, research.md and the data model in the same commit, citing the Lab id. L-116 runs only with the owner's explicit approval at that moment; without it, it is recorded pending with that reason. A case YNAB cannot be made to show is recorded untested, with the reason
