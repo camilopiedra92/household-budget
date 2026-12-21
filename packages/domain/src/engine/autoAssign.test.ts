@@ -338,6 +338,38 @@ describe("auto-assign's underfunded proposal (T027, FR-014, research R7)", () =>
     ]);
   });
 
+  it("counts a payment from another card out of its funded spending, as YNAB's Funded Spending (L-118)", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .account("card2", "creditCard")
+      .categoryNamed("g")
+      .transaction("checking", "2026-12-01", 1_000_000, "rta")
+      .transaction("card", "2026-12-01", -100_000, "rta")
+      .transaction("card", "2026-12-03", -40_000, "g")
+      .transaction("card", "2026-12-04", -15_000, null)
+      .transaction("card2", "2026-12-05", -30_000, null, {
+        id: "pay-out",
+        transferAccountId: "card",
+        transferTransactionId: "pay-in",
+      })
+      .transaction("card", "2026-12-05", 30_000, null, {
+        id: "pay-in",
+        transferAccountId: "card2",
+        transferTransactionId: "pay-out",
+      })
+      .build();
+    // 125 owed on the card and 30 moved to card2: G asks its 40, 15 waits for a category, the
+    // card's payment category 70 and card2's its 30 (client `overspentAmount` from
+    // `fundedSpendingThisMonth`, `wrapper.pretty.js:139895-139923`).
+    const changes = autoAssignProposal(facts, today12, december, "underfunded", month).changes;
+    expect([...changes].sort((a, b) => a.categoryId.localeCompare(b.categoryId))).toEqual([
+      { categoryId: "g", assigned: 40_000, delta: 40_000 },
+      { categoryId: "pay-card", assigned: 70_000, delta: 70_000 },
+      { categoryId: "pay-card2", assigned: 30_000, delta: 30_000 },
+    ]);
+  });
+
   // Client `qK`'s third and fourth keys: in the plan's first month, what was needed before
   // today goes after the rest of the month's, and what is needed after the month goes last.
   it("in the plan's first month, funds what is still to come first (client order)", () => {

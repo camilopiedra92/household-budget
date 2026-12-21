@@ -1,6 +1,6 @@
 import { neg, sub, type Money } from "../money/money.ts";
 import type { YearMonth } from "../time/time.ts";
-import type { Figures } from "./monthFigures.ts";
+import { fundedSpending, type Figures } from "./monthFigures.ts";
 
 /**
  * The breakdowns behind Ready to Assign and a category's available (FR-001, FR-002, research
@@ -90,11 +90,7 @@ export function availableBreakdown(
     ? {
         kind: "payment",
         ...common,
-        fundedSpending: sub(
-          c.activity,
-          sub(c.paymentsMade, c.paymentsFromCards, `category ${categoryId}`),
-          `category ${categoryId}`,
-        ),
+        fundedSpending: fundedSpending(c),
         paymentsMade: c.paymentsMade,
         available: c.available,
       }

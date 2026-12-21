@@ -14,7 +14,7 @@ import { accountBalances } from "./accountBalances.ts";
 import { categoryFlows } from "./activity.ts";
 import { neededBy, SATURDAY } from "./neededBy.ts";
 import { categoryAverages, type CategoryAverages } from "./averages.ts";
-import { monthFigures, type CategoryMonth, openedThrough } from "./monthFigures.ts";
+import { fundedSpending, monthFigures, type CategoryMonth, openedThrough } from "./monthFigures.ts";
 import { upcoming } from "./schedules.ts";
 import { targetFigures, WEEKLY, type TargetFigures } from "./targets.ts";
 
@@ -195,8 +195,10 @@ function cardUnderfunded(ctx: Context, category: RowOf<"Category">, cell: Catego
     if (flow.categoryId === uncategorizedId) uncategorized = add(uncategorized, flow.amount);
     else if (flow.categoryId !== readyToAssignId) spending = add(spending, flow.amount);
   }
-  // The payment category's activity is its funded spending plus its payments (H4).
-  const funded = sub(cell.activity, cell.paymentsMade, "card underfunded");
+  // Funded Spending, as the client's `overspentAmount` reads it (`fundedSpendingThisMonth`,
+  // `wrapper.pretty.js:139895`): activity less the payments that are not from another card,
+  // the breakdown's line (Lab L-118, YR-73).
+  const funded = fundedSpending(cell);
   const unfunded = add(spending, funded, "card underfunded");
   const overspent = unfunded < 0 ? neg(unfunded) : ZERO;
   const unassigned = uncategorized < 0 ? neg(uncategorized) : ZERO;

@@ -36,6 +36,13 @@ export interface CategoryMonth {
   readonly paymentsFromCards: Money;
 }
 
+/**
+ * A card payment category's Funded Spending: its activity less the payments that are not from
+ * another card (Lab L-118, YR-73; the client's `fundedSpendingThisMonth`).
+ */
+export const fundedSpending = (c: CategoryMonth): Money =>
+  sub(c.activity, sub(c.paymentsMade, c.paymentsFromCards, "funded spending"), "funded spending");
+
 export interface MonthResult {
   readonly month: YearMonth;
   readonly categories: ReadonlyMap<string, CategoryMonth>;
