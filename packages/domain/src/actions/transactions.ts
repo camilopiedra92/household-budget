@@ -467,7 +467,7 @@ function ownedRows(state: PlanState, tx: TransactionRow) {
 }
 
 /** The input that would record this transaction as it stands, to merge an edit into. */
-function currentInput(state: PlanState, tx: TransactionRow): TransactionInput {
+export function currentInput(state: PlanState, tx: TransactionRow): TransactionInput {
   const { parts, pairs } = ownedRows(state, tx);
   const pairOf = (id: string | null) => pairs.find((p) => p.id === id);
   const budgetSideCategory = (own: string | null, pairId: string | null) =>
@@ -912,7 +912,7 @@ export const updateTransaction = defineAction<PlanState, z.infer<typeof transact
 
 /** Deletes a transaction with its parts and every pair they made (FR-015, FR-016). */
 /** The import id a transaction carries, or its partner holds when an API row matched it (L-122). */
-function importIdOf(state: PlanState, tx: TransactionRow): string | null {
+export function importIdOf(state: PlanState, tx: TransactionRow): string | null {
   return (
     tx.importId ??
     state.matchedPartners.find((p) => p.transactionId === tx.id)?.fields.importId ??

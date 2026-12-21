@@ -73,7 +73,7 @@ function earliestFileDate(state: PlanState, input: ImportInput): IsoDate | null 
 }
 
 /** Every import id an account holds: on its transactions, and on its matched partners (L-122). */
-function importIdsIn(state: PlanState, accountId: string): Set<string | null> {
+export function importIdsIn(state: PlanState, accountId: string): Set<string | null> {
   const own = state.transactions.filter((t) => t.accountId === accountId);
   const ids = new Set(own.map((t) => t.importId));
   const live = new Set(own.map((t) => t.id));
