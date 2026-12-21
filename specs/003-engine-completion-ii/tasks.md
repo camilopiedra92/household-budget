@@ -180,7 +180,7 @@ on the Lab plan, SC-003 (L-121).
       Cases (`bulk.test.ts`): US5-AS4 copies keep date, amount, payee, category, memo, flag, parts, cleared state (reconciled → cleared) and a loan's debt type, start approved, not imported, not matched; a transfer copied with both sides, the other side cleared in a cash account and uncleared elsewhere (L-114)
 - [x] T036 [US5] Wire bulk moves through `moveTransactions` in `packages/domain/src/actions/bulk.ts`
       Cases (`bulk.test.ts`): US5-AS5 US4's rules for each transaction; one refused refuses the whole step
-- [ ] T037 Close US5 with review
+- [x] T037 Close US5 with review
 
 ---
 
