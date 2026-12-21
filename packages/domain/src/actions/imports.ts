@@ -15,6 +15,7 @@ import {
   deleteTransaction,
   oneUpdatePerRow,
   transactionChanges,
+  transactionEdit,
   updateTransaction,
   type TransactionInput,
 } from "./transactions.ts";
@@ -170,6 +171,7 @@ function matchChanges(
   imported: RowOf<"Transaction">,
   entered: RowOf<"Transaction">,
   settled: Settled,
+  before: RowOf<"Transaction"> = entered,
 ): FactChange[] {
   return [
     {
@@ -207,9 +209,9 @@ function matchChanges(
           importPayeeNameOriginal: imported.importPayeeNameOriginal,
         },
         enteredBefore: {
-          amount: entered.amount,
-          cleared: entered.cleared,
-          approved: entered.approved,
+          amount: before.amount,
+          cleared: before.cleared,
+          approved: before.approved,
         },
       },
     },
@@ -427,18 +429,20 @@ function matching(
   return { imported, entered };
 }
 
-/** The entered side's amount set to the bank's as an edit, so a transfer's other side moves too. */
+/**
+ * The entered side's amount set to the bank's as an edit, so a transfer's other side moves and a
+ * loan side takes the debt type its new sign implies; the payee's default stays as it was, as in a
+ * match at the same amount. Its preconditions are the edit's.
+ */
 function bankAmount(
   state: PlanState,
   imported: RowOf<"Transaction">,
   entered: RowOf<"Transaction">,
 ): FactChange[] | ActionError {
   if (imported.amount === entered.amount) return [];
-  const result = runAction(updateTransaction, state, {
-    transactionId: entered.id,
-    amount: imported.amount,
-  });
-  return result.ok ? [...result.changes] : result.error;
+  const edit = { transactionId: entered.id, amount: imported.amount };
+  const refused = updateTransaction.preconditions(state, edit);
+  return refused ?? transactionEdit(state, edit);
 }
 
 /**
@@ -461,15 +465,20 @@ export const matchTransactions = defineAction<PlanState, MatchInput>({
     const { imported, entered } = sides;
     const moved = bankAmount(state, imported, entered);
     if ("code" in moved) throw new Error(moved.message);
+    // The match folds into the row as the edit left it; the partner keeps what it was before.
+    const edited = applyChanges(state, moved).transactions.find((t) => t.id === entered.id);
+    if (edited === undefined) throw new Error("the entered transaction was not kept");
     // The import goes first: the live row takes its id, unique per account.
     return oneUpdatePerRow([
       { op: "delete", type: "Transaction", key: { id: imported.id } },
       ...moved,
-      ...matchChanges(state, imported, entered, {
-        cleared: entered.cleared,
-        approved: entered.approved,
-        showsImportId: true,
-      }),
+      ...matchChanges(
+        state,
+        imported,
+        edited,
+        { cleared: entered.cleared, approved: entered.approved, showsImportId: true },
+        entered,
+      ),
     ]);
   },
 });

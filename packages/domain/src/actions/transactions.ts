@@ -825,6 +825,52 @@ function siblingRenames(
     .map((t): FactChange => ({ op: "update", type: "Transaction", row: { id: t.id, payeeId } }));
 }
 
+/**
+ * The changes an edit makes to a transaction, its parts, its pairs and its payee's IS rule, before
+ * the payee-default upkeep and the renames a new rule brings: what `updateTransaction` writes, and
+ * what a hand match writes to give the entered row the bank's amount, which leaves defaults as they
+ * are.
+ */
+export function transactionEdit(
+  state: PlanState,
+  given: z.infer<typeof transactionPatch>,
+): FactChange[] {
+  const { renameRuleId, ...input } = given;
+  const patch = asGiven(state, input);
+  if (isSplitPartPair(state, patch.transactionId)) {
+    const { accountId, ...own } = patch;
+    const pair = state.transactions.find((t) => t.id === patch.transactionId);
+    if (accountId === undefined || accountId === pair?.accountId) return partPairEdit(state, own);
+    const { split, input } = movedPartPair(state, patch.transactionId, accountId);
+    // A type given with the move is written in the new account even when it equals the old
+    // one: partPairEdit compares with the row before the move, which the move's rule rewrote.
+    const given: FactChange[] =
+      patch.debtTransactionType === undefined
+        ? []
+        : [
+            {
+              op: "update",
+              type: "Transaction",
+              row: { id: patch.transactionId, debtTransactionType: patch.debtTransactionType },
+            },
+          ];
+    return oneUpdatePerRow([
+      ...diff(state, split, transactionChanges(state, input)),
+      ...partPairEdit(state, own),
+      ...given,
+    ]);
+  }
+  const tx = findTransaction(state, patch.transactionId);
+  if ("code" in tx) throw new Error(tx.message);
+  return [
+    ...diff(state, tx, transactionChanges(state, merged(state, tx, patch)), {
+      sideOnly: patch.sideOnly === true,
+      debtTypeGiven: patch.debtTransactionType !== undefined,
+    }),
+    ...correctionRule(state, tx, patch, renameRuleId).changes,
+  ];
+}
+
 export const updateTransaction = defineAction<PlanState, z.infer<typeof transactionPatch>>({
   name: "updateTransaction",
   input: transactionPatch,
@@ -905,44 +951,14 @@ export const updateTransaction = defineAction<PlanState, z.infer<typeof transact
       : null;
   },
   apply: (state, given) => {
+    const edit = transactionEdit(state, given);
+    if (isSplitPartPair(state, given.transactionId)) return edit;
+    const tx = findTransaction(state, given.transactionId);
+    if ("code" in tx) throw new Error(tx.message);
     const { renameRuleId, ...input } = given;
     const patch = asGiven(state, input);
-    if (isSplitPartPair(state, patch.transactionId)) {
-      const { accountId, ...own } = patch;
-      const pair = state.transactions.find((t) => t.id === patch.transactionId);
-      if (accountId === undefined || accountId === pair?.accountId) return partPairEdit(state, own);
-      const { split, input } = movedPartPair(state, patch.transactionId, accountId);
-      // A type given with the move is written in the new account even when it equals the old
-      // one: partPairEdit compares with the row before the move, which the move's rule rewrote.
-      const given: FactChange[] =
-        patch.debtTransactionType === undefined
-          ? []
-          : [
-              {
-                op: "update",
-                type: "Transaction",
-                row: { id: patch.transactionId, debtTransactionType: patch.debtTransactionType },
-              },
-            ];
-      return oneUpdatePerRow([
-        ...diff(state, split, transactionChanges(state, input)),
-        ...partPairEdit(state, own),
-        ...given,
-      ]);
-    }
-    const tx = findTransaction(state, patch.transactionId);
-    if ("code" in tx) throw new Error(tx.message);
     const rule = correctionRule(state, tx, patch, renameRuleId).changes;
-    return [
-      ...withDefaultUpkeep(state, [
-        ...diff(state, tx, transactionChanges(state, merged(state, tx, patch)), {
-          sideOnly: patch.sideOnly === true,
-          debtTypeGiven: patch.debtTransactionType !== undefined,
-        }),
-        ...rule,
-      ]),
-      ...siblingRenames(state, tx, patch.payeeId, rule),
-    ];
+    return [...withDefaultUpkeep(state, edit), ...siblingRenames(state, tx, patch.payeeId, rule)];
   },
 });
 
