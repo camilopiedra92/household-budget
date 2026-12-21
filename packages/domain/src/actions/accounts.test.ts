@@ -14,10 +14,11 @@ import {
   createAccount,
   deleteAccount,
   reopenAccount,
+  pairLoanCategory,
   replaceWithLoanAccount,
   updateAccount,
 } from "./accounts.ts";
-import { createCategory } from "./categories.ts";
+import { createCategory, createCategoryGroup } from "./categories.ts";
 import { createScheduledTransaction } from "./schedules.ts";
 import { recordTransaction } from "./transactions.ts";
 import type { Action } from "./define.ts";
@@ -777,6 +778,84 @@ describe("replacing a liability tracking account with a loan account (US4-AS7, F
     expect(replace(paired, { pairedCategory: { categoryId: uuid(87) } })).toMatchObject({
       ok: false,
       error: { code: "input.invalid" },
+    });
+  });
+});
+
+describe("pairing a category with a loan account (YNAB's pair-a-category banner, YR-70)", () => {
+  const loan = uuid(90);
+  const group = uuid(91);
+  const food = uuid(96);
+  const step = <I>(state: PlanState, action: Action<PlanState, I>, input: unknown): PlanState => {
+    const result = runAction(action, state, input);
+    if (!result.ok) throw new Error(`${action.name}: ${result.error.message}`);
+    return applyChanges(state, result.changes);
+  };
+  const plan = () => {
+    let state = stateOf(planFacts("2026-12").categoryNamed(food).build(), "2026-12-20");
+    state = step(state, createCategoryGroup, { groupId: group, name: "Debts" });
+    state = step(state, createAccount, {
+      accountId: loan,
+      name: "Car",
+      type: "autoLoan",
+      transferPayeeId: uuid(92),
+    });
+    state = step(state, createAccount, {
+      accountId: uuid(93),
+      name: "Checking",
+      type: "checking",
+      transferPayeeId: uuid(94),
+    });
+    return step(state, createAccount, {
+      accountId: uuid(97),
+      name: "Card",
+      type: "creditCard",
+      transferPayeeId: uuid(98),
+      paymentCategoryId: uuid(88),
+      paymentGroupId: uuid(89),
+    });
+  };
+  const pair = (state: PlanState, input: Record<string, unknown>) =>
+    runAction(pairLoanCategory, state, { accountId: loan, ...input });
+
+  it("pairs a new category in a group, or an existing one", () => {
+    const fresh = step(plan(), pairLoanCategory, {
+      accountId: loan,
+      pairedCategory: { categoryId: uuid(95), groupId: group, name: "Car payment" },
+    });
+    expect(fresh.categories.find((c) => c.id === uuid(95))).toMatchObject({
+      groupId: group,
+      name: "Car payment",
+      linkedAccountId: loan,
+    });
+    const existing = step(plan(), pairLoanCategory, {
+      accountId: loan,
+      pairedCategory: { categoryId: food },
+    });
+    expect(existing.categories.find((c) => c.id === food)?.linkedAccountId).toBe(loan);
+  });
+
+  it("refuses an account that is no loan, a loan already paired, and a category not free to pair", () => {
+    expect(
+      runAction(pairLoanCategory, plan(), {
+        accountId: uuid(93),
+        pairedCategory: { categoryId: food },
+      }),
+    ).toMatchObject({ ok: false, error: { code: "account.type" } });
+    const paired = step(plan(), pairLoanCategory, {
+      accountId: loan,
+      pairedCategory: { categoryId: food },
+    });
+    expect(
+      pair(paired, { pairedCategory: { categoryId: uuid(95), groupId: group, name: "Again" } }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    expect(pair(plan(), { pairedCategory: { categoryId: uuid(88) } })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
+    expect(pair(plan(), { pairedCategory: { categoryId: uuid(99) } })).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing" },
     });
   });
 });
