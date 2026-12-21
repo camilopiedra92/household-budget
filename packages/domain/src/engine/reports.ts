@@ -16,7 +16,7 @@ import {
   type YearMonth,
 } from "../time/time.ts";
 
-/** The report ranges YNAB's Reflect offers (FR-010; Lab L-121, observed 2026-12-21). */
+/** The report ranges YNAB's Reflect offers (FR-010; docs/ynab-reference.md YR-80, Lab L-121). */
 export type RangePreset =
   "thisMonth" | "last3" | "last6" | "last12" | "yearToDate" | "lastYear" | "allDates";
 export type RangeChoice =
@@ -29,7 +29,7 @@ export interface MonthRange {
 /**
  * The months a report covers, both ends included. Rolling presets end at the current month; the
  * previous year is its calendar year. No range starts before the plan's first month: one that does
- * starts there, and one wholly before it is that month alone (FR-010; Lab L-121, observed
+ * starts there, and one wholly before it is that month alone (FR-010; docs/ynab-reference.md YR-80; Lab L-121, observed
  * 2026-12-21: "Last Year" in a plan begun in October 2026 showed October 2026 alone).
  */
 export function resolveRange(
@@ -110,9 +110,9 @@ interface Counted {
 /**
  * The category flows of cash and credit accounts in the range and filters, less what no report
  * counts: starting balances (the Starting Balance payee, Ready to Assign or no category) and the
- * Credit Card Interest category (L-110, observed 2026-12-20). Transfers between budget accounts
+ * Credit Card Interest category (docs/ynab-reference.md YR-67; L-110, observed 2026-12-20). Transfers between budget accounts
  * reach no category, so no report sees them ([IVE]); one between a budget account and a tracking
- * one counts on the budget side, under its category or Uncategorized (L-121: an uncategorised
+ * one counts on the budget side, under its category or Uncategorized (YR-80; L-121: an uncategorised
  * −500.00 to a loan in Uncategorized Transactions).
  */
 function counted(facts: PlanFacts, range: MonthRange, filters: ReportFilters): Counted[] {
@@ -159,7 +159,7 @@ function counted(facts: PlanFacts, range: MonthRange, filters: ReportFilters): C
 
 /**
  * A row of monthly columns, its total, and its average: the total over the range's months, the
- * current month included (L-110), as the exact quotient. YNAB keeps the plain quotient and rounds it
+ * current month included (YR-67, L-110), as the exact quotient. YNAB keeps the plain quotient and rounds it
  * only for display (L-121: one month's −51.925 shown −51.92, three months' −1,694.834 shown
  * −564.94, which a quotient rounded to the cent or the milliunit first would not give; YR-80).
  */
@@ -343,7 +343,7 @@ export function spendingBreakdown(
 /**
  * Spending Trends ([TRENDS], https://support.ynab.com/en_us/spending-trends-H1inlhzAc; FR-008):
  * each category with activity, by group and month, a month's inflows netted into it; the
- * uncategorised amounts left out (L-110: Trends' total equals the categories' alone).
+ * uncategorised amounts left out (YR-67; L-110: Trends' total equals the categories' alone).
  */
 export function spendingTrends(
   facts: PlanFacts,
@@ -381,7 +381,7 @@ export interface NetWorth {
 /**
  * Net Worth ([NW], https://support.ynab.com/en_us/net-worth-BkwQO5WA5; FR-009): every account's
  * balance at each month's last day, or today for the current month, tracking, loan and closed
- * accounts included; an account counts to assets or debts by its balance's sign that month, as L-111
+ * accounts included; an account counts to assets or debts by its balance's sign that month (YR-68), as L-111
  * observed (an overdrawn checking account among the debts). O(months × transactions); index by date
  * if a range of many years over a large plan is ever slow.
  */
@@ -396,7 +396,7 @@ export function netWorth(
     .map((a) => a.id)
     .filter((id) => filters.accountIds === undefined || filters.accountIds.includes(id));
   // YNAB's client writes a loan's missing interest and escrow estimates when the plan opens, so
-  // its Net Worth counts them, each from its date (L-121: Lab Mortgage −925.00 against −900.00 of
+  // its Net Worth counts them, each from its date (YR-80; L-121: Lab Mortgage −925.00 against −900.00 of
   // written entries; YR-80).
   const loans = new Set(
     facts.accounts.filter((a) => loanAccountTypes.includes(a.type)).map((a) => a.id),

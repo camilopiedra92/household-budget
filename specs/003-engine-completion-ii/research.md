@@ -200,20 +200,16 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
     - expenses are every other categorised amount in cash and credit accounts, by group and category,
       refunds netted;
     - transfers between budget accounts, card payments and starting balances (Starting Balance payee, category Ready to Assign
-      or none) are left out; categorised transfers to tracking accounts are included;
+      or none) are left out; a transfer between a budget account and a tracking one counts on the budget side, under its category or Uncategorized (L-121, T022; the inflow direction adopted, not observed);
     - monthly columns and a total;
-    - the average is the total divided by the months in the range, the current month included, to the
-      milliunit, a tie away from zero (L-110 confirmed the divisor; L-121, T022's comparison, showed YNAB
-      keeps the plain quotient and rounds it only for display: one month's −51.925 shown −51.92, where
-      rounding to the cent first would show −51.93);
+    - the average is the total divided by the months in the range, the current month included, as an exact fraction (L-110 confirmed the divisor; L-121, T022's comparison, showed YNAB keeps the plain quotient and rounds it only for display: three months' −1,694.834 shown −564.94, where rounding to the cent or the milliunit first would not give it);
     - uncategorised amounts as one row; the Credit Card Interest category left out (L-110).
   - **`spendingBreakdown`** and **`spendingTrends`** ([SB], [TRENDS]): each category's net in the range,
     the Spending Breakdown listing apart the categories whose inflows exceed their outflows ([SB],
     settled; Trends nets them into the month, settled by L-110); hidden categories included; credit card
     interest and inactive categories excluded; Trends also leaves uncategorised amounts out (L-110).
-  - **`netWorth`** ([NW]): per month end (today for the current month), each account's working balance
-    from transactions dated on or before that day; assets, debts, net.
-  - **Ranges**: presets resolved against today, each including the current month ([SB]).
+  - **`netWorth`** ([NW]): per month end (today for the current month), each account's working balance from transactions dated on or before that day, each amount at the plan's step (YR-79), a loan's with the estimates YNAB's client writes (YR-80); assets, debts, net.
+  - **Ranges**: presets resolved against today, each but Last Year including the current month ([SB]); none starts before the plan's first month (FR-010, L-121).
 - **Standing**:
   - The inclusions and exclusions: **settled** by the articles.
   - The average's divisor: **settled** by Lab L-110 (2026-12-20).

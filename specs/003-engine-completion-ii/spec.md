@@ -206,8 +206,7 @@ figure, so for the real plans the check is internal consistency only (SC-003).
    is computed, **Then** they are listed apart as positive inflow categories. The others are ranked by
    their share of spending. Hidden categories are included, credit card interest is excluded, and
    categories with no activity are left out ([SB]).
-6. **Given** a preset range, **When** any report is computed, **Then** it includes the current, unfinished
-   month ([SB]).
+6. **Given** a preset range other than Last Year, **When** any report is computed, **Then** it includes the current, unfinished month ([SB]); Last Year is the previous calendar year (FR-010, L-121).
 7. **Given** accounts of every type, **When** Net Worth is computed, **Then** each month shows:
    - assets;
    - debts;
@@ -553,13 +552,9 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   - count as expenses every other amount, by group and category, refunds netted, an inflow left in a
     category netting it below zero; uncategorised amounts as one row of their own; the Credit Card
     Interest category left out (L-110, observed 2026-12-20);
-  - leave out transfers, card payments, starting balances (a transaction whose payee is the plan's Starting Balance payee and whose category
-    is Ready to Assign or none), and
-    tracking activity other than categorised transfers to tracking accounts;
+    - leave out transfers between budget accounts, card payments, starting balances (a transaction whose payee is the plan's Starting Balance payee and whose category is Ready to Assign or none), and the rows of tracking accounts themselves; a transfer between a budget account and a tracking one counts on the budget side, under its category or, with none, Uncategorized (L-121; YR-80);
   - give monthly columns, an average and a total, with net income = income − expenses in each; the
-    average is the total divided by the months in the range, the current month included, kept to the
-    milliunit (L-110: 35.00 over 3 months shown 11.67; L-121: one month's −51.925 shown −51.92, so
-    YNAB rounds only for display).
+    average is the total divided by the months in the range, the current month included, exact: YNAB rounds it, as every report figure, only for display (L-110: 35.00 over 3 months shown 11.67; L-121: one month's −51.925 shown −51.92 and three months' −1,694.834 shown −564.94; YR-80).
     ([IVE])
 - **FR-008**: Spending Breakdown and Spending Trends MUST, for a range:
   - give each category's spending, grouped by category group, from cash and credit accounts;
