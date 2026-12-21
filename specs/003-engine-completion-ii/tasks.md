@@ -52,7 +52,7 @@ No new workspace dependency: `csv-parse` moves into `packages/domain` (plan, Tec
       Cases (`objects.test.ts`, `schema.test.ts`): an import id over 36 characters is rejected; a second transaction with the same (accountId, importId) is refused by the store; two rules with the same (payeeId, operator, operandKey) are refused; an empty operand is rejected; `pnpm check`'s `db:verify` passes with the committed migration
 - [x] T002 [P] Add the text key in `packages/domain/src/engine/payees.ts`: `foldText` = NFC, then `toLowerCase()` (R15, L-108)
       Cases (`payees.test.ts`): "AMZN" equals "amzn"; composed "é" equals decomposed "é"; "café" differs from "cafe"; Turkish dotted I folds locale-independently
-- [ ] T003 [P] Add the new error codes to `packages/domain/src/actions/errors.ts` (contracts/actions.md, New error codes)
+- [x] T003 [P] Add the new error codes to `packages/domain/src/actions/errors.ts` (contracts/actions.md, New error codes)
       Cases: none (a list).
 
 **Checkpoint**: types, storage and shared helpers ready.
