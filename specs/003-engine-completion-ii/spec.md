@@ -555,7 +555,10 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     ([SB]; [TRENDS])
 - **FR-009**: Net Worth MUST give, for each month in a range, assets, debts and their difference.
   Balances are taken on the month's last day, or today for the current month, over every account type,
-  with filtering by account ([NW]).
+  with filtering by account ([NW]). Each account counts by the sign of its balance: positive to assets,
+  negative to debts, whatever its type. A closed account counts with its balance, which closing brings
+  to zero (L-111, observed 2026-12-20: a checking account at −535.17 counted as a debt, a closed one at
+  −1.17 too).
 - **FR-010**: Every report MUST offer YNAB's preset ranges, each including the current month: the last 3,
   6 and 12 months, year to date, the previous year, and all dates (from the plan's first month). It MUST
   also offer a custom range; a range that ends before it starts MUST be refused, and months before the
@@ -598,7 +601,8 @@ approval state equals YNAB's. Check that re-sending any already imported transac
 
 - **FR-014**: Closing an account holding a balance MUST first record an adjustment that brings it to
   zero, dated today. For a budget account, positive or negative, it MUST be categorised to Ready to Assign, as a
-  reconciliation adjustment is (YR-46; hypothesis L-112 for a card in debt); on a loan or tracking account
+  reconciliation adjustment is (YR-46; L-111 observed it on a checking account: Manual Balance Adjustment, Ready to Assign, cleared,
+  dated the member's today; hypothesis L-112 for a card in debt); on a loan or tracking account
   it carries no category, and on a loan its debt type is balance adjustment (YR-38); both hypothesis
   L-112. A closed account MUST enter no
   scheduled occurrence and accept no new schedule, and it MUST reopen with its history intact. ([CLOSE])

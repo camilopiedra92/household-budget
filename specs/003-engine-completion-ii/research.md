@@ -206,8 +206,11 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
 - **Standing**:
   - The inclusions and exclusions: **settled** by the articles.
   - The average's divisor: **settled** by Lab L-110 (2026-12-20).
-  - Future-dated transactions and closed accounts in Net Worth: **hypothesis**, Lab L-111. Ours: dated
-    on or before the day counts, and a closed account counts with its balance (0 once closed).
+  - Closed accounts and signs in Net Worth: **settled** by Lab L-111 (2026-12-20). A closed account counts
+    with its balance, zero once closed; each account counts to assets or debts by its balance's sign.
+  - Future-dated transactions: none exists. YNAB's API refuses a future date, and its web app makes a
+    future-dated entry a scheduled transaction (L-111). A month counts the transactions dated on or
+    before its last day.
 - **Rationale**: every figure is a sum of facts already in the engine (`categoryFlows`,
   `accountBalances`). Nothing is stored.
 

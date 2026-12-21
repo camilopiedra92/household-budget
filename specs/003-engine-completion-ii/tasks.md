@@ -117,7 +117,7 @@ on the Lab plan, SC-003 (L-121).
 - [ ] T020 [US2] Add `spendingBreakdown` and `spendingTrends` in `packages/domain/src/engine/reports.ts`
       Cases (`reports.test.ts`): US2-AS5 Breakdown lists inflow-exceeding categories apart; US2-AS8 Trends per month by group and category with average and total, inflow categories netted into the month, not apart; uncategorised left out of Trends (L-110); FR-008 the Credit Card Interest category and inactive categories excluded; hidden included; filters by category and account
 - [ ] T021 [US2] Add `netWorth` in `packages/domain/src/engine/reports.ts`
-      Cases (`reports.test.ts`): US2-AS7 assets, debts and net per month end, tracking included, today for the current month; EC:future-dated transaction and closed account per R7's interim (L-111); internal consistency: net equals the sum of `accountBalances`
+      Cases (`reports.test.ts`): US2-AS7 assets, debts and net per month end, tracking included, today for the current month; each account to assets or debts by its balance's sign; a closed account with its balance (L-111); internal consistency: net equals the sum of `accountBalances`
 - [ ] T022 [US2] Compare the four reports with L-121's Reflect readings for the Lab plan, every preset range, in `packages/ynab-migration/src/reconcile.ts`
       Cases (`reconcile.test.ts`): SC-003 a report equal to its reading reports 0 differences; a differing cell is reported by report, row and month
 - [ ] T023 Close US2 with review

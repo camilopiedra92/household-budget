@@ -2614,13 +2614,19 @@ export const webRecipes: readonly WebRecipe[] = [
     id: "L-111",
     question: "R7: Net Worth with a future-dated transaction and a closed account",
     steps: [
-      "In the Lab plan, enter -1.11 in Lab Savings dated next month, memo 'lab: L-111'; read Net Worth for this month and next",
+      "In the Lab plan, enter -1.11 in Lab Cash 100 dated next month, memo 'lab: L-111'; read Net Worth for this month and next",
       "Create account 'L-111 Closed' with 50.00, close it; read Net Worth for this month and for months before the close",
     ],
     readings: ["future", "closed"],
     hypothesis:
       "R7: a month counts the transactions dated in or before it; a closed account counts in the months it held a balance",
-    expected: "pending",
+    // Observed 2026-12-20. The recipe first named Lab Savings, which the Lab plan lacks.
+    expected: {
+      future:
+        "cannot exist: the API refuses a future date; the web app makes a future-dated entry a scheduled transaction",
+      closed:
+        "counted with its balance, zero once closed: closing recorded a −40.00 Manual Balance Adjustment to Ready to Assign, and net worth fell by 50.00; each account counts by its balance's sign",
+    },
   },
   {
     id: "L-112",
