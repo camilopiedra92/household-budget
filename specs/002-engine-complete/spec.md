@@ -52,6 +52,7 @@ oracle or Lab question that settles it, research R12), or **conflict**.
   but a transfer from another, transfers between cash accounts left out, a day's entries
   largest amount first (48 of 56 and 13 of 13 months; the analysis's 10 still agree; the rest
   is C-21, kept ours). The owner's standing direction is that the app matches real YNAB.
+  Confirmed by the owner 2026-12-20, after the feature's close (owner's list item 2).
 - Q: What does a target count once its due date has passed? → A: The months left are not
   clipped and may be zero or negative; it then asks for nothing more. Settled for the
   analysis's plan (level A, 165 of 165); the real plans re-check it.
