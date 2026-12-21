@@ -1359,6 +1359,24 @@ describe("the imports a migration carries (T048, US9, research R13)", () => {
       },
     ]);
     expect(comparePartners(migrated(false), p, [])).toEqual({ differences: [], unread: 1 });
+    // A payee the plan does not hold is carried as none (YR-86, kept ours): no difference.
+    const unlisted = history.map((h) => (h.id === id(60) ? { ...h, payee_id: id(199) } : h));
+    const { movements } = ynab();
+    const carried = applySteps(
+      planToSteps(
+        {
+          plan: p,
+          serverKnowledge: 7,
+          moneyMovements: movements,
+          moneyMovementGroups: [],
+          transactionHistory: unlisted,
+        },
+        { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
+      ),
+      `migration:ynab:${id(1)}`,
+      "2026-11-20",
+    );
+    expect(comparePartners(carried, p, unlisted).differences).toEqual([]);
     // A row that names another transaction is not this match's partner.
     const elsewhere = history.map((h) =>
       h.id === id(60) ? { ...h, matched_transaction_id: id(99) } : h,

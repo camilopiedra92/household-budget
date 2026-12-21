@@ -977,6 +977,7 @@ export function comparePartners(
   const liveIds = new Set(live.map((t) => t.id));
   const held = new Map(history.map((h) => withUuidIds(h)).map((h) => [h.id, h]));
   const ours = new Map(facts.matchedPartners.map((p) => [p.id, p]));
+  const payeeIds = new Set(facts.payees.map((p) => p.id));
   const { differences, compare, presence } = collector();
   const read = new Set<string>();
   let unread = 0;
@@ -1000,7 +1001,12 @@ export function comparePartners(
       ["transactionId", t.id, o.transactionId],
       ["date", h.date, o.fields.date],
       ["amount", h.amount, o.fields.amount],
-      ["payeeId", h.payee_id, o.fields.payeeId],
+      // A payee the plan does not hold is carried as none (YR-86, kept ours).
+      [
+        "payeeId",
+        h.payee_id != null && payeeIds.has(h.payee_id) ? h.payee_id : null,
+        o.fields.payeeId,
+      ],
       ["categoryId", h.category_id, o.fields.categoryId],
       ["memo", h.memo, o.fields.memo],
       ["cleared", h.cleared, o.fields.cleared],
