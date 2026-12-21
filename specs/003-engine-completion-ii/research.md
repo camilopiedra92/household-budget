@@ -218,13 +218,17 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
 
 - **Decision**:
   - **`closeAccount`**: when the working balance is not 0, it first records an adjustment of minus the
-    balance, dated today and cleared (**hypothesis**, Lab L-112).
+    balance, memo "Closed Account", dated the member's today and cleared (**settled** by Lab L-111 and
+    L-112, 2026-12-20).
     - Its payee is the plan's "Manual Balance Adjustment" payee: a new `payeeKind`, created on first
-      use. **Hypothesis**, Lab L-112.
-    - On a budget account it is categorised to Ready to Assign ([CLOSE]).
-    - On a card in debt, the interim rule is the same: categorised to Ready to Assign, as a
-      reconciliation adjustment on a card is (YR-46, Lab L-82). **Hypothesis**, Lab L-112.
-    - On a loan or tracking account it carries no category, as their reconciliation adjustments do.
+      use (**settled**, same Labs).
+    - On a budget account, a card in debt included, it is categorised to Ready to Assign ([CLOSE];
+      **settled** by L-112).
+    - On a loan or tracking account it carries no category; on a loan its debt type is
+      `balanceAdjustment` (**settled** by L-112).
+    - YNAB's web app offers Close only once the account holds more than its starting balance, and
+      Delete before then (L-111). **Kept ours**: `closeAccount` accepts both, as an account holding only
+      its starting balance closes harmlessly, and the choice between the two is the interface's.
   - **`reopenAccount`** clears `closed`.
   - **`deleteAccount`** (feature 001) changes: feature 001 refused any account a transaction refers to.
     Now an account whose only transaction is its starting balance is deleted with it, as YNAB's web
@@ -382,7 +386,7 @@ feature's PR opens and linked from `CLAUDE.md`.
   approval (**settled** by Lab L-117); a file row brings neither (**settled** by the
   formats), so it gets no flag and the payee's default category (R6).
 - **Closing a loan or tracking account**: the adjustment carries no category; on a loan its debt type is
-  `balanceAdjustment` (YR-38). **Hypothesis**, Lab L-112.
+  `balanceAdjustment` (YR-38). **Settled** by Lab L-112.
 - **Import into a closed account**: created; the account stays closed. **Settled** by Lab L-117
   (2026-12-20, through the API), against the hypothesis that it is refused.
 - **Undoing a rejection or deletion** restores the transaction and lifts its BlockedImportId, as an undo

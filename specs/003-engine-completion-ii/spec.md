@@ -600,11 +600,11 @@ approval state equals YNAB's. Check that re-sending any already imported transac
 **Accounts**
 
 - **FR-014**: Closing an account holding a balance MUST first record an adjustment that brings it to
-  zero, dated today. For a budget account, positive or negative, it MUST be categorised to Ready to Assign, as a
-  reconciliation adjustment is (YR-46; L-111 observed it on a checking account: Manual Balance Adjustment, Ready to Assign, cleared,
-  dated the member's today; hypothesis L-112 for a card in debt); on a loan or tracking account
-  it carries no category, and on a loan its debt type is balance adjustment (YR-38); both hypothesis
-  L-112. A closed account MUST enter no
+  zero: payee Manual Balance Adjustment, memo "Closed Account", cleared, dated the member's today. For
+  a budget account, positive or negative, a card in debt included, it MUST be categorised to Ready to
+  Assign; on a loan or tracking account it carries no category, and on a loan its debt type is balance
+  adjustment (L-111 and L-112, observed 2026-12-20 on a checking account, a card in debt, an auto loan
+  and a tracking asset). A closed account MUST enter no
   scheduled occurrence and accept no new schedule, and it MUST reopen with its history intact. ([CLOSE])
 - **FR-015**: An account MUST be deletable only while it holds no transaction other than its starting
   balance, which is deleted with it. Its type MUST never change. Moving transactions into a tracking

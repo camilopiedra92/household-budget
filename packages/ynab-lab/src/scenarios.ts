@@ -2638,7 +2638,17 @@ export const webRecipes: readonly WebRecipe[] = [
     readings: ["checking", "card", "loan", "tracking", "Ready to Assign"],
     hypothesis:
       "R8: an adjustment of minus the balance, dated today, cleared, payee Manual Balance Adjustment; Ready to Assign on budget accounts of either sign; no category on loan or tracking, a loan's debt type balance adjustment",
-    expected: "pending",
+    // Observed 2026-12-20. The API cannot create a loan, so L-112 Loan was added in the web app; each
+    // account got a −1.00 outflow first, as the web app offers Close only then (L-111).
+    expected: {
+      checking:
+        "−99.00, Manual Balance Adjustment, memo 'Closed Account', Ready to Assign, cleared, today",
+      card: "+41.00, the same, Ready to Assign",
+      loan: "+501.00, the same, no category, debt type balanceAdjustment",
+      tracking: "−69.00, the same, no category",
+      "Ready to Assign":
+        "−37.16 → −136.16: the checking's −99.00; the card's +41.00 left it unchanged",
+    },
   },
   {
     id: "L-113",
