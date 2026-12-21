@@ -581,6 +581,13 @@ export const rejectTransactions = defineAction<PlanState, RejectInput>({
         message: "an approved transaction is deleted, not rejected",
       };
     }
+    // A pending match is rejected through its unmatch, so a match it cannot unmatch is refused,
+    // rather than deleting the member's entered transaction (branch review F6).
+    for (const t of state.transactions) {
+      if (!input.transactionIds.includes(t.id) || t.matchedTransactionId === null) continue;
+      const unmatchable = unmatching(state, { transactionId: t.id });
+      if ("code" in unmatchable) return unmatchable;
+    }
     return null;
   },
   apply: (state, input): FactChange[] => {

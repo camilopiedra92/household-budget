@@ -748,6 +748,23 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
     expect(after.blockedImportIds.map((b) => b.importId)).toEqual(["bank-1"]);
   });
 
+  it("refuses to reject a match whose partner the migration did not carry, as unmatching does (branch review F6)", () => {
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .transaction(checking, "2026-12-08", -294_230, null, { id: uuid(70) })
+      .build();
+    const state = stateOf(facts, "2026-12-21");
+    const orphan = {
+      ...state,
+      transactions: state.transactions.map((t) =>
+        t.id === uuid(70) ? { ...t, approved: false, matchedTransactionId: uuid(71) } : t,
+      ),
+    };
+    expect(
+      runAction(rejectTransactions, orphan, { transactionIds: [uuid(70)], blockedAt }),
+    ).toMatchObject({ ok: false, error: { code: "match.partnerUnknown" } });
+  });
+
   it("refuses to reject an approved transaction (transaction.approved)", () => {
     const once = imported(base(), input([{ importId: "bank-1", approved: true }]));
     expect(
