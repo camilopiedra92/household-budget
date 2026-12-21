@@ -138,7 +138,7 @@ fields.
    amount dated the 7th arrives, **Then** the import matches that occurrence ([MATCH]).
 5. **Given** an imported transaction, **When** it arrives, **Then** it awaits approval and already counts
    in every figure ([MATCH]: "it still impacts your plan"). It carries the category its row brings,
-   else the payee's most recently used category, else none (User Story 3; api.ynab.com).
+   else the payee's default category, else none (User Story 3; L-109, observed 2026-12-20).
 6. **Given** two matched transactions, **When** a member unmatches them, **Then** the import and the
    entered transaction stand apart again: the entered one with the amount, cleared state and approval it
    had before the match, even if they were edited since, and every other edit kept; the import as it was
@@ -253,9 +253,12 @@ active plan's imported payee names and the payee each one ended up with.
 8. **Given** a payee with transactions, **When** it is deleted, **Then** the member picks a replacement
    payee or no payee, and its transactions move to that choice ([PAYEES]). Transfer and payment payees
    cannot be hidden, renamed or deleted on their own: they follow their account ([PAYEES]).
-9. **Given** a payee last used with category Groceries, **When** a new transaction is started with that
-   payee, **Then** Groceries is proposed. The plan also lists the payee's five most recently used
-   categories ([EDIT]; [MATCH]: the most recently used category is assigned to an import).
+9. **Given** a payee whose transaction was last entered or edited with category Groceries, whatever its
+   date, **When** a new transaction is started with that payee or arrives without a category, **Then**
+   it takes Groceries; amount and memo stay empty. A member may instead fix the payee's category, which
+   later edits do not change, or turn auto-categorising off, which leaves new transactions
+   uncategorised. The plan also lists up to five other categories used with the payee (L-109, observed
+   2026-12-20; [MATCH]).
 
 ---
 
@@ -488,8 +491,8 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     payee;
   - carry the flag and category its row brings, when it brings them (api.ynab.com accepts both on
     create; a file row brings neither);
-  - take the payee's most recently used category when it has one.
-    (api.ynab.com; [MATCH])
+  - take the payee's default category (FR-013) when it brings none.
+    (api.ynab.com; [MATCH]; L-109)
 - **FR-004**: An imported transaction MUST match an unmatched transaction that is not imported, reconciled
   or not (L-106), in the
   same account, with the same amount, dated within 10 days either side, inclusive; among several,
@@ -571,12 +574,18 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   - delete a payee, moving its transactions to a replacement or to no payee.
     Transfer and payment payees MUST follow their account and refuse being renamed, hidden or deleted on
     their own. ([RENAME]; [PAYEES])
-- **FR-013**: The plan MUST give, for a payee, the category it was most recently used with and its five
-  most recently used distinct categories, Ready to Assign included, uncategorised and transfers left out,
-  split parts counted at their transaction's date, newest by date then entry order (these details:
-  hypothesis L-109). These are derived from transactions, never stored (constitution II;
-  [EDIT]). Auto-fill of amount and memo is a level-B hypothesis (ynab_info docs 02 §6). The Lab decides
-  whether YNAB offers it today.
+- **FR-013**: Each payee MUST carry a categorisation setting, as YNAB's Manage Payees offers (L-109):
+  - **history** (the default): its default category is the category of its transaction last entered or
+    edited with one, whatever that transaction's date; Ready to Assign counts, a split does not change
+    it, nor does an uncategorised one;
+  - **chosen**: a category the member picks, which later entries and edits do not change; returning to
+    history keeps it until the next entry or edit;
+  - **off**: no default.
+    A transaction created without a category, imported or entered, MUST take the payee's default. The
+    plan MUST also give up to five other distinct categories used with the payee, Ready to Assign
+    included, uncategorised left out; their order is open (L-109 fits date order once and frequency
+    once). Amount and memo are not filled in: YNAB's web app offers no such setting (L-109), although
+    its data model holds `auto_fill_amount` and `auto_fill_memo` (ynab_info docs 02, level B).
 
 **Accounts**
 

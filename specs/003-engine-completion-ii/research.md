@@ -157,15 +157,30 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
 ## R6. Payee suggestions (auto-fill)
 
 - **Decision**:
-  - `payeeSuggestions` derives from transactions, newest by date then entry order:
-    - the most recently used category;
-    - the five most recently used categories.
-  - An import with no category takes the most recently used one ([MATCH]; [EDIT]). **Settled.**
-  - Amount and memo auto-fill (`auto_fill_*`, ynab_info level B) is a **hypothesis** for Lab L-109: the
-    web app is read for whether choosing a payee fills them in today. If it does, they are derived the
-    same way. No stored setting is added unless the Lab shows a per-payee switch.
-- **Rationale**: constitution II. YNAB stores `auto_fill_*`, but every value is derivable from the last
-  use.
+  - **Payee** gains `categorization` (`history`, `chosen` or `off`, YNAB's `ynab`, `userDefined` and
+    `off`, read in Manage Payees' radio values) and `defaultCategoryId`.
+  - In `history`, every Action that creates or edits a non-split transaction of the payee with a
+    category, Ready to Assign included, writes that category to `defaultCategoryId`. Its date does not
+    matter. `setPayeeCategorization` with `chosen` writes the member's category and freezes it; `off`
+    leaves it but stops its use.
+  - A transaction created without a category, imported or entered, takes `defaultCategoryId` unless
+    the setting is `off`.
+  - `payeeSuggestions` gives up to five other distinct categories used with the payee, Ready to Assign
+    included, uncategorised left out, newest by date first. **Kept ours** for the order, which L-109
+    left open.
+  - Amount and memo are never filled in. **Settled** by L-109.
+- **Standing**: **settled** by Lab L-109 (2026-12-20), except the suggestions' order.
+- **Rationale**: the default follows the order of entries and edits. That order survives in no fact,
+  because an edit overwrites its transaction, so the default is a fact of its own. Constitution II
+  stores facts; this one is YNAB's own stored `auto_fill_subcategory_id` (ynab_info docs 02, level B).
+- **Alternatives**:
+  - deriving the default from the Operation log: migrated plans have no log, and the engine would read
+    the log's format;
+  - the most recent category by date, the earlier hypothesis: L-109 refuted it, because a transaction
+    dated earliest but entered last set the default.
+- **Migration**: YNAB's API publishes neither setting nor default. Each migrated payee starts in
+  `history` with the category of its newest-dated non-split categorised transaction. `chosen` and
+  `off` payees are re-entered at cutover, like CONTAINS rules (R13).
 
 ## R7. Reports
 
@@ -360,7 +375,7 @@ feature's PR opens and linked from `CLAUDE.md`.
   `cleared` and `approved` are kept when given, as the API
   accepts both on create (**settled** by api.ynab.com), and without them arrives uncleared and awaiting
   approval (**settled** by Lab L-117); a file row brings neither (**settled** by the
-  formats), so it gets no flag and the payee's most recent category (R6).
+  formats), so it gets no flag and the payee's default category (R6).
 - **Closing a loan or tracking account**: the adjustment carries no category; on a loan its debt type is
   `balanceAdjustment` (YR-38). **Hypothesis**, Lab L-112.
 - **Import into a closed account**: created; the account stays closed. **Settled** by Lab L-117

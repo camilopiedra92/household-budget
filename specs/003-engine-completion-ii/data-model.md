@@ -42,11 +42,13 @@ Approval rules:
 `kind` gains `creditCardInterest`, YNAB's undeletable system category (R15). Whether a plan has one or one per card is
 hypothesis L-110, so no per-plan limit is declared.
 
-### Payee (new field)
+### Payee (new fields)
 
-| Field            | Type               | Rule                                                                                                   |
-| ---------------- | ------------------ | ------------------------------------------------------------------------------------------------------ |
-| `renameOnImport` | bool, default true | False marks "don't rename as". Its name is then the imported text, and no rule is created for it (R5). |
+| Field               | Type                                              | Rule                                                                                                   |
+| ------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `renameOnImport`    | bool, default true                                | False marks "don't rename as". Its name is then the imported text, and no rule is created for it (R5). |
+| `categorization`    | `history` \| `chosen` \| `off`, default `history` | How a new transaction's category is filled in (R6, L-109).                                             |
+| `defaultCategoryId` | ref Category, optional                            | The category last entered or edited in `history`, or the member's choice in `chosen` (R6).             |
 
 `payeeKinds` gains `manualBalanceAdjustment`, which is unique per plan (R8).
 

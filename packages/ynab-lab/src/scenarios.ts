@@ -2573,7 +2573,14 @@ export const webRecipes: readonly WebRecipe[] = [
     readings: ["amount", "memo", "category", "recent list"],
     hypothesis:
       "FR-013: no amount or memo; the most recent category by date then entry order; Ready to Assign counted, uncategorised and transfers not, split parts counted; five distinct at most",
-    expected: "pending",
+    expected: {
+      amount: "not filled in; the web app offers no amount or memo auto-fill",
+      memo: "not filled in",
+      category:
+        "the payee's stored default: the category of its transaction last entered or edited, whatever its date; Ready to Assign sets it, a split or an uncategorised entry does not; Manage Payees can fix it ('Always use my choice') or turn it off; a transaction created without a category through the API takes it",
+      "recent list":
+        "up to five other distinct categories used with the payee, Ready to Assign included, uncategorised left out; order open (date order once, frequency once)",
+    },
   },
   {
     id: "L-110",
