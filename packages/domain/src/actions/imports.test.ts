@@ -520,6 +520,62 @@ describe("matchTransactions and unmatchTransaction (FR-005, R4)", () => {
     });
   });
 
+  it("refuses an entered side an API row already matched (match.taken, review F1)", () => {
+    const api = run(
+      importTransactions,
+      apart(),
+      input([
+        {
+          transactionId: uuid(150),
+          payeeId: uuid(250),
+          date: "2026-12-05",
+          amount: -40_000,
+          importId: "bank-1",
+        },
+      ]),
+    );
+    expect(api.transactions.find((t) => t.id === enteredId)?.matchedTransactionId).toBe(uuid(150));
+    expect(
+      runAction(matchTransactions, api, {
+        importedTransactionId: uuid(100),
+        enteredTransactionId: enteredId,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "match.taken" } });
+  });
+
+  it("refuses a split or transfer entered side whose amount the bank's would change (input.invalid, review F2)", () => {
+    const state = apart();
+    const split: PlanState = {
+      ...state,
+      subtransactions: [-15_000, -25_000].map((amount, i) => ({
+        id: uuid(120 + i),
+        transactionId: enteredId,
+        amount: money(amount),
+        categoryId: food,
+        transferAccountId: null,
+        transferTransactionId: null,
+        payeeId: null,
+        memo: null,
+      })),
+    };
+    const transfer: PlanState = {
+      ...state,
+      transactions: state.transactions.map((t) =>
+        t.id === enteredId
+          ? { ...t, transferAccountId: savings, transferTransactionId: uuid(71) }
+          : t,
+      ),
+    };
+    for (const sides of [split, transfer]) {
+      expect(
+        runAction(matchTransactions, sides, {
+          importedTransactionId: uuid(100),
+          enteredTransactionId: enteredId,
+        }),
+      ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    }
+  });
+
   it("refuses a split or transfer import by hand, and unmatching what is not matched (input.invalid)", () => {
     const state = apart();
     const split: PlanState = {
@@ -709,6 +765,37 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
       const ids = { transactionIds: [uuid(60), uuid(61)], blockedAt };
       expect(apply(state, runAction(rejectTransactions, state, ids)).transactions).toEqual([]);
     });
+  });
+
+  it("deleting the far side of a matched transfer removes the partner and blocks the import id (EC, review F3)", () => {
+    const savings = uuid(9);
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .account(savings, "savings")
+      .transaction(checking, "2026-12-08", -50_000, null, {
+        id: uuid(61),
+        transferAccountId: savings,
+        transferTransactionId: uuid(62),
+      })
+      .transaction(savings, "2026-12-08", 50_000, null, {
+        id: uuid(62),
+        transferAccountId: checking,
+        transferTransactionId: uuid(61),
+      })
+      .build();
+    const matched = imported(stateOf(facts, "2026-12-21"), input([{ amount: -50_000 }]));
+    expect(matched.matchedPartners.map((p) => p.transactionId)).toEqual([uuid(61)]);
+    expect(runAction(deleteTransaction, matched, { transactionId: uuid(62) })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
+    const after = apply(
+      matched,
+      runAction(deleteTransaction, matched, { transactionId: uuid(62), blockedAt }),
+    );
+    expect(after.transactions).toEqual([]);
+    expect(after.matchedPartners).toEqual([]);
+    expect(after.blockedImportIds.map((b) => b.importId)).toEqual(["YNAB:-50000:2026-12-10:1"]);
   });
 
   it("deleting an API-matched transaction blocks the import id its partner holds (L-122)", () => {

@@ -839,6 +839,12 @@ function importIdOf(state: PlanState, tx: TransactionRow): string | null {
   );
 }
 
+/** The transactions a deletion takes: the transaction and its transfer pairs, its parts' included. */
+const gone = (state: PlanState, tx: TransactionRow): TransactionRow[] => [
+  tx,
+  ...ownedRows(state, tx).pairs,
+];
+
 const deleteInput = z.object({
   transactionId: f.id().schema,
   /** When the import id of an imported transaction is blocked; required for one (R3). */
@@ -846,8 +852,8 @@ const deleteInput = z.object({
 });
 
 /**
- * Deletes a transaction with its parts and transfer pair. An imported one's import id is blocked
- * in its account, so it never imports again, and a matched one's partner goes with it ("Approving
+ * Deletes a transaction with its parts and transfer pairs. Each imported one's import id is blocked
+ * in its account, so it never imports again, and each matched one's partner goes with it ("Approving
  * and Matching Transactions": "Once a transaction is rejected or deleted, it won't import again",
  * https://support.ynab.com/en_us/approving-and-matching-transactions-a-guide-ByYNZaQ1i; data-model
  * MatchedPartner).
@@ -858,7 +864,10 @@ export const deleteTransaction = defineAction<PlanState, z.infer<typeof deleteIn
   preconditions: (state, input) => {
     const tx = findTransaction(state, input.transactionId);
     if ("code" in tx) return tx;
-    if (importIdOf(state, tx) !== null && input.blockedAt === undefined) {
+    if (
+      gone(state, tx).some((t) => importIdOf(state, t) !== null) &&
+      input.blockedAt === undefined
+    ) {
       return invalid("deleting an imported transaction blocks its import id: give blockedAt");
     }
     return null;
@@ -866,27 +875,26 @@ export const deleteTransaction = defineAction<PlanState, z.infer<typeof deleteIn
   apply: (state, input): FactChange[] => {
     const tx = findTransaction(state, input.transactionId);
     if ("code" in tx) throw new Error(tx.message);
-    const partner = state.matchedPartners.find((p) => p.transactionId === tx.id);
-    const importId = importIdOf(state, tx);
+    const rows = gone(state, tx);
+    const ids = new Set(rows.map((t) => t.id));
+    const blockedAt = input.blockedAt;
     return [
-      ...(partner === undefined
-        ? []
-        : [{ op: "delete", type: "MatchedPartner", key: { id: partner.id } } as const]),
+      ...state.matchedPartners
+        .filter((p) => ids.has(p.transactionId))
+        .map((p): FactChange => ({ op: "delete", type: "MatchedPartner", key: { id: p.id } })),
       ...diff(state, tx, []),
-      ...(importId === null || input.blockedAt === undefined
-        ? []
-        : [
-            {
-              op: "insert",
-              type: "BlockedImportId",
-              row: {
-                planId: state.plan.id,
-                accountId: tx.accountId,
-                importId,
-                blockedAt: input.blockedAt,
+      ...rows.flatMap((t): FactChange[] => {
+        const importId = importIdOf(state, t);
+        return importId === null || blockedAt === undefined
+          ? []
+          : [
+              {
+                op: "insert",
+                type: "BlockedImportId",
+                row: { planId: state.plan.id, accountId: t.accountId, importId, blockedAt },
               },
-            } as const,
-          ]),
+            ];
+      }),
     ];
   },
 });

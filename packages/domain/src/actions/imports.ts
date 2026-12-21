@@ -403,8 +403,13 @@ function matching(
   if (imported.accountId !== entered.accountId) {
     return { code: "match.account", message: "a match is between two transactions of one account" };
   }
-  // One-to-one (FR-004): neither side already matched, and the entered side not itself an import.
-  if (imported.matchedTransactionId !== null || entered.importId !== null) {
+  // One-to-one (FR-004): neither side already matched (an API row's match shows no import id on
+  // the live row, L-122), and the entered side not itself an import.
+  if (
+    imported.matchedTransactionId !== null ||
+    entered.matchedTransactionId !== null ||
+    entered.importId !== null
+  ) {
     return { code: "match.taken", message: "a transaction is already matched or imported" };
   }
   // The import folds into the partner whole: a split or a transfer has more than one row to keep.
@@ -415,6 +420,18 @@ function matching(
     return {
       code: "input.invalid",
       message: "a split or transfer import is matched as it arrived, not by hand",
+    };
+  }
+  // The bank's amount replaces the entered one, which a split's parts or a transfer's pair would
+  // no longer match: such a side is matched only at its own amount (ours; owner's list).
+  if (
+    imported.amount !== entered.amount &&
+    (entered.transferAccountId !== null ||
+      state.subtransactions.some((p) => p.transactionId === entered.id))
+  ) {
+    return {
+      code: "input.invalid",
+      message: "a split or transfer is matched by hand only to an import of its own amount",
     };
   }
   return { imported, entered };
