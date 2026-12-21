@@ -51,6 +51,16 @@ describe("matchCandidates (R4)", () => {
     flagColor: null,
   });
 
+  it("offers no occurrence of a closed account's schedule, which enters nothing on its date (YR-55, L-124; branch review F5)", () => {
+    const facts = planFacts("2026-11").account("checking", "checking").build();
+    const closed = {
+      ...facts,
+      accounts: facts.accounts.map((a) => ({ ...a, closed: true })),
+      scheduledTransactions: [schedule("rent", "2026-12-18", -900_000)],
+    };
+    expect(matchCandidates(row("2026-12-19", -900_000), closed, "checking", today)).toEqual([]);
+  });
+
   it("offers a scheduled occurrence on its next date (US1-AS4)", () => {
     const facts = planFacts("2026-11").account("checking", "checking").build();
     const withSchedule = {

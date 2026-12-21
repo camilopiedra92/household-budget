@@ -40,7 +40,10 @@ export function matchCandidates(
       date: transaction.date,
       id: transaction.id,
     }));
-  const scheduled = facts.scheduledTransactions
+  // A closed account's schedule enters nothing on its date (YR-55, Lab L-124), so it has no
+  // occurrence for an import to match.
+  const closed = facts.accounts.some((a) => a.id === accountId && a.closed);
+  const scheduled = (closed ? [] : facts.scheduledTransactions)
     // An occurrence after today is not yet a transaction: an import of it arrives on its own
     // (Lab L-123, observed 2026-12-21 through the API and a file, 5 days early).
     .filter(
