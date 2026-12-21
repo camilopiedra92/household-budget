@@ -56,7 +56,7 @@ describe("a payee's role (research R10, Payee.kind)", () => {
     });
   });
 
-  it("keeps a payee's role when it is renamed", () => {
+  it("refuses a person's edit of YNAB's own payee; a migration's rename keeps its role (L-124)", () => {
     const state: PlanState = {
       ...person(),
       payees: [
@@ -74,6 +74,19 @@ describe("a payee's role (research R10, Payee.kind)", () => {
       ],
     };
     expect(runAction(upsertPayee, state, { payeeId: payee, name: "Opening" })).toMatchObject({
+      ok: false,
+      error: { code: "payee.system" },
+    });
+    expect(
+      runAction(
+        upsertPayee,
+        { ...state, actor: migrationActor("person-1") },
+        {
+          payeeId: payee,
+          name: "Opening",
+        },
+      ),
+    ).toMatchObject({
       ok: true,
       changes: [{ op: "update", type: "Payee", row: { name: "Opening", kind: "startingBalance" } }],
     });

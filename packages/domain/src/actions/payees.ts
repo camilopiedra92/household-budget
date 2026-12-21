@@ -33,6 +33,11 @@ export const upsertPayee = defineAction<PlanState, z.infer<typeof upsertInput>>(
     if (kind !== (existing?.kind ?? "standard") && !isMigration(state.actor)) {
       return migrationOnly("gives or takes a payee's role");
     }
+    // YNAB's own payees are not in its Manage Payees: a person cannot rename or hide one (Lab
+    // L-124); a migration carries YNAB's own name for it.
+    if (existing !== undefined && existing.kind !== "standard" && !isMigration(state.actor)) {
+      return { code: "payee.system", message: `payee ${input.payeeId} follows its role` };
+    }
     // One of each of YNAB's own payees per plan (Payee.kind), refused here rather than by the
     // store's unique index.
     if (
