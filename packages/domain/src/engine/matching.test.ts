@@ -32,6 +32,33 @@ describe("matchCandidates (R4)", () => {
     ).toEqual(["ten-after", "ten-before"]);
   });
 
+  it("offers no starting balance, whatever its amount and date (Lab L-125)", () => {
+    const built = planFacts("2026-11")
+      .account("checking", "checking")
+      .transaction("checking", "2026-12-21", 12_500, null, { id: "start", payeeId: "sb" })
+      .transaction("checking", "2026-12-20", 12_500, null, { id: "entered" })
+      .build();
+    const facts = {
+      ...built,
+      payees: [
+        {
+          id: "sb",
+          planId: "plan",
+          name: "Starting Balance",
+          transferAccountId: null,
+          hidden: false,
+          kind: "startingBalance" as const,
+          renameOnImport: true,
+          categorization: "history" as const,
+          defaultCategoryId: null,
+        },
+      ],
+    };
+    expect(ids(matchCandidates(row("2026-12-21", 12_500), facts, "checking", today))).toEqual([
+      "entered",
+    ]);
+  });
+
   const schedule = (
     id: string,
     dateNext: string,
