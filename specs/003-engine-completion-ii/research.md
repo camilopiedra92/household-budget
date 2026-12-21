@@ -57,11 +57,15 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
   - Amounts go from decimal text to milliunits through `money` parsing, never a float.
 - **Rationale**:
   - OFX and QIF are small, stable grammars. The npm parsers for them are unmaintained or Node-bound.
-  - `csv-parse` is installed and tested, and CSV quoting is where hand-written parsers fail.
+  - `csv-parse` is maintained and tested, and CSV quoting is where hand-written parsers fail.
   - Reuse order: installed dependency before new code.
-- **Check**: `csv-parse/sync` must load under the domain lint (no `node:` import) and in a browser
-  build. A test imports it under the browser export condition. Should it fail, the fallback is an own
-  RFC 4180 parser in the same module, and that choice is written here.
+- **Check** (done in T009, 2026-12-21): `csv-parse` was not installed after all; T009 added `~7.0.3`
+  to `packages/domain`, approved by the owner. Its `csv-parse/sync` entry calls the global `Buffer` when
+  it loads, so it fails in a browser; the package's own `csv-parse/browser/esm/sync` bundles a Buffer
+  and is the one imported, on the device and the server alike. `csv.test.ts` loads it in a Node process
+  with `Buffer` deleted (it goes red with `csv-parse/sync`). Its types do not describe the records
+  `info` and `raw` return without `columns` (they wrap each record), so a record's first line is
+  counted in `on_record` from where the previous one ended and the empty lines skipped since.
 - **Alternatives**:
   - `ofx-js` or `node-ofx-parser`: Node streams or unmaintained.
   - A new CSV dependency (`papaparse`): duplicates an installed one.
