@@ -993,11 +993,13 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
       ),
       input([{ importId: "bank-1", amount: -40_000 }]),
     );
+    // A deleted category is kept as a tombstone, so the re-created import's reference still holds.
     const gone: PlanState = {
       ...matched,
+      categories: matched.categories.map((c) => (c.id === food ? { ...c, deleted: true } : c)),
       matchedPartners: matched.matchedPartners.map((p) => ({
         ...p,
-        fields: { ...p.fields, categoryId: uuid(99) },
+        fields: { ...p.fields, categoryId: food },
       })),
     };
     expect(runAction(unmatchTransaction, gone, { transactionId: uuid(70) })).toMatchObject({

@@ -496,8 +496,8 @@ function recreatedInput(
 /**
  * The prior state unmatch gives back to the live row, or null when it keeps its own. A migrated
  * match carries none (YR-86). A row whose amount its split sets, the split itself or a split part's
- * other side, keeps its own when that amount was edited since the match: giving the old one back
- * would break the parts (Lab L-126, 2026-12-21: a split edited from 40 to 50 kept 50, its parts and
+ * other side, keeps its own when that amount differs from the one before the match: giving the old
+ * one back would break the parts (Lab L-126, 2026-12-21: a split edited from 40 to 50 kept 50, its parts and
  * its cleared state). With its amount as matched, it gets back its cleared state and approval and
  * keeps its parts as they stand (Lab L-128 and L-129, 2026-12-21). A split part's other side was not
  * observed; it follows its split.
@@ -545,8 +545,8 @@ function unmatchable(
 
 /**
  * Unmatches (FR-005, data-model MatchedPartner): the live row gets back the amount, cleared state and
- * approval it had before the match, even where edited since, except where its split sets its amount
- * (priorToRestore), keeps its other edits and drops the import fields; the import is re-created as
+ * approval it had before the match, even where edited since, except a row whose split sets an
+ * amount other than that one (priorToRestore), keeps its other edits and drops the import fields; the import is re-created as
  * it was when matched, under its own id (R4, L-107).
  */
 export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({

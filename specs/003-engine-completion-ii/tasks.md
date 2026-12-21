@@ -99,7 +99,7 @@ quickstart.md states.
       Cases: an import, match and unmatch round-trip through the store with BlockedImportId and MatchedPartner rows; a batch with a duplicate id inside it applies all-or-nothing
 - [x] T016 [US1] Compare imports with YNAB in the Lab: the same synthetic bank file and API batch imported in the Lab plan and in a test plan, diffed field by field, in `packages/ynab-lab/src/scenarios.ts` (a recipe) and `packages/ynab-migration/src/reconcile.ts` (the diff)
       Cases (`reconcile.test.ts`): SC-002 date, amount, payee, category, memo, cleared, approved, flag, import id, imported payee names and match equal; a differing field is reported by name
-      Run 2026-12-21 (L-122): every field and match equal but file rows' payee text, YNAB dropping some letter-and-digit words (open conflict C-22, owner's list); adopted YR-77 (API match keeps its import id on the partner; no start-date cut-off)
+      Run 2026-12-21 (L-122): every field and match equal but file rows' payee text, YNAB dropping some letter-and-digit words (C-22, closed as kept ours after Lab L-130); adopted YR-77 (API match keeps its import id on the partner; no start-date cut-off)
 - [x] T017 Close US1 with review
       Closed 2026-12-21. Review: F1-F3 (HIGH) fixed; F4, F5 fixed from Lab L-123; F6, F8, F9, F10 fixed;
       F7 dismissed (YNAB reads a signed CSV outflow as ours does, L-123). Re-check: a duplicated reject id
