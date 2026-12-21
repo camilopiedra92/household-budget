@@ -125,8 +125,9 @@ on the Lab plan, SC-003 (L-121).
       Cases (`reports.test.ts`): US2-AS5 Breakdown lists inflow-exceeding categories apart; US2-AS8 Trends per month by group and category with average and total, inflow categories netted into the month, not apart; uncategorised left out of Trends (L-110); FR-008 the Credit Card Interest category and inactive categories excluded; hidden included; filters by category and account
 - [x] T021 [US2] Add `netWorth` in `packages/domain/src/engine/reports.ts`
       Cases (`reports.test.ts`): US2-AS7 assets, debts and net per month end, tracking included, today for the current month; each account to assets or debts by its balance's sign; a closed account with its balance (L-111); internal consistency: net equals the sum of `accountBalances`
-- [ ] T022 [US2] Compare the four reports with L-121's Reflect readings for the Lab plan, every preset range, in `packages/ynab-migration/src/reconcile.ts`
+- [x] T022 [US2] Compare the four reports with L-121's Reflect readings for the Lab plan, every preset range, in `packages/ynab-migration/src/reconcile.ts`
       Cases (`reconcile.test.ts`): SC-003 a report equal to its reading reports 0 differences; a differing cell is reported by report, row and month
+      Done 2026-12-21: the 28 readings against the archived Lab's snapshot gave 0 differences (`local-data/reads/t022-reports.ts`, gitignored), with the Credit Card Interest category put back by hand until T047 maps it; rerun after T047 without that step. The run found YR-79 and YR-80, fixed in their own commits
 - [ ] T023 Close US2 with review
 
 ---
@@ -232,7 +233,7 @@ on the Lab plan, SC-003 (L-121).
 **Independent Test**: `reconcile` on both real plans reports 0 differences, with the counts R13 lists.
 
 - [ ] T047 [US9] Carry import fields, matched partners (from the API delta), implied IS rules and the Credit Card Interest category in `packages/ynab-migration/src/map.ts` and `ynab-client.ts` (R13)
-      Cases (`map.test.ts`, synthetic fixtures): import id, imported payee names, match and approval carried; a match whose partner the delta lacks → matchedTransactionId kept, no MatchedPartner; implied IS rules, the latest correction winning; YNAB's interest category mapped to `creditCardInterest`; an amount off the plan's step, which YNAB's API accepts and keeps, carried as YNAB holds it, the migration actor exempt from `amount.precision` (YR-74) (built early, at T022, whose Lab run needed it)
+      Cases (`map.test.ts`, synthetic fixtures): import id, imported payee names, match and approval carried; a match whose partner the delta lacks → matchedTransactionId kept, no MatchedPartner; implied IS rules, the latest correction winning; YNAB's interest category mapped to `creditCardInterest`; an amount off the plan's step, which YNAB's API accepts and keeps, carried as YNAB holds it, the migration actor exempt from `amount.precision` (YR-74) (built early, at T022, whose Lab run needed it); then T022's comparison on the archived Lab rerun without its hand step for the interest category: 0 differences
 - [ ] T048 [US9] Reconcile the new fields and add `reconcile --resend-imports` in `packages/ynab-migration/src/reconcile.ts` and `cli.ts` (contracts/migration-cli.md)
       Cases (`reconcile.test.ts`, `cli.test.ts`): US9-AS2 a resent import id creates nothing; US9-AS3 an imported payee differing from its name yields an implied rule; the rules limitation message; the unread-partner count
 - [ ] T049 [US9] Run the migration and reconciliation on both real plans with the owner's token (local only, nothing copied into the repo)

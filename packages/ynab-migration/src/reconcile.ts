@@ -19,6 +19,16 @@ import {
   type IsoDate,
   type Money,
   type PlanFacts,
+  incomeVsExpense,
+  netWorth,
+  resolveRange,
+  spendingBreakdown,
+  spendingTrends,
+  type MonthRange,
+  type RangePreset,
+  type Rational,
+  type ReportLine,
+  stepOf,
 } from "@ynab-v2/domain";
 import type { PlanDetail } from "ynab";
 import { withUuidTransactionIds } from "./map.ts";
@@ -736,4 +746,194 @@ export function compareImports(
     if (!inYnab.has(key)) presence(o.date.slice(0, 7), key, false, "import");
   }
   return differences;
+}
+
+export type ReportName = "incomeVsExpense" | "spendingBreakdown" | "spendingTrends" | "netWorth";
+/** One report YNAB's Reflect exported for a preset range (L-121). */
+export interface ReportReading {
+  readonly report: ReportName;
+  readonly preset: RangePreset;
+  readonly csv: string;
+}
+
+/**
+ * Each report against YNAB's Reflect export of it (T022, SC-003, L-121): the range is resolved from
+ * the preset as YNAB resolves it, and every row is paired by its label (Spending reports: group and
+ * category) and the order it comes in among equal labels, every column by its header. YNAB shows
+ * each figure at the plan's step, so a cell matches when ours, exact, rounds to it; on an exact tie
+ * either neighbour matches, as YNAB's display rounds a tie either way (YR-80). A row one side lacks
+ * counts as zeros when its figures are all zero, as YNAB leaves out rows it has nothing for; a blank
+ * Net Worth cell (an account not yet open that month) reads as zero, since the plan's facts hold no
+ * opening date.
+ */
+export function compareReports(
+  facts: PlanFacts,
+  readings: readonly ReportReading[],
+  today: IsoDate,
+): Difference[] {
+  const f = facts.plan.currencyFormat;
+  const format: AmountFormat = {
+    currencySymbol: f.currencySymbol,
+    decimalSeparator: f.decimalSeparator,
+    groupSeparator: f.groupSeparator,
+  };
+  const step = BigInt(stepOf(facts.plan.currencyDecimals));
+  const differences: Difference[] = [];
+  for (const reading of readings) {
+    const range = resolveRange({ preset: reading.preset }, facts.plan.firstMonth, today);
+    if ("code" in range) throw new Error(`${reading.preset}: ${range.code}`);
+    const figure = `${reading.report} ${reading.preset}`;
+    const ours = reportRows(facts, reading.report, range, today);
+    const [header = [], ...rows] = parseCsv(reading.csv);
+    const labels =
+      reading.report === "spendingBreakdown" || reading.report === "spendingTrends" ? 2 : 1;
+    const heads = header.slice(labels).map((h) => exportMonth(h) ?? h.toLowerCase());
+    const theirs = keyed(
+      rows.map((row) => ({
+        label: row.slice(0, labels).join(" / "),
+        cells: row.slice(labels).map((cell) => {
+          if (cell.trim() === "") return exact(ZERO);
+          const parsed = parseAmount(cell, format);
+          if (!parsed.ok) throw new Error(`${figure}: "${cell}" ${parsed.reason}`);
+          return exact(parsed.value);
+        }),
+      })),
+    );
+    const mine = keyed(ours.rows);
+    if (ours.heads.join() !== heads.join()) {
+      differences.push({
+        month: "",
+        subject: "columns",
+        figure,
+        ynab: heads.join(),
+        ours: ours.heads.join(),
+      });
+      continue;
+    }
+    for (const key of new Set([...theirs.keys(), ...mine.keys()])) {
+      const a = theirs.get(key);
+      const b = mine.get(key);
+      const label = (a ?? b)?.label ?? key;
+      if (a === undefined || b === undefined) {
+        if ((a ?? b)?.cells.every((c) => c.num === 0n) !== true)
+          differences.push({
+            month: "",
+            subject: label,
+            figure,
+            ynab: a ? "present" : "missing",
+            ours: b ? "present" : "missing",
+          });
+        continue;
+      }
+      heads.forEach((head, i) => {
+        const y = a.cells[i] ?? exact(ZERO);
+        const o = b.cells[i] ?? exact(ZERO);
+        // |ours − shown| ≤ step / 2, in integers: 2·|o.num − y·o.den| ≤ step·o.den.
+        const gap = o.num - y.num * o.den;
+        if (2n * (gap < 0n ? -gap : gap) > step * o.den)
+          differences.push({ month: head, subject: label, figure, ynab: text(y), ours: text(o) });
+      });
+    }
+  }
+  return differences;
+}
+
+interface Row {
+  readonly label: string;
+  readonly cells: readonly Rational[];
+}
+
+const exact = (m: Money): Rational => ({ num: BigInt(m), den: 1n });
+
+/** Rows by label, the n-th row of a label keyed apart from the first. */
+function keyed(rows: readonly Row[]): Map<string, Row> {
+  const seen = new Map<string, number>();
+  const result = new Map<string, Row>();
+  for (const row of rows) {
+    const n = seen.get(row.label) ?? 0;
+    seen.set(row.label, n + 1);
+    result.set(`${row.label}#${String(n)}`, row);
+  }
+  return result;
+}
+
+/** A figure in milliunits as decimal text: exact, or cut at the milliunit and marked "…". */
+function text(r: Rational): string {
+  const units = r.num < 0n ? -r.num : r.num;
+  const whole = units / r.den;
+  const digits = `${String(whole / 1000n)}.${String(whole % 1000n).padStart(3, "0")}`;
+  return `${r.num < 0n ? "-" : ""}${digits}${units % r.den === 0n ? "" : "…"}`;
+}
+
+/** Our report laid out as YNAB's export lays it out: labels, then one cell per column. */
+function reportRows(
+  facts: PlanFacts,
+  report: ReportName,
+  range: MonthRange,
+  today: IsoDate,
+): { heads: string[]; rows: Row[] } {
+  const cells = (l: ReportLine) => [...l.months.map(exact), l.average, exact(l.total)];
+  const months = (list: readonly string[]) => [...list, "average", "total"];
+  const name = (list: readonly { readonly id: string; readonly name: string }[]) => {
+    const names = new Map(list.map((x) => [x.id, x.name]));
+    return (id: string | null) => (id === null ? "" : (names.get(id) ?? id));
+  };
+  const category = name(facts.categories);
+  const group = name(facts.categoryGroups);
+  if (report === "incomeVsExpense") {
+    const r = incomeVsExpense(facts, range);
+    const payee = name(facts.payees);
+    return {
+      heads: months(r.months),
+      rows: [
+        { label: "All Income Sources", cells: cells(r.totalIncome) },
+        ...r.income.map((l) => ({
+          label: l.id === null ? "[No Payee]" : payee(l.id),
+          cells: cells(l),
+        })),
+        { label: "Total Income", cells: cells(r.totalIncome) },
+        { label: "Uncategorized Transactions", cells: cells(r.uncategorized) },
+        ...r.expenses.flatMap((g) => [
+          { label: group(g.groupId), cells: cells(g.total) },
+          ...g.categories.map((l) => ({ label: category(l.id), cells: cells(l) })),
+        ]),
+        { label: "Total Expenses", cells: cells(r.totalExpenses) },
+        { label: "Net Income", cells: cells(r.netIncome) },
+      ],
+    };
+  }
+  if (report === "netWorth") {
+    const r = netWorth(facts, range, today);
+    const account = name(facts.accounts);
+    return {
+      heads: [...r.months],
+      rows: [
+        ...r.accounts.map((a) => ({ label: account(a.id), cells: a.balances.map(exact) })),
+        { label: "Net Worth", cells: r.net.map(exact) },
+      ],
+    };
+  }
+  const spending: {
+    months: readonly string[];
+    lines: readonly (ReportLine & { groupId: string | null })[];
+  } =
+    report === "spendingTrends"
+      ? (() => {
+          const r = spendingTrends(facts, range);
+          return {
+            months: r.months,
+            lines: r.groups.flatMap((g) => g.categories.map((l) => ({ ...l, groupId: g.groupId }))),
+          };
+        })()
+      : (() => {
+          const r = spendingBreakdown(facts, range);
+          return { months: r.months, lines: [...r.spending, ...r.positiveInflow] };
+        })();
+  return {
+    heads: months(spending.months),
+    rows: spending.lines.map((l) => ({
+      label: `${group(l.groupId)} / ${category(l.id)}`,
+      cells: cells(l),
+    })),
+  };
 }

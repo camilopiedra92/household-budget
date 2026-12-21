@@ -8,6 +8,8 @@ import {
   compareFacts,
   compareImports,
   comparePublished,
+  compareReports,
+  type ReportReading,
   parseCsv,
   type ExportFiles,
 } from "./reconcile.ts";
@@ -1139,5 +1141,117 @@ describe("compareImports: an import against YNAB's (T016, SC-002)", () => {
         ours: "Shop",
       },
     ]);
+  });
+});
+
+describe("compareReports (T022, SC-003, L-121)", () => {
+  // richPlan in November 2026: +2,000.00 from the shop to Ready to Assign on Checking; −80.00 of
+  // food on the card; −50.00 from Checking to the card; −30.00 of food split on Checking.
+  const today = isoDate("2026-11-20");
+  const readings = (): ReportReading[] => [
+    {
+      report: "incomeVsExpense",
+      preset: "thisMonth",
+      csv: [
+        '"Category","Nov 2026","Average","Total"',
+        '"All Income Sources",2000.00,2000.00,2000.00',
+        `"${names.shop}",2000.00,2000.00,2000.00`,
+        '"Total Income",2000.00,2000.00,2000.00',
+        '"Uncategorized Transactions",0.00,0.00,0.00',
+        `"${names.group}",-110.00,-110.00,-110.00`,
+        `"${names.food}",-110.00,-110.00,-110.00`,
+        '"Total Expenses",-110.00,-110.00,-110.00',
+        '"Net Income",1890.00,1890.00,1890.00',
+      ].join("\r\n"),
+    },
+    {
+      report: "spendingBreakdown",
+      preset: "last3",
+      csv: [
+        '\uFEFF"Category Group","Category","Nov 2026","Average","Total"',
+        `"${names.group}","${names.food}",-110.00,-110.00,-110.00`,
+        // A row with nothing in it, which YNAB may list and ours leaves out: not a difference.
+        '"Other","Idle",0.00,0.00,0.00',
+      ].join("\n"),
+    },
+    {
+      report: "spendingTrends",
+      preset: "allDates",
+      csv: [
+        '"Category Group","Category","Nov 2026","Average","Total"',
+        `"${names.group}","${names.food}",-110.00,-110.00,-110.00`,
+      ].join("\n"),
+    },
+    {
+      report: "netWorth",
+      preset: "thisMonth",
+      csv: [
+        '"Account","Nov 2026"',
+        '"Checking",1920.00',
+        `"${names.card}",-30.00`,
+        '"Home loan",',
+        '"Net Worth",1890.00',
+      ].join("\n"),
+    },
+  ];
+
+  it("reports no difference when every report equals its reading (SC-003)", () => {
+    expect(compareReports(facts(), readings(), today)).toEqual([]);
+  });
+
+  it("reports a differing cell by report, range, row and column, and a row one side lacks", () => {
+    const changed = readings().map((r) =>
+      r.report === "incomeVsExpense"
+        ? { ...r, csv: r.csv.replace('"Net Income",1890.00', '"Net Income",1891.00') }
+        : r.report === "netWorth"
+          ? { ...r, csv: `${r.csv}\n"Savings",5.00` }
+          : r,
+    );
+    expect(compareReports(facts(), changed, today)).toEqual([
+      {
+        month: "2026-11",
+        subject: "Net Income",
+        figure: "incomeVsExpense thisMonth",
+        ynab: "1891.000",
+        ours: "1890.000",
+      },
+      {
+        month: "",
+        subject: "Savings",
+        figure: "netWorth thisMonth",
+        ynab: "present",
+        ours: "missing",
+      },
+    ]);
+  });
+
+  it("matches a cell YNAB shows at the plan's step, a tie either way (YR-80)", () => {
+    // −0.005 more food on the card: food −110.005 and net income 1,889.995, each a tie at the cent,
+    // which YNAB's display rounds either way (L-121: 1.075 shown 1.07, −1,683.505 shown −1,683.51).
+    const base = facts();
+    const offStep: PlanFacts = {
+      ...base,
+      transactions: [
+        ...base.transactions,
+        ...base.transactions
+          .filter((t) => t.amount === -80_000)
+          .map((t) => ({ ...t, id: id(99), amount: money(-5) })),
+      ],
+    };
+    const shown = (food: string, net: string): ReportReading[] =>
+      readings()
+        .filter((r) => r.report === "incomeVsExpense")
+        .map((r) => ({ ...r, csv: r.csv.replaceAll("-110.00", food).replaceAll("1890.00", net) }));
+    expect(compareReports(offStep, shown("-110.00", "1890.00"), today)).toEqual([]);
+    expect(compareReports(offStep, shown("-110.01", "1889.99"), today)).toEqual([]);
+    expect(
+      compareReports(offStep, shown("-110.02", "1890.00"), today).map((d) => [d.subject, d.month]),
+    ).toEqual(
+      [names.group, names.food, "Total Expenses"].flatMap((row) => [
+        [row, "2026-11"],
+        [row, "average"],
+        [row, "total"],
+      ]),
+    );
   });
 });
