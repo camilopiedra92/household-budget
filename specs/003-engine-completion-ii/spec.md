@@ -135,7 +135,9 @@ fields.
      A reconciled transaction matches too, and stays reconciled (L-106).
      If the dates are 11 days apart, the two are not matched (boundary: L-106, observed 2026-12-20).
 4. **Given** a scheduled transaction whose next occurrence is the 5th, **When** an import of the same
-   amount dated the 7th arrives, **Then** the import matches that occurrence ([MATCH]).
+   amount dated the 7th arrives, **Then** the import matches that occurrence ([MATCH]). An occurrence
+   dated after today is not matched: the import arrives on its own and the schedule stays (L-123,
+   observed 2026-12-21, 5 days early, through the API and a file).
 5. **Given** an imported transaction, **When** it arrives, **Then** it awaits approval and already counts
    in every figure ([MATCH]: "it still impacts your plan"). It carries the category its row brings,
    else the payee's default category, else none (User Story 3; L-109, observed 2026-12-20).
@@ -149,7 +151,8 @@ fields.
 8. **Given** an unapproved import, **When** it is rejected, **Then** it is removed and its import id
    never imports into that account again. An approved transaction can be deleted but not rejected, and
    nothing returns to awaiting approval ([MATCH]), except an entered transaction an API row matches
-   (FR-004, L-106).
+   (FR-004, L-106). Rejecting such a pending match removes only the import and blocks its id: the entered
+   transaction stays as it was before the match (L-123, observed 2026-12-21).
 9. **Given** an approved transfer, **When** one side is approved, **Then** both sides are approved
    ([MATCH]).
 10. **Given** an account reconciled with its last reconciled transaction dated the 20th, **When** a file
@@ -510,7 +513,7 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   or not (L-106), in the
   same account, with the same amount, dated within 10 days either side, inclusive; among several,
   the closest date, then the earliest entered (Clarifications). That transaction may be
-  user-entered or a scheduled occurrence. The match:
+  user-entered or a scheduled occurrence dated today or before (L-123). The match:
   - keeps the bank's amount, and the entered payee, memo, date and category;
   - records the imported payee, and the import id: on the live row for a file row, on the matched
     partner alone for an API row, where it still makes a re-send a duplicate (L-122, observed
@@ -527,7 +530,8 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     amounts, keeping the bank's amount and the entered one's cleared state and approval (L-107);
   - unmatch any match, restoring both sides to how they were when matched;
   - approve;
-  - reject an unapproved transaction, which removes it and blocks its import id.
+  - reject an unapproved transaction, which removes it and blocks its import id; a pending match
+    gives up only its import, the entered transaction restored as before the match (L-123).
     Approving one side of a transfer MUST approve both. No approved transaction MUST return to
     awaiting approval, except an entered one an API row matches (FR-004). Unmatching MUST give the live
     transaction back the amount, cleared state and approval it had before the match, even where they

@@ -23,6 +23,7 @@ export function matchCandidates(
   row: StatementRow,
   facts: PlanFacts,
   accountId: string,
+  today: IsoDate,
 ): readonly MatchCandidate[] {
   const near = (date: IsoDate): boolean => Math.abs(daysBetween(row.date, date)) <= window;
   const entered: {
@@ -40,7 +41,15 @@ export function matchCandidates(
       id: transaction.id,
     }));
   const scheduled = facts.scheduledTransactions
-    .filter((s) => s.accountId === accountId && s.amount === row.amount && near(s.dateNext))
+    // An occurrence after today is not yet a transaction: an import of it arrives on its own
+    // (Lab L-123, observed 2026-12-21 through the API and a file, 5 days early).
+    .filter(
+      (s) =>
+        s.accountId === accountId &&
+        s.amount === row.amount &&
+        near(s.dateNext) &&
+        s.dateNext <= today,
+    )
     .map((schedule) => ({
       candidate: { kind: "scheduled", schedule, date: schedule.dateNext } as const,
       date: schedule.dateNext,

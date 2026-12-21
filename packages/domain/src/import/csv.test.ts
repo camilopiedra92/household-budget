@@ -37,6 +37,13 @@ describe("parseCsv", () => {
     ]);
   });
 
+  it("reads a minus-signed outflow as an inflow, as YNAB does (Lab L-123, review F7)", () => {
+    const file = "12/21/2026,CSV NEGATIVE OUT,,-4.44,\n";
+    expect(rows(utf8(file), { ...signed, outflow: 3, inflow: 4, header: false })).toEqual([
+      { date: "2026-12-21", amount: 4_440, payeeText: "CSV NEGATIVE OUT" },
+    ]);
+  });
+
   it("reads the first row as a transaction when there is no header row", () => {
     const file = "12/09/2026,KIOSK,,-1.50\n";
     expect(rows(utf8(file), { ...signed, header: false })).toEqual([

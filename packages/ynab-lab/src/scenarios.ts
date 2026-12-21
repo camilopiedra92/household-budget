@@ -2864,6 +2864,27 @@ export const webRecipes: readonly WebRecipe[] = [
         'YNAB drops some letter-and-digit words from file rows\' text ("T016 FILE GROCER" → "File Grocer"); ours keeps them (C-22)',
     },
   },
+  {
+    id: "L-123",
+    question:
+      "R4 (T017 review): an occurrence after today, rejecting a pending match, and a minus-signed CSV outflow",
+    steps: [
+      "In the Lab plan, through the API, a monthly schedule of −7.77 next 5 days ahead in T016 Import; an API row of −7.77 dated today with an import id",
+      "In the web app, File Import of a one-row OFX of −7.77 dated today",
+      "Reject an API row's pending match from its match menu; re-send the row through the API",
+      "File Import a CSV with Outflow and Inflow columns, one outflow written −4.44; read the preview, then cancel",
+    ],
+    readings: ["future occurrence", "reject a match", "signed outflow"],
+    hypothesis:
+      "the imports match the occurrence (R4); rejecting deletes the matched transaction; a signed outflow is an outflow",
+    expected: {
+      "future occurrence": "neither import matched it; the schedule stayed (YR-78)",
+      "reject a match":
+        "the import deleted and its id blocked, the entered transaction restored as before the match (YR-78)",
+      "signed outflow":
+        "an outflow of −4.44 previewed as an inflow of +4.44, as ours reads it (YR-78)",
+    },
+  },
 ];
 
 /**

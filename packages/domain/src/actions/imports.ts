@@ -310,6 +310,7 @@ function planImport(state: PlanState, input: ImportInput): Planned | ActionError
       { date: imported.date, amount: imported.amount, payeeText: row.payeeText },
       now,
       input.accountId,
+      now.today,
     );
     outcomes.push(candidate === undefined ? "created" : "matched");
     if (candidate === undefined) {
@@ -580,7 +581,7 @@ type RejectInput = z.infer<typeof rejectInput>;
 
 /**
  * Rejects transactions awaiting approval: each is deleted as deleteTransaction deletes, its import
- * id blocked ("Approving and Matching Transactions": "Once a transaction is rejected or deleted, it
+ * id blocked; a pending match gives up only its import, the entered transaction kept (L-123) ("Approving and Matching Transactions": "Once a transaction is rejected or deleted, it
  * won't import again"). Nothing approved is rejected; it is deleted instead (FR-005).
  */
 export const rejectTransactions = defineAction<PlanState, RejectInput>({
@@ -603,7 +604,19 @@ export const rejectTransactions = defineAction<PlanState, RejectInput>({
     for (const transactionId of input.transactionIds) {
       // A transfer's two sides rejected together: the first deletion took the second.
       if (!now.transactions.some((t) => t.id === transactionId)) continue;
-      const made = deleteTransaction.apply(now, { transactionId, blockedAt: input.blockedAt });
+      // A pending match is rejected by unmatching it and deleting the import it gives back: the
+      // entered transaction stays as it was before the match (Lab L-123, observed 2026-12-21).
+      const partner = now.matchedPartners.find((p) => p.transactionId === transactionId);
+      if (partner !== undefined) {
+        const unmatched = unmatchTransaction.apply(now, { transactionId });
+        now = applyChanges(now, unmatched);
+        changes.push(...unmatched);
+      }
+      const target = partner?.id ?? transactionId;
+      const made = deleteTransaction.apply(now, {
+        transactionId: target,
+        blockedAt: input.blockedAt,
+      });
       now = applyChanges(now, made);
       changes.push(...made);
     }

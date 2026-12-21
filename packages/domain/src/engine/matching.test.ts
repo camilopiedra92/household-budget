@@ -16,6 +16,8 @@ const ids = (candidates: readonly MatchCandidate[]): string[] =>
     c.kind === "transaction" ? c.transaction.id : `${c.schedule.id}@${c.date}`,
   );
 
+const today = isoDate("2026-12-21");
+
 describe("matchCandidates (R4)", () => {
   it("matches an entered transaction 10 days away, not 11 (US1-AS3, Lab L-106)", () => {
     const facts = planFacts("2026-11")
@@ -25,10 +27,9 @@ describe("matchCandidates (R4)", () => {
       .transaction("checking", "2026-12-25", -20_000, null, { id: "ten-after" })
       .transaction("checking", "2026-12-26", -20_000, null, { id: "eleven-after" })
       .build();
-    expect(ids(matchCandidates(row("2026-12-15", -20_000), facts, "checking")).sort()).toEqual([
-      "ten-after",
-      "ten-before",
-    ]);
+    expect(
+      ids(matchCandidates(row("2026-12-15", -20_000), facts, "checking", today)).sort(),
+    ).toEqual(["ten-after", "ten-before"]);
   });
 
   const schedule = (
@@ -59,9 +60,18 @@ describe("matchCandidates (R4)", () => {
         schedule("far", "2027-01-18", -900_000),
       ],
     };
-    expect(ids(matchCandidates(row("2026-12-15", -900_000), withSchedule, "checking"))).toEqual([
-      "rent@2026-12-18",
-    ]);
+    expect(
+      ids(matchCandidates(row("2026-12-15", -900_000), withSchedule, "checking", today)),
+    ).toEqual(["rent@2026-12-18"]);
+  });
+
+  it("never offers an occurrence dated after today (Lab L-123, review F4)", () => {
+    const facts = planFacts("2026-11").account("checking", "checking").build();
+    const withSchedule = {
+      ...facts,
+      scheduledTransactions: [schedule("bill", "2026-12-26", -7_770)],
+    };
+    expect(matchCandidates(row("2026-12-21", -7_770), withSchedule, "checking", today)).toEqual([]);
   });
 
   it("orders by the closest date, then the earliest entered (EC, R4)", () => {
@@ -72,7 +82,7 @@ describe("matchCandidates (R4)", () => {
       .transaction("checking", "2026-12-13", -5_000, null, { id: "0003-two-before" })
       .transaction("checking", "2026-12-12", -5_000, null, { id: "0001-three-before" })
       .build();
-    expect(ids(matchCandidates(row("2026-12-15", -5_000), facts, "checking"))).toEqual([
+    expect(ids(matchCandidates(row("2026-12-15", -5_000), facts, "checking", today))).toEqual([
       "0003-two-before",
       "0004-two-after",
       "0001-three-before",
@@ -93,10 +103,9 @@ describe("matchCandidates (R4)", () => {
         cleared: "reconciled",
       })
       .build();
-    expect(ids(matchCandidates(row("2026-12-15", -30_000), facts, "checking")).sort()).toEqual([
-      "reconciled",
-      "split",
-    ]);
+    expect(
+      ids(matchCandidates(row("2026-12-15", -30_000), facts, "checking", today)).sort(),
+    ).toEqual(["reconciled", "split"]);
   });
 
   it("never offers another account's transaction, an imported one or one already matched (EC)", () => {
@@ -114,6 +123,8 @@ describe("matchCandidates (R4)", () => {
       })
       .transaction("checking", "2026-12-16", -7_000, null, { id: "entered" })
       .build();
-    expect(ids(matchCandidates(row("2026-12-15", -7_000), facts, "checking"))).toEqual(["entered"]);
+    expect(ids(matchCandidates(row("2026-12-15", -7_000), facts, "checking", today))).toEqual([
+      "entered",
+    ]);
   });
 });

@@ -654,6 +654,23 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
     });
   });
 
+  it("rejecting a pending match keeps the entered transaction as it was and blocks the import (Lab L-123, review F5)", () => {
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .transaction(checking, "2026-12-08", -294_230, null, { id: uuid(70), memo: "mine" })
+      .build();
+    const before = stateOf(facts, "2026-12-21");
+    const matched = imported(before, input([{ importId: "bank-1", approved: true }]));
+    expect(matched.transactions[0]?.approved).toBe(false);
+    const after = apply(
+      matched,
+      runAction(rejectTransactions, matched, { transactionIds: [uuid(70)], blockedAt }),
+    );
+    expect(after.transactions).toEqual(before.transactions);
+    expect(after.matchedPartners).toEqual([]);
+    expect(after.blockedImportIds.map((b) => b.importId)).toEqual(["bank-1"]);
+  });
+
   it("refuses to reject an approved transaction (transaction.approved)", () => {
     const once = imported(base(), input([{ importId: "bank-1", approved: true }]));
     expect(
