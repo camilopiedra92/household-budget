@@ -114,7 +114,7 @@ describe("0015: an existing operation's place (research R10, T043 F2)", () => {
 });
 
 describe("0017: a Payee recorded before its renaming and categorisation settings (branch review F7)", () => {
-  it("gives each recorded prior the values 0012 and 0013 gave existing payees, and leaves the rest", async () => {
+  it("gives each recorded prior the values 0012 and 0013 gave existing payees, and leaves other types", async () => {
     const client = new PGlite();
     await apply(client, (f) => f < "0012");
     await client.exec("SET session_replication_role = replica");
@@ -145,7 +145,8 @@ describe("0017: a Payee recorded before its renaming and categorisation settings
           ...changes[0],
           prior: { ...old, renameOnImport: true, categorization: "history" },
         },
-        changes[1],
+        // An inserted row is recorded whole too, so it is filled as well (re-check R2).
+        { ...changes[1], row: { ...old, renameOnImport: true, categorization: "history" } },
         changes[2],
       ],
       [
@@ -156,6 +157,38 @@ describe("0017: a Payee recorded before its renaming and categorisation settings
           prior: { renameOnImport: false, categorization: "off" },
         },
       ],
+    ]);
+  });
+});
+
+describe("0017: a Payee row recorded whole before those settings, and shapes 0017 leaves alone", () => {
+  it("fills an inserted Payee row too, and leaves a prior that is not an object and changes that are not a list", async () => {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0017");
+    await client.exec("SET session_replication_role = replica");
+    const old = { id: uuid(2), planId: uuid(1), name: "Shop", kind: "standard" };
+    const changes = [
+      { op: "insert", type: "Payee", row: old },
+      { op: "update", type: "Payee", row: { id: uuid(2) }, prior: null },
+    ];
+    const insert = async (n: number, value: unknown) =>
+      client.query(
+        `insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence)
+         values ($1, $2, 'a', 'p', '{}', $3, '2026-12-01T10:00:00Z', $4)`,
+        [uuid(n), uuid(1), JSON.stringify(value), n],
+      );
+    await insert(1, changes);
+    await insert(2, { not: "a list" });
+    await apply(client, (f) => f.startsWith("0017"));
+    const { rows } = await client.query<{ changes: unknown }>(
+      "select changes from operations order by sequence",
+    );
+    expect(rows.map((r) => r.changes)).toEqual([
+      [
+        { ...changes[0], row: { ...old, renameOnImport: true, categorization: "history" } },
+        changes[1],
+      ],
+      { not: "a list" },
     ]);
   });
 });

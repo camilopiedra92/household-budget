@@ -1,25 +1,25 @@
--- Gives each Payee prior recorded before 0012 and 0013 the values those migrations gave the
--- payees table's existing rows (renameOnImport true, categorization history), so undo reads an
--- old operation's prior as a whole Payee (branch review F7). A key already recorded is kept.
+-- Gives each Payee recorded whole before 0012 and 0013 (a prior, or an inserted row) the values
+-- those migrations gave the payees table's existing rows (renameOnImport true, categorization
+-- history), so undo reads an old operation's Payee as a whole one (branch review F7, re-check
+-- R2). A key already recorded is kept. Only object rows in a list of changes are touched: the
+-- write path records nothing else (re-check R3).
 UPDATE "operations" AS o
 SET "changes" = (
   SELECT jsonb_agg(
     CASE
-      WHEN c->>'type' = 'Payee' AND c ? 'prior'
-        THEN jsonb_set(
-          c,
-          '{prior}',
-          '{"renameOnImport": true, "categorization": "history"}'::jsonb || (c->'prior')
-        )
+      WHEN jsonb_typeof(c) <> 'object' OR c->>'type' IS DISTINCT FROM 'Payee' THEN c
+      WHEN c->>'op' = 'insert' AND jsonb_typeof(c->'row') = 'object'
+        THEN jsonb_set(c, '{row}', '{"renameOnImport": true, "categorization": "history"}'::jsonb || (c->'row'))
+      WHEN c->>'op' <> 'insert' AND jsonb_typeof(c->'prior') = 'object'
+        THEN jsonb_set(c, '{prior}', '{"renameOnImport": true, "categorization": "history"}'::jsonb || (c->'prior'))
       ELSE c
     END
     ORDER BY i
   )
   FROM jsonb_array_elements(o."changes") WITH ORDINALITY AS e(c, i)
 )
-WHERE EXISTS (
-  SELECT 1 FROM jsonb_array_elements(o."changes") AS e(c)
-  WHERE c->>'type' = 'Payee'
-    AND c ? 'prior'
-    AND NOT (c->'prior' ? 'renameOnImport' AND c->'prior' ? 'categorization')
-);
+WHERE jsonb_typeof(o."changes") = 'array'
+  AND EXISTS (
+    SELECT 1 FROM jsonb_array_elements(o."changes") AS e(c)
+    WHERE jsonb_typeof(c) = 'object' AND c->>'type' = 'Payee'
+  );

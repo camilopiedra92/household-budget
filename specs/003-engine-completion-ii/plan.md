@@ -51,7 +51,7 @@ The decisions and the alternatives that lost are in [research.md](research.md).
 - No new dependency enters the workspace.
 
 **Storage**: Postgres (PGlite in tests and locally). Tables are derived from the ontology; each schema
-change is its own committed SQL migration (0012 to 0016), as built: squashing them would rewrite what
+change is its own committed SQL migration (0012 to 0017), as built: squashing them would rewrite what
 local databases already applied.
 
 **Testing**:
@@ -146,7 +146,7 @@ packages/domain/src/
     ├── payees.ts              # resolvePayee (rules, name, new), payeeSuggestions
     └── reports.ts             # incomeVsExpense, spendingBreakdown, spendingTrends, netWorth
 
-packages/store/                # derived tables; SQL migrations 0012-0016; Operation.groupId
+packages/store/                # derived tables; SQL migrations 0012-0017; Operation.groupId
 packages/ynab-migration/src/   # carry import fields, deleted partners, implied IS rules; reconcile them
 packages/ynab-lab/src/         # recipes L-106 onward (R12)
 docs/decisions/0009-*.md       # supersedes 0006's feature table (R14)
