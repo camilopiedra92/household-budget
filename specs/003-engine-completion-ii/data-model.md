@@ -88,10 +88,11 @@ group, created the first time a card transaction uses it (L-110).
 
 ### Operation (new field)
 
-| Field     | Type         | Rule                                                                                                                                                                                    |
-| --------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `groupId` | id, optional | Shared by the Operations of one bulk step, plan reset or account replacement, so they undo as one (R9, R10). A Fresh Start shares one too, for the audit, but is not undoable (FR-018). |
-| `undoes`  | id, optional | The operation or group this Operation reversed.                                                                                                                                         |
+| Field      | Type              | Rule                                                                                                                                                                                    |
+| ---------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `groupId`  | id, optional      | Shared by the Operations of one bulk step, plan reset or account replacement, so they undo as one (R9, R10). A Fresh Start shares one too, for the audit, but is not undoable (FR-018). |
+| `undoes`   | id, optional      | The operation or group this Operation reversed.                                                                                                                                         |
+| `sequence` | integer, optional | Its place among the plan's Operations, 1 up, set under the plan's lock: the order undo takes a group back in (R10). Unique per plan.                                                    |
 
 ### Account (new field, rules changed)
 

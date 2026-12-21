@@ -486,20 +486,30 @@ export const objectTypes = {
       key: ["planId", "month"],
     },
   ),
-  Operation: objectType("Operation", {
-    id: f.id(),
-    /** None for an Action on no plan, such as createPerson. */
-    planId: optional(f.ref("Plan")),
-    action: f.text(),
-    actor: f.text(),
-    input: f.json(z.unknown()),
-    changes: f.json(z.unknown()),
-    appliedAt: f.timestamp(),
-    /** Shared by the Operations of one bulk step, so they undo as one (R9, R10). */
-    groupId: optional(f.id()),
-    /** The operation or group this Operation reversed (R10). */
-    undoes: optional(f.id()),
-  }),
+  Operation: objectType(
+    "Operation",
+    {
+      id: f.id(),
+      /** None for an Action on no plan, such as createPerson. */
+      planId: optional(f.ref("Plan")),
+      action: f.text(),
+      actor: f.text(),
+      input: f.json(z.unknown()),
+      changes: f.json(z.unknown()),
+      appliedAt: f.timestamp(),
+      /** Shared by the Operations of one bulk step, so they undo as one (R9, R10). */
+      groupId: optional(f.id()),
+      /** The operation or group this Operation reversed (R10). */
+      undoes: optional(f.id()),
+      /**
+       * Its place among the plan's Operations, 1 up, assigned under the plan's lock: the order an
+       * undo takes a group back in, which appliedAt's clock cannot give within one batch (R10).
+       * None for an Action on no plan, and for Operations recorded before it existed.
+       */
+      sequence: optional(f.int()),
+    },
+    { unique: [{ fields: ["planId", "sequence"] }] },
+  ),
   MigrationSource: objectType(
     "MigrationSource",
     {

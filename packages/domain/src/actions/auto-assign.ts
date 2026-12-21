@@ -184,6 +184,16 @@ type UndoInput = z.infer<typeof undoInput>;
 const movementsOf = (state: PlanState, groupId: string) =>
   state.moneyMovements.filter((m) => m.groupId === groupId);
 
+/** The auto-assign group a step's changes recorded, if they recorded one: what undoAutoAssign takes back. */
+export function autoAssignGroupOf(state: PlanState, changes: readonly FactChange[]): string | null {
+  for (const c of changes) {
+    if (c.op !== "insert" || c.type !== "MoneyMovementGroup") continue;
+    const group = movementsOf(state, c.row.id);
+    if (group.length > 0 && group.every((m) => autoAssignSources.has(m.source))) return c.row.id;
+  }
+  return null;
+}
+
 /** The category an auto-assign movement moved money to or from; Ready to Assign is the other side. */
 function categoryOf(m: RowOf<"MoneyMovement">): string {
   const categoryId = m.toCategoryId ?? m.fromCategoryId;

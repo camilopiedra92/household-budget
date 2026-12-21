@@ -8,12 +8,15 @@ import {
   isoDate,
   type PlanFacts,
   type PlanState,
+  type RecordedChange,
+  type RecordedOperation,
   type RowOf,
+  type UndoState,
 } from "@ynab-v2/domain";
-import { eq, getTableColumns, inArray } from "drizzle-orm";
+import { asc, eq, getTableColumns, inArray, or } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import type { Database, Envelope, StateLoader, Transaction } from "./apply.ts";
-import { tables } from "./schema.ts";
+import { operations, tables } from "./schema.ts";
 
 function column(table: PgTable, name: string): AnyPgColumn {
   const found = getTableColumns(table)[name];
@@ -146,6 +149,66 @@ export function planStateLoader(clock: () => Date): StateLoader<PlanState> {
       today: isoDate(todayIn(stored.plan.timeZone, clock())),
       actor: envelope.actor,
     };
+  };
+}
+
+/**
+ * What undo and redo run on: the plan, and the operations its target names, an operation or a
+ * group, with every operation that reversed one of them, and so on, in the order applied (R10).
+ * Each recorded prior passes back through its type's schema, as every stored row does.
+ */
+export function undoStateLoader(clock: () => Date): StateLoader<UndoState> {
+  const planState = planStateLoader(clock);
+  return async (tx: Transaction, envelope: Envelope): Promise<UndoState> => {
+    const state = await planState(tx, envelope);
+    const { target } = envelope.input as { target?: unknown };
+    if (typeof target !== "string") return { ...state, history: [] };
+    const found = new Map<string, StoredOperation>();
+    const read = async (where: ReturnType<typeof or>) => {
+      const rows = (await tx
+        .select()
+        .from(operations)
+        .where(where)
+        .orderBy(asc(column(operations, "sequence")))) as Record<string, unknown>[];
+      const fresh = rows
+        .map(asOperation)
+        .filter((o) => o.planId === state.plan.id && !found.has(o.id));
+      for (const op of fresh) found.set(op.id, op);
+      return fresh.map((o) => o.id);
+    };
+    let frontier = [
+      target,
+      ...(await read(
+        or(eq(column(operations, "id"), target), eq(column(operations, "groupId"), target)),
+      )),
+    ];
+    while (frontier.length > 0) {
+      frontier = await read(inArray(column(operations, "undoes"), frontier));
+    }
+    const history = [...found.values()].sort((a, b) => a.sequence - b.sequence);
+    return { ...state, history };
+  };
+}
+
+type StoredOperation = RecordedOperation & { planId: string | null; sequence: number };
+
+/** A stored Operation as undo reads it, each prior row parsed as its type. */
+function asOperation(row: Record<string, unknown>): StoredOperation {
+  const changes = (row["changes"] as RecordedChange[]).map((c): RecordedChange => {
+    if (c.prior === undefined) return c;
+    const prior = schemaOf(c.type).parse(normaliseTimestamps(c.type, c.prior));
+    return { ...c, prior };
+  });
+  return {
+    id: row["id"] as string,
+    planId: row["planId"] as string | null,
+    action: row["action"] as string,
+    actor: row["actor"] as string,
+    groupId: (row["groupId"] as string | null) ?? null,
+    undoes: (row["undoes"] as string | null) ?? null,
+    // Recorded before sequence existed: before every numbered one.
+    sequence: (row["sequence"] as number | null) ?? 0,
+    changes,
   };
 }
 

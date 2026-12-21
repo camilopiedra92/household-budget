@@ -31,6 +31,28 @@ type Row = Record<string, unknown>;
 const sameKey = (type: ObjectTypeName, a: Row, b: Row): boolean =>
   objectTypes[type].key.every((field) => a[field] === b[field]);
 
+/** Every row of a plan-scoped type: none for a type no plan holds as a list. */
+export function rowsOf(state: PlanContents, type: ObjectTypeName): readonly Row[] {
+  if (type === "Plan") return [state.plan];
+  if (type === "MigrationSource")
+    return state.migrationSource === null ? [] : [state.migrationSource];
+  if (type === "Person" || type === "Operation") return [];
+  return state[collections[type]];
+}
+
+/** The row of a type whose key fields match, or undefined: what a change keyed so would touch. */
+export function rowAt(
+  state: PlanContents,
+  type: ObjectTypeName,
+  key: Readonly<Record<string, unknown>>,
+): Row | undefined {
+  if (type === "Plan") return state.plan;
+  if (type === "MigrationSource") return state.migrationSource ?? undefined;
+  if (type === "Person" || type === "Operation") return undefined;
+  const rows = state[collections[type]] as unknown as Row[];
+  return rows.find((r) => sameKey(type, r, key));
+}
+
 /**
  * A plan after an Action's changes, as the store would hold it once they are written, so a
  * batch need not read the plan back after each Action. Each change finds its row by key:

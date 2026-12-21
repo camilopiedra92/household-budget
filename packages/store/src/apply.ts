@@ -5,8 +5,9 @@ import {
   type ActionError,
   type FactChange,
   type ObjectTypeName,
+  type RecordedChange,
 } from "@ynab-v2/domain";
-import { and, eq, getTableColumns, sql, type SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, max, sql, type SQL } from "drizzle-orm";
 import type { PgliteDatabase } from "drizzle-orm/pglite";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { keepCurrent } from "./load.ts";
@@ -27,11 +28,8 @@ export interface Envelope {
   readonly groupId?: string;
 }
 
-/** A fact change as applied, with the full prior row of anything updated or deleted (FR-021). */
-export type AppliedChange = FactChange & { readonly prior?: Record<string, unknown> };
-
 export type ApplyResult =
-  | { readonly ok: true; readonly operationId: string; readonly changes: readonly AppliedChange[] }
+  | { readonly ok: true; readonly operationId: string; readonly changes: readonly RecordedChange[] }
   | { readonly ok: false; readonly operationId: string; readonly error: ActionError };
 
 export type BatchResult =
@@ -69,7 +67,7 @@ function keyCondition(type: ObjectTypeName, values: Readonly<Record<string, unkn
   return condition;
 }
 
-async function applyChange(tx: Transaction, change: FactChange): Promise<AppliedChange> {
+async function applyChange(tx: Transaction, change: FactChange): Promise<RecordedChange> {
   const table = tables[change.type];
   if (change.op === "insert") {
     await tx.insert(table).values(change.row);
@@ -118,6 +116,15 @@ function canonical(value: unknown): string {
   );
 }
 
+/** The plan's next Operation number: read under the plan's lock, so no two writes share one. */
+async function nextSequence(tx: Transaction, planId: string): Promise<number> {
+  const [row] = await tx
+    .select({ last: max(column(operations, "sequence")) })
+    .from(operations)
+    .where(eq(column(operations, "planId"), planId));
+  return Number(row?.last ?? 0) + 1;
+}
+
 async function applyOne<S, I>(
   tx: Transaction,
   action: Action<S, I>,
@@ -148,7 +155,7 @@ async function applyOne<S, I>(
     action: string;
     actor: string;
     input: unknown;
-    changes: AppliedChange[];
+    changes: RecordedChange[];
     groupId: string | null;
   }[];
   if (earlier !== undefined) {
@@ -172,7 +179,7 @@ async function applyOne<S, I>(
   const state = await load(tx, envelope);
   const result = runAction(action, state, envelope.input);
   if (!result.ok) throw new Refused(index, result.error);
-  const applied: AppliedChange[] = [];
+  const applied: RecordedChange[] = [];
   for (const change of result.changes) {
     try {
       applied.push(await applyChange(tx, change));
@@ -188,6 +195,8 @@ async function applyOne<S, I>(
   }
   keepCurrent(tx, envelope.planId, result.changes);
   await tx.insert(operations).values({
+    sequence: envelope.planId === null ? null : await nextSequence(tx, envelope.planId),
+    undoes: result.undoes ?? null,
     id: envelope.operationId,
     planId: envelope.planId,
     action: action.name,

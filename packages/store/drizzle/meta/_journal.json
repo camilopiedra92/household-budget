@@ -99,6 +99,13 @@
       "when": 1797865241964,
       "tag": "0013_payee_categorization",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797871419534,
+      "tag": "0014_operation_sequence",
+      "breakpoints": true
     }
   ]
 }
