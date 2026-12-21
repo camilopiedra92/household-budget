@@ -625,7 +625,7 @@ describe("matchTransactions and unmatchTransaction (FR-005, R4)", () => {
     ).toMatchObject({ ok: false, error: { code: "match.taken" } });
   });
 
-  it("refuses a split or transfer entered side whose amount the bank's would change (input.invalid, review F2)", () => {
+  it("refuses a split entered side whose amount the bank's would change, as YNAB does (input.invalid, review F2, Lab L-132)", () => {
     const state = apart();
     const split: PlanState = {
       ...state,
@@ -640,22 +640,56 @@ describe("matchTransactions and unmatchTransaction (FR-005, R4)", () => {
         memo: null,
       })),
     };
-    const transfer: PlanState = {
-      ...state,
-      transactions: state.transactions.map((t) =>
-        t.id === enteredId
-          ? { ...t, transferAccountId: savings, transferTransactionId: uuid(71) }
-          : t,
-      ),
-    };
-    for (const sides of [split, transfer]) {
-      expect(
-        runAction(matchTransactions, sides, {
-          importedTransactionId: uuid(100),
-          enteredTransactionId: enteredId,
-        }),
-      ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
-    }
+    expect(
+      runAction(matchTransactions, split, {
+        importedTransactionId: uuid(100),
+        enteredTransactionId: enteredId,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+  });
+
+  it("matches a transfer by hand at the bank's amount, its other side moving with it (Lab L-132)", () => {
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .account(savings, "savings")
+      .build();
+    const transferPayee = (id: string, account: string) => ({
+      id,
+      planId: facts.plan.id,
+      name: `Transfer : ${account}`,
+      transferAccountId: account,
+      hidden: false,
+      kind: "standard" as const,
+      renameOnImport: true,
+      categorization: "history" as const,
+      defaultCategoryId: null,
+    });
+    const start = stateOf(
+      { ...facts, payees: [transferPayee(uuid(21), checking), transferPayee(uuid(22), savings)] },
+      "2026-12-21",
+    );
+    const entered = run(recordTransaction, start, {
+      transactionId: uuid(70),
+      accountId: checking,
+      date: "2026-12-01",
+      amount: -30_000,
+      transferAccountId: savings,
+      transferTransactionId: uuid(71),
+      cleared: "uncleared",
+      approved: true,
+    });
+    const apartRows = imported(entered, input([{ date: "2026-12-20", amount: -31_000 }]));
+    const matched = run(matchTransactions, apartRows, {
+      importedTransactionId: uuid(100),
+      enteredTransactionId: uuid(70),
+    });
+    const amountOf = (state: PlanState, id: string) =>
+      state.transactions.find((t) => t.id === id)?.amount;
+    expect([amountOf(matched, uuid(70)), amountOf(matched, uuid(71))]).toEqual([-31_000, 31_000]);
+    const unmatched = run(unmatchTransaction, matched, { transactionId: uuid(70) });
+    expect([amountOf(unmatched, uuid(70)), amountOf(unmatched, uuid(71))]).toEqual([
+      -30_000, 30_000,
+    ]);
   });
 
   it("refuses a split or transfer import by hand, and unmatching what is not matched (input.invalid)", () => {
@@ -894,6 +928,64 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
       matchedTransactionId: null,
     });
     expect(after.subtransactions.map((p) => p.amount)).toEqual([-10_000, -30_000]);
+  });
+
+  it("refuses a hand match of a split part's other side at another amount, as its split sets it (branch review 3)", () => {
+    const savings = uuid(9);
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .account(savings, "savings")
+      .categoryNamed(food)
+      .build();
+    const transferPayee = (id: string, account: string) => ({
+      id,
+      planId: facts.plan.id,
+      name: `Transfer : ${account}`,
+      transferAccountId: account,
+      hidden: false,
+      kind: "standard" as const,
+      renameOnImport: true,
+      categorization: "history" as const,
+      defaultCategoryId: null,
+    });
+    const start = stateOf(
+      { ...facts, payees: [transferPayee(uuid(21), checking), transferPayee(uuid(22), savings)] },
+      "2026-12-21",
+    );
+    const applied = (state: PlanState, result: ActionResult) => {
+      if (!result.ok) throw new Error(result.error.message);
+      return applyChanges(state, result.changes);
+    };
+    const split = applied(
+      start,
+      runAction(recordTransaction, start, {
+        transactionId: uuid(40),
+        accountId: checking,
+        date: "2026-12-08",
+        amount: -30_000,
+        cleared: "uncleared",
+        approved: true,
+        subtransactions: [
+          { subtransactionId: uuid(42), amount: -20_000, categoryId: food },
+          {
+            subtransactionId: uuid(43),
+            amount: -10_000,
+            transferAccountId: savings,
+            transferTransactionId: uuid(41),
+          },
+        ],
+      }),
+    );
+    const apart = imported(
+      split,
+      input([{ importId: "bank-2", amount: 11_000 }], { accountId: savings }),
+    );
+    expect(
+      runAction(matchTransactions, apart, {
+        importedTransactionId: uuid(100),
+        enteredTransactionId: uuid(41),
+      }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
   });
 
   it("unmatching or rejecting a split part's other side keeps the amount its split gave it (review F2)", () => {
@@ -1290,5 +1382,102 @@ describe("a match's partner kept in step with the plan (branch review F2, F3)", 
       runAction(moveTransactions, state, { transactionIds: [uuid(70)], toAccountId: tracking }),
     );
     expect(reimport(moved)).toMatchObject({ accountId: tracking, categoryId: null });
+  });
+});
+
+describe("a hand match at another amount (branch review of the owner's list)", () => {
+  const mortgage = uuid(5);
+  const grocer = uuid(30);
+  const payeeRow = (id: string, name: string, transferAccountId: string | null = null) => ({
+    id,
+    planId: "plan",
+    name,
+    transferAccountId,
+    hidden: false,
+    kind: "standard" as const,
+    renameOnImport: true,
+    categorization: "history" as const,
+    defaultCategoryId: null,
+  });
+  const step = <I>(
+    action: Parameters<typeof runAction<PlanState, I>>[0],
+    state: PlanState,
+    raw: unknown,
+  ) => {
+    const result = runAction(action, state, raw);
+    if (!result.ok) throw new Error(result.error.message);
+    return applyChanges(state, result.changes);
+  };
+
+  it("leaves the payee's default as it was, as a match at the same amount does (F2)", () => {
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .categoryNamed(food)
+      .categoryNamed(home)
+      .build();
+    let state = stateOf({ ...facts, payees: [payeeRow(grocer, "Grocer")] }, "2026-12-21");
+    for (const [id, date, amount, categoryId] of [
+      [uuid(70), "2026-12-01", -30_000, food],
+      [uuid(71), "2026-12-02", -20_000, home],
+    ] as const) {
+      state = step(recordTransaction, state, {
+        transactionId: id,
+        accountId: checking,
+        date,
+        amount,
+        payeeId: grocer,
+        categoryId,
+        cleared: "uncleared",
+        approved: true,
+      });
+    }
+    const apart = imported(
+      state,
+      input([{ date: "2026-12-20", amount: -31_000, payeeText: "ZZZ" }]),
+    );
+    const matched = step(matchTransactions, apart, {
+      importedTransactionId: uuid(100),
+      enteredTransactionId: uuid(70),
+    });
+    expect(matched.payees.find((p) => p.id === grocer)?.defaultCategoryId).toBe(home);
+  });
+
+  it("gives a loan side the debt type of the bank's amount, as an edit does (F1)", () => {
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .account(mortgage, "mortgage")
+      .build();
+    const start = stateOf(
+      {
+        ...facts,
+        payees: [
+          payeeRow(uuid(21), "Transfer : Checking", checking),
+          payeeRow(uuid(22), "Transfer : Mortgage", mortgage),
+        ],
+      },
+      "2026-12-21",
+    );
+    const entered = step(recordTransaction, start, {
+      transactionId: uuid(70),
+      accountId: mortgage,
+      date: "2026-12-01",
+      amount: 30_000,
+      transferAccountId: checking,
+      transferTransactionId: uuid(71),
+      cleared: "uncleared",
+      approved: true,
+    });
+    const edited = step(updateTransaction, entered, { transactionId: uuid(70), amount: -5_000 });
+    const apart = imported(
+      entered,
+      input([{ date: "2026-12-20", amount: -5_000, payeeText: "ZZZ" }], { accountId: mortgage }),
+    );
+    const matched = step(matchTransactions, apart, {
+      importedTransactionId: uuid(100),
+      enteredTransactionId: uuid(70),
+    });
+    const debt = (s: PlanState) =>
+      s.transactions.find((t) => t.id === uuid(70))?.debtTransactionType;
+    expect(debt(matched)).toBe(debt(edited));
   });
 });

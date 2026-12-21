@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
-import type { PlanState } from "../ontology/objects.ts";
+import type { PlanState, RowOf } from "../ontology/objects.ts";
 import { money } from "../money/money.ts";
 import { isoDate } from "../time/time.ts";
 import { createAccount } from "./accounts.ts";
@@ -18,7 +18,7 @@ import {
 } from "./payees.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { deleteCategory } from "./categories.ts";
-import { importTransactions } from "./imports.ts";
+import { approveTransactions, importTransactions } from "./imports.ts";
 import { recordTransaction, updateTransaction } from "./transactions.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -325,6 +325,43 @@ describe("correcting an imported payee writes its IS rule (US3-AS1, FR-011, rese
     expect(twice.payeeRenameRules).toMatchObject([{ id: uuid(50), payeeId: shop, operator: "is" }]);
   });
 
+  it("gives a new rule's payee to the text's other unapproved imports still under the old payee, and a moved rule to none (Lab L-134)", () => {
+    const state = imported();
+    const text = {
+      importPayeeName: "Amzn Mktp Us*2k4",
+      importPayeeNameOriginal: "AMZN MKTP US*2K4",
+    };
+    const first = state.transactions.find((t) => t.id === tx);
+    if (first === undefined) throw new Error("no imported transaction");
+    const sibling = (id: string, extra: Partial<RowOf<"Transaction">>) => ({
+      ...first,
+      id,
+      approved: false,
+      importId: `YNAB:-1:2026-12-1${id.slice(-1)}:1`,
+      ...text,
+      ...extra,
+    });
+    const withSiblings: PlanState = {
+      ...state,
+      transactions: [
+        ...state.transactions.map((t) => (t.id === tx ? { ...t, approved: false } : t)),
+        sibling(uuid(42), {}),
+        sibling(uuid(43), { approved: true }),
+        sibling(uuid(44), { payeeId: shop }),
+      ],
+    };
+    const payeeOf = (s: PlanState, id: string) => s.transactions.find((t) => t.id === id)?.payeeId;
+    const once = corrected(withSiblings, { payeeId: payee, renameRuleId: uuid(50) });
+    expect([uuid(42), uuid(43), uuid(44), uuid(41)].map((id) => payeeOf(once, id))).toEqual([
+      payee,
+      bank,
+      shop,
+      bank,
+    ]);
+    const twice = corrected(once, { payeeId: shop, renameRuleId: uuid(51) });
+    expect(payeeOf(twice, uuid(42))).toBe(payee);
+  });
+
   it("writes none for a manual transaction or no payee", () => {
     const state = imported();
     const manual = runAction(updateTransaction, state, { transactionId: uuid(41), payeeId: payee });
@@ -622,6 +659,14 @@ describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () 
   const defaultOf = (state: PlanState) =>
     state.payees.find((p) => p.id === grocer)?.defaultCategoryId;
 
+  it("is left by an unapproved entry, and set by it once approved (Lab L-133)", () => {
+    const once = entered(start(), { categoryId: food });
+    const pending = entered(once, { transactionId: uuid(140), categoryId: home, approved: false });
+    expect(defaultOf(pending)).toBe(food);
+    const approval = runAction(approveTransactions, pending, { transactionIds: [uuid(140)] });
+    expect(approval.ok && defaultOf(applyChanges(pending, approval.changes))).toBe(home);
+  });
+
   it("follows the transaction entered last with a category, whatever its date", () => {
     const later = entered(start(), { date: "2026-12-10", categoryId: food });
     expect(defaultOf(entered(later, { date: "2026-12-01", categoryId: home }))).toBe(home);
@@ -682,8 +727,10 @@ describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () 
     expect(after.transactions.find((t) => t.id === uuid(171))?.categoryId).toBe(food);
   });
 
-  it("takes the last of several written by one Action, as an import's rows in order", () => {
-    const result = runAction(importTransactions, start(), {
+  it("is left by an import's categorised rows, whose later rows take the default from before it (Lab L-133)", () => {
+    const fresh = start();
+    const before = defaultOf(fresh);
+    const two = runAction(importTransactions, fresh, {
       accountId: checking,
       includeBeforeReconciled: false,
       rows: [
@@ -698,10 +745,7 @@ describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () 
         ...row,
       })),
     });
-    expect(result.ok && defaultOf(applyChanges(start(), result.changes))).toBe(home);
-  });
-
-  it("fills an import's later row from the default an earlier row wrote (review F3)", () => {
+    expect(two.ok && defaultOf(applyChanges(fresh, two.changes))).toBe(before);
     const once = entered(start(), { categoryId: food });
     const result = runAction(importTransactions, once, {
       accountId: checking,
@@ -712,14 +756,14 @@ describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () 
         payeeId: uuid(198),
         date: "2026-12-12",
         payeeText: "Grocer",
-        importId: `api-f3-${String(i)}`,
+        importId: `api-l133-${String(i)}`,
         ...row,
       })),
     });
     if (!result.ok) throw new Error(result.error.message);
     const after = applyChanges(once, result.changes);
-    expect(after.transactions.find((t) => t.id === uuid(197))?.categoryId).toBe(home);
-    expect(defaultOf(after)).toBe(home);
+    expect(after.transactions.find((t) => t.id === uuid(197))?.categoryId).toBe(food);
+    expect(defaultOf(after)).toBe(food);
   });
 
   it("keeps a chosen category through later entries, and after returning to history until the next", () => {

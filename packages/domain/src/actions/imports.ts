@@ -15,6 +15,7 @@ import {
   deleteTransaction,
   oneUpdatePerRow,
   transactionChanges,
+  transactionEdit,
   updateTransaction,
   type TransactionInput,
 } from "./transactions.ts";
@@ -170,6 +171,7 @@ function matchChanges(
   imported: RowOf<"Transaction">,
   entered: RowOf<"Transaction">,
   settled: Settled,
+  before: RowOf<"Transaction"> = entered,
 ): FactChange[] {
   return [
     {
@@ -207,9 +209,9 @@ function matchChanges(
           importPayeeNameOriginal: imported.importPayeeNameOriginal,
         },
         enteredBefore: {
-          amount: entered.amount,
-          cleared: entered.cleared,
-          approved: entered.approved,
+          amount: before.amount,
+          cleared: before.cleared,
+          approved: before.approved,
         },
       },
     },
@@ -259,8 +261,9 @@ function planImport(state: PlanState, input: ImportInput): Planned | ActionError
   let now = state;
   const changes: FactChange[] = [];
   const outcomes: RowOutcome[] = [];
-  // Each step's default-category upkeep is taken with it, so a later row reads the default an
-  // earlier one wrote, the rows taken in order (FR-013; US3 review F3).
+  // Each step's default-category upkeep is taken with it, the rows in order (FR-013). A row
+  // awaiting approval sets no default, so a later row takes the one from before the import until
+  // the row is approved (Lab L-133).
   const take = (made: readonly FactChange[]) => {
     const kept = withDefaultUpkeep(now, made);
     now = applyChanges(now, kept);
@@ -408,19 +411,38 @@ function matching(
       message: "a split or transfer import is matched as it arrived, not by hand",
     };
   }
-  // The bank's amount replaces the entered one, which a split's parts or a transfer's pair would
-  // no longer match: such a side is matched only at its own amount (ours; owner's list).
+  // The bank's amount replaces the entered one. A split's parts would no longer add up, so YNAB
+  // asks for the split's amount to be changed first, as do we; so does a split part's other side,
+  // whose amount its split sets. A whole transfer takes it, its other side moving with it (Lab
+  // L-132, observed 2026-12-21).
   if (
     imported.amount !== entered.amount &&
-    (entered.transferAccountId !== null ||
-      state.subtransactions.some((p) => p.transactionId === entered.id))
+    state.subtransactions.some(
+      (p) => p.transactionId === entered.id || p.transferTransactionId === entered.id,
+    )
   ) {
     return {
       code: "input.invalid",
-      message: "a split or transfer is matched by hand only to an import of its own amount",
+      message: "a split is matched by hand only to an import of its own amount",
     };
   }
   return { imported, entered };
+}
+
+/**
+ * The entered side's amount set to the bank's as an edit, so a transfer's other side moves and a
+ * loan side takes the debt type its new sign implies; the payee's default stays as it was, as in a
+ * match at the same amount. Its preconditions are the edit's.
+ */
+function bankAmount(
+  state: PlanState,
+  imported: RowOf<"Transaction">,
+  entered: RowOf<"Transaction">,
+): FactChange[] | ActionError {
+  if (imported.amount === entered.amount) return [];
+  const edit = { transactionId: entered.id, amount: imported.amount };
+  const refused = updateTransaction.preconditions(state, edit);
+  return refused ?? transactionEdit(state, edit);
 }
 
 /**
@@ -433,20 +455,31 @@ export const matchTransactions = defineAction<PlanState, MatchInput>({
   input: matchInput,
   preconditions: (state, input) => {
     const sides = matching(state, input);
-    return "code" in sides ? sides : null;
+    if ("code" in sides) return sides;
+    const moved = bankAmount(state, sides.imported, sides.entered);
+    return "code" in moved ? moved : null;
   },
   apply: (state, input) => {
     const sides = matching(state, input);
     if ("code" in sides) throw new Error(sides.message);
     const { imported, entered } = sides;
-    return [
+    const moved = bankAmount(state, imported, entered);
+    if ("code" in moved) throw new Error(moved.message);
+    // The match folds into the row as the edit left it; the partner keeps what it was before.
+    const edited = applyChanges(state, moved).transactions.find((t) => t.id === entered.id);
+    if (edited === undefined) throw new Error("the entered transaction was not kept");
+    // The import goes first: the live row takes its id, unique per account.
+    return oneUpdatePerRow([
       { op: "delete", type: "Transaction", key: { id: imported.id } },
-      ...matchChanges(state, imported, entered, {
-        cleared: entered.cleared,
-        approved: entered.approved,
-        showsImportId: true,
-      }),
-    ];
+      ...moved,
+      ...matchChanges(
+        state,
+        imported,
+        edited,
+        { cleared: entered.cleared, approved: entered.approved, showsImportId: true },
+        entered,
+      ),
+    ]);
   },
 });
 
@@ -626,9 +659,13 @@ export const approveTransactions = defineAction<PlanState, IdsInput>({
       if (given.has(p.transactionId) && p.transferTransactionId !== null)
         sides.add(p.transferTransactionId);
     }
-    return state.transactions
-      .filter((t) => sides.has(t.id) && !t.approved)
-      .map((t) => ({ op: "update", type: "Transaction", row: { ...t, approved: true } }));
+    // Approval is what lets a transaction set its payee's default category (Lab L-133).
+    return withDefaultUpkeep(
+      state,
+      state.transactions
+        .filter((t) => sides.has(t.id) && !t.approved)
+        .map((t) => ({ op: "update", type: "Transaction", row: { ...t, approved: true } })),
+    );
   },
 });
 

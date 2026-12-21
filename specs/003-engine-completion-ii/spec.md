@@ -147,7 +147,9 @@ fields.
    when matched (research R4; L-107, observed 2026-12-20).
 7. **Given** an imported transaction and an entered one in the same account, with different amounts and
    dates far apart, **When** a member matches them by hand, **Then** they match, and the bank's amount is
-   kept ([MATCH]).
+   kept ([MATCH]): a transfer's other side moves with it, a reconciled entry stays reconciled, and a
+   split, or a split part's other side, is refused until its amount is changed (L-131, L-132, observed
+   2026-12-21).
 8. **Given** an unapproved import, **When** it is rejected, **Then** it is removed and its import id
    never imports into that account again. An approved transaction can be deleted but not rejected, and
    no import step returns it to awaiting approval ([MATCH]), except an entered transaction an API row
@@ -604,7 +606,9 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     first in folded order, then, among identical rules on different payees, the one on the payee created
     most recently (L-108, YR-65).
     Correcting an imported transaction's payee MUST create or update an IS rule. Rules MUST apply only to
-    later imports. ([RENAME])
+    later imports, but for one a correction creates: it also gives its payee to the text's other
+    unapproved imports still under the corrected one's old payee; moving the rule renames none (L-134).
+    ([RENAME])
 - **FR-012**: A household member MUST be able to:
   - turn renaming off for an imported text, which makes it a payee of its own whose renaming is off;
   - combine payees, moving every transaction, schedule and renaming rule to the kept name; a rule identical to one the kept payee holds is kept once, where YNAB lists it twice (L-108; kept ours, YR-82);
@@ -615,7 +619,7 @@ approval state equals YNAB's. Check that re-sending any already imported transac
 - **FR-013**: Each payee MUST carry a categorisation setting, as YNAB's Manage Payees offers (L-109):
   - **history** (the default): its default category is the category of its transaction last entered or
     edited with one, whatever that transaction's date; Ready to Assign counts, a split does not change
-    it, nor does an uncategorised one;
+    it, nor does an uncategorised one, nor one awaiting approval until it is approved (L-133);
   - **chosen**: a category the member picks, which later entries and edits do not change; returning to
     history keeps it until the next entry or edit;
   - **off**: no default.

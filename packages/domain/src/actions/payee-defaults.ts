@@ -26,7 +26,8 @@ export function defaultCategoryOf(
  * `history`, each transaction an Action creates or edits with a category, Ready to Assign included,
  * makes that category its payee's default, whatever its date, the last one written winning (Lab
  * L-109: a transaction entered last but dated earliest set it). A split, whose parent carries no
- * category, an uncategorised transaction, and a payee under `chosen` or `off` leave it as it is.
+ * category, an uncategorised or unapproved transaction, and a payee under `chosen` or `off` leave it
+ * as it is.
  */
 export function withDefaultUpkeep(state: PlanState, changes: readonly FactChange[]): FactChange[] {
   // Read from the changes and the state, never by applying them: a change the store will refuse,
@@ -53,7 +54,9 @@ export function withDefaultUpkeep(state: PlanState, changes: readonly FactChange
   );
   const latest = new Map<string, string>();
   for (const t of rows.values()) {
-    if (t.payeeId == null || t.categoryId == null) continue;
+    // Only an approved transaction sets it: an import awaiting approval does not, its approval does
+    // (Lab L-133, observed 2026-12-21).
+    if (t.payeeId == null || t.categoryId == null || t.approved !== true) continue;
     if (uncategorized.has(t.categoryId)) continue;
     latest.set(t.payeeId, t.categoryId);
   }

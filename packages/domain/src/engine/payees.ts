@@ -59,8 +59,8 @@ export function resolvePayee(
 /**
  * The other categories the plan offers with a payee, beside its default: up to five distinct ones
  * its transactions used, Ready to Assign included, uncategorised left out (FR-013, Lab L-109).
- * Newest by date first, then the later entry (decision 0005): ours, as L-109 fitted date order once
- * and frequency once (research R6).
+ * Newest by date first (Lab L-135, observed 2026-12-21: not frequency, nor entry order), then the
+ * later entry (decision 0005).
  */
 export function payeeSuggestions(facts: PlanFacts, payeeId: string): string[] {
   const own = facts.payees.find((p) => p.id === payeeId)?.defaultCategoryId ?? null;

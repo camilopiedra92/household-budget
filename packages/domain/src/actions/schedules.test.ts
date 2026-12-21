@@ -8,6 +8,7 @@ import { migrationActor } from "./actor.ts";
 import { monthFigures } from "../engine/monthFigures.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { runAction } from "./define.ts";
+import { approveTransactions } from "./imports.ts";
 import {
   createScheduledTransaction,
   deleteScheduledTransaction,
@@ -448,11 +449,14 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
       ...input,
     });
 
-  it("makes its category its payee's default, as an entry does (FR-013, US3 review F5)", () => {
+  it("leaves its payee's default while it awaits approval, and sets it once approved (FR-013, US3 review F5, Lab L-133)", () => {
     const result = enter(plan());
     if (!result.ok) throw new Error(result.error.message);
     const after = applyChanges(plan(), result.changes);
-    expect(after.payees.find((p) => p.id === grocer)?.defaultCategoryId).toBe(due.categoryId);
+    const defaultOf = (s: PlanState) => s.payees.find((p) => p.id === grocer)?.defaultCategoryId;
+    expect(defaultOf(after)).toBe(defaultOf(plan()));
+    const approval = runAction(approveTransactions, after, { transactionIds: [uuid(40)] });
+    expect(approval.ok && defaultOf(applyChanges(after, approval.changes))).toBe(due.categoryId);
   });
 
   it("enters it on its date, uncleared and awaiting approval, and moves the schedule on (US2-AS4)", () => {
@@ -476,8 +480,6 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
           },
         },
         { op: "update", type: "ScheduledTransaction", row: { ...due, dateNext: "2027-01-10" } },
-        // Its category becomes its payee's default (FR-013).
-        { op: "update", type: "Payee", row: { id: grocer, defaultCategoryId: food } },
       ],
     });
   });
@@ -493,11 +495,7 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
   it("enters it cleared in a cash account, and approved in a loan account (R6)", () => {
     expect(enter(plan({ ...due, accountId: wallet }))).toMatchObject({
       ok: true,
-      changes: [
-        { row: { cleared: "cleared", approved: false } },
-        { type: "ScheduledTransaction" },
-        { op: "update", type: "Payee", row: { id: grocer, defaultCategoryId: food } },
-      ],
+      changes: [{ row: { cleared: "cleared", approved: false } }, { type: "ScheduledTransaction" }],
     });
     expect(
       enter(plan({ ...due, accountId: mortgage, categoryId: null, amount: money(50_000) })),

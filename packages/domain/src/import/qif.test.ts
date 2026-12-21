@@ -38,6 +38,20 @@ describe("parseQif", () => {
     });
   });
 
+  it("reads Quicken's space-padded one-digit year after ', and a two-digit year after / by the POSIX pivot", () => {
+    const file = `!Type:Bank\n${record("3/ 1' 8", "-1.00", "A")}${record("1/ 5' 4", "-2.00", "B")}${record("12/31/97", "-3.00", "C")}${record("1/ 2/68", "-4.00", "D")}${record("1/ 2/69", "-5.00", "E")}`;
+    expect(parseQif(utf8(file), mdy)).toEqual({
+      ok: true,
+      rows: [
+        { date: "2008-03-01", amount: -1_000, payeeText: "A" },
+        { date: "2004-01-05", amount: -2_000, payeeText: "B" },
+        { date: "1997-12-31", amount: -3_000, payeeText: "C" },
+        { date: "2068-01-02", amount: -4_000, payeeText: "D" },
+        { date: "1969-01-02", amount: -5_000, payeeText: "E" },
+      ],
+    });
+  });
+
   it("reads day-first dates when told to", () => {
     const file = `!Type:Bank\n${record("05/12/2026", "-3.00", "BAKERY")}`;
     expect(parseQif(utf8(file), { ...mdy, dateOrder: "DMY" })).toEqual({
