@@ -87,13 +87,14 @@ describe("0015: an existing operation's place (research R10, T043 F2)", () => {
     await client.exec("SET session_replication_role = replica");
     const op = (n: number, plan: number, at: string, sequence: number | null) =>
       `('${uuid(n)}', '${uuid(plan)}', 'a${String(n)}', 'p', '{}', '[]', '${at}', ${sequence === null ? "null" : String(sequence)})`;
-    // Written in this order; ops 13 and 11 share one instant, as one batch's did.
+    // Written in this order; ops 13 and 11 share one instant, as one batch's did. Op 14, numbered
+    // already, came last on a clock that ran behind.
     await client.exec(`
       insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence) values
         ${op(12, 1, "2026-12-01T10:00:00Z", null)},
         ${op(13, 1, "2026-12-01T11:00:00Z", null)},
         ${op(11, 1, "2026-12-01T11:00:00Z", null)},
-        ${op(14, 1, "2026-12-02T10:00:00Z", 1)},
+        ${op(14, 1, "2026-11-30T10:00:00Z", 1)},
         ${op(21, 2, "2026-12-01T09:00:00Z", null)},
         ('${uuid(31)}', null, 'createPerson', 'p', '{}', '[]', '2026-12-01T08:00:00Z', null);
     `);
