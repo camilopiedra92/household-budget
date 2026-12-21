@@ -34,4 +34,19 @@ describe("account balances (FR-012, docs/ynab-reference.md YR-12)", () => {
     expect(balances.get("car")?.total).toBe(-14_500_000);
     expect(balances.get("house")).toEqual({ cleared: 0, uncleared: 90_000_000, total: 90_000_000 });
   });
+
+  it("counts each amount at the plan's step, a tie away from zero, as YNAB's balances do (YR-79)", () => {
+    // A migrated plan may hold amounts off the step (YR-74): −1.085, +1.095 and −1.084 in cents.
+    const offStep = planFacts()
+      .account("cash", "cash")
+      .transaction("cash", "2026-03-01", -1_085, null, { cleared: "cleared" })
+      .transaction("cash", "2026-03-02", 1_095, null, { cleared: "uncleared" })
+      .transaction("cash", "2026-03-03", -1_084, null, { cleared: "cleared" })
+      .build();
+    expect(accountBalances(offStep, isoDate("2026-03-12")).get("cash")).toEqual({
+      cleared: -2_170,
+      uncleared: 1_100,
+      total: -1_070,
+    });
+  });
 });
