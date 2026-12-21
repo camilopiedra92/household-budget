@@ -183,6 +183,17 @@ describe("undo and redo through the store (T041, research R10)", () => {
     }
   });
 
+  it("refuses, as missing, an operation of no plan (T043 re-check)", async () => {
+    const { client, undo } = await setup();
+    // A person's own operation: no plan, so no place in one.
+    await client.query(
+      `insert into operations (id, plan_id, action, actor, input, changes, applied_at)
+         values ($1, null, 'createPerson', $2, '{}', '[]', now())`,
+      [uuid(77), person],
+    );
+    await expect(undo(uuid(77))).rejects.toThrow("undoOperation: ref.missing");
+  });
+
   it("refuses an undo once another step changed what it did (US6-AS3)", async () => {
     const { ok, undo } = await setup();
     const entered = await ok(recordTransaction, entry(101));

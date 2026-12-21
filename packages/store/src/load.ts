@@ -170,9 +170,10 @@ export function undoStateLoader(clock: () => Date): StateLoader<UndoState> {
         .from(operations)
         .where(where)
         .orderBy(asc(column(operations, "sequence")))) as Record<string, unknown>[];
+      // Another plan's operation, or a person's own with no plan, is not this plan's to undo.
       const fresh = rows
-        .map(asOperation)
-        .filter((o) => o.planId === state.plan.id && !found.has(o.id));
+        .filter((row) => row["planId"] === state.plan.id && !found.has(String(row["id"])))
+        .map(asOperation);
       for (const op of fresh) found.set(op.id, op);
       return fresh.map((o) => o.id);
     };
