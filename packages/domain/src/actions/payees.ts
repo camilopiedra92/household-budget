@@ -74,29 +74,179 @@ export const upsertPayee = defineAction<PlanState, z.infer<typeof upsertInput>>(
   },
 });
 
-const deleteInput = z.object({ payeeId: f.id().schema });
+const deleteInput = z.object({
+  payeeId: f.id().schema,
+  /** Where its uses move: another payee, or null for none; needed only when it has uses. */
+  replacementPayeeId: f.id().schema.nullable().optional(),
+});
 
-/** Deletes a payee no transaction or schedule uses; a transfer payee goes only with its account. */
+/** Whether a transaction, part, schedule or schedule part names the payee. */
+function inUse(state: PlanState, payeeId: string): boolean {
+  return (
+    state.transactions.some((t) => t.payeeId === payeeId) ||
+    state.subtransactions.some((s) => s.payeeId === payeeId) ||
+    state.scheduledTransactions.some((t) => t.payeeId === payeeId) ||
+    state.scheduledSubtransactions.some((s) => s.payeeId === payeeId)
+  );
+}
+
+/**
+ * Points every use of the given payees at another, or at none: transactions, their parts,
+ * schedules, their parts, and the payee a matched partner would restore on an unmatch (R4).
+ */
+function movedUses(state: PlanState, from: ReadonlySet<string>, to: string | null): FactChange[] {
+  const moves = (id: string | null) => id !== null && from.has(id);
+  return [
+    ...state.transactions
+      .filter((t) => moves(t.payeeId))
+      .map((t): FactChange => ({ op: "update", type: "Transaction", row: { ...t, payeeId: to } })),
+    ...state.subtransactions
+      .filter((p) => moves(p.payeeId))
+      .map((p): FactChange => ({
+        op: "update",
+        type: "Subtransaction",
+        row: { ...p, payeeId: to },
+      })),
+    ...state.scheduledTransactions
+      .filter((t) => moves(t.payeeId))
+      .map((t): FactChange => ({
+        op: "update",
+        type: "ScheduledTransaction",
+        row: { ...t, payeeId: to },
+      })),
+    ...state.scheduledSubtransactions
+      .filter((p) => moves(p.payeeId))
+      .map((p): FactChange => ({
+        op: "update",
+        type: "ScheduledSubtransaction",
+        row: { ...p, payeeId: to },
+      })),
+    ...state.matchedPartners
+      .filter((m) => moves(m.fields.payeeId))
+      .map((m): FactChange => ({
+        op: "update",
+        type: "MatchedPartner",
+        row: { ...m, fields: { ...m.fields, payeeId: to } },
+      })),
+  ];
+}
+
+/**
+ * Deletes a payee (How to Add, Edit and Delete Payees,
+ * https://support.ynab.com/en_us/how-to-add-edit-and-delete-payees-rkxMu4Skj): one in use needs the
+ * member's choice of a replacement payee or none, and its uses move there (US3-AS8); its renaming
+ * rules go with it. A transfer payee goes only with its account, and YNAB's own payees not at all.
+ */
 export const deletePayee = defineAction<PlanState, z.infer<typeof deleteInput>>({
   name: "deletePayee",
   input: deleteInput,
   preconditions: (state, input) => {
-    const missing = checkRef(state.payees, input.payeeId, state.plan.id, "Payee");
-    if (missing) return missing;
-    const payee = state.payees.find((p) => p.id === input.payeeId);
-    const used =
-      payee?.transferAccountId != null ||
-      state.transactions.some((t) => t.payeeId === input.payeeId) ||
-      state.subtransactions.some((s) => s.payeeId === input.payeeId) ||
-      state.scheduledTransactions.some((t) => t.payeeId === input.payeeId) ||
-      state.scheduledSubtransactions.some((s) => s.payeeId === input.payeeId);
-    return used
-      ? { code: "delete.referenced", message: `payee ${input.payeeId} is still referred to` }
-      : null;
+    const system = systemPayee(state, input.payeeId);
+    if (system) return system;
+    const replacement = input.replacementPayeeId;
+    if (replacement === undefined) {
+      return inUse(state, input.payeeId)
+        ? {
+            code: "delete.reassignmentRequired",
+            message: `payee ${input.payeeId} is in use: choose a replacement payee or none`,
+          }
+        : null;
+    }
+    if (replacement === input.payeeId) {
+      return { code: "input.invalid", message: "a payee cannot replace itself" };
+    }
+    return replacement === null ? null : systemPayee(state, replacement);
   },
-  apply: (_state, input): FactChange[] => [
+  apply: (state, input): FactChange[] => [
+    ...movedUses(state, new Set([input.payeeId]), input.replacementPayeeId ?? null),
+    ...state.payeeRenameRules
+      .filter((r) => r.payeeId === input.payeeId)
+      .map((r): FactChange => ({ op: "delete", type: "PayeeRenameRule", key: { id: r.id } })),
     { op: "delete", type: "Payee", key: { id: input.payeeId } },
   ],
+});
+
+const combineInput = z.object({
+  payeeIds: z.array(f.id().schema).min(2),
+  /** One of payeeIds, which the others join; or else newPayee, which all of them join. */
+  keptPayeeId: f.id().schema.optional(),
+  newPayee: z.object({ id: f.id().schema, name: f.text().schema }).optional(),
+});
+
+/**
+ * Combines payees into one of them or into a new one ([PAYEES]): every transaction, part, schedule
+ * and renaming rule moves to it, and the others are deleted (US3-AS7). L-108 saw YNAB keep a moved
+ * rule identical to one the kept payee holds, listed twice; ours keeps it once, since a second
+ * identical rule on one payee changes no import's payee (docs/ynab-reference.md YR-82, kept ours).
+ */
+export const combinePayees = defineAction<PlanState, z.infer<typeof combineInput>>({
+  name: "combinePayees",
+  input: combineInput,
+  preconditions: (state, input) => {
+    if (new Set(input.payeeIds).size !== input.payeeIds.length) {
+      return { code: "input.invalid", message: "a payee is listed twice" };
+    }
+    if ((input.keptPayeeId === undefined) === (input.newPayee === undefined)) {
+      return { code: "input.invalid", message: "give a kept payee or a new one, not both" };
+    }
+    if (input.keptPayeeId !== undefined && !input.payeeIds.includes(input.keptPayeeId)) {
+      return { code: "input.invalid", message: "the kept payee must be one of those combined" };
+    }
+    for (const id of input.payeeIds) {
+      const system = systemPayee(state, id);
+      if (system) return system;
+    }
+    const fresh = input.newPayee?.id;
+    return fresh !== undefined && state.payees.some((p) => p.id === fresh)
+      ? { code: "id.taken", message: `payee ${fresh} exists` }
+      : null;
+  },
+  apply: (state, input): FactChange[] => {
+    const target = input.keptPayeeId ?? input.newPayee?.id;
+    if (target === undefined) throw new Error("no payee to combine into");
+    const gone = new Set(input.payeeIds.filter((id) => id !== target));
+    const created: FactChange[] =
+      input.newPayee === undefined
+        ? []
+        : [
+            {
+              op: "insert",
+              type: "Payee",
+              row: {
+                id: input.newPayee.id,
+                planId: state.plan.id,
+                name: input.newPayee.name,
+                transferAccountId: null,
+                hidden: false,
+                kind: "standard",
+                renameOnImport: true,
+              },
+            },
+          ];
+    // The kept payee's rules first, then the others' in the plan's order; a rule identical to one
+    // already there is dropped rather than moved.
+    const held = new Set(
+      state.payeeRenameRules
+        .filter((r) => r.payeeId === target)
+        .map((r) => `${r.operator}:${r.operandKey}`),
+    );
+    const rules: FactChange[] = [];
+    for (const r of state.payeeRenameRules.filter((x) => gone.has(x.payeeId))) {
+      const same = `${r.operator}:${r.operandKey}`;
+      if (held.has(same)) {
+        rules.push({ op: "delete", type: "PayeeRenameRule", key: { id: r.id } });
+      } else {
+        held.add(same);
+        rules.push({ op: "update", type: "PayeeRenameRule", row: { ...r, payeeId: target } });
+      }
+    }
+    return [
+      ...created,
+      ...movedUses(state, gone, target),
+      ...rules,
+      ...[...gone].map((id): FactChange => ({ op: "delete", type: "Payee", key: { id } })),
+    ];
+  },
 });
 
 /**

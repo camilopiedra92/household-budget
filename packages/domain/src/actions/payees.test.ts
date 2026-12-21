@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import type { PlanState } from "../ontology/objects.ts";
+import { money } from "../money/money.ts";
+import { isoDate } from "../time/time.ts";
 import { createAccount } from "./accounts.ts";
 import { migrationActor } from "./actor.ts";
 import { runAction } from "./define.ts";
 import {
+  combinePayees,
+  deletePayee,
   removePayeeRenameRule,
   setPayeeRenameRule,
   setRenameOnImport,
@@ -324,5 +328,206 @@ describe("correcting an imported payee writes its IS rule (US3-AS1, FR-011, rese
     expect(
       runAction(updateTransaction, imported(), { transactionId: tx, payeeId: payee }),
     ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+  });
+});
+
+describe("combining and deleting payees (US3-AS7, US3-AS8, FR-012)", () => {
+  const checking = uuid(70);
+  const amazon = payee;
+  const shop = uuid(71);
+  const amzn = uuid(72);
+  const rule = (id: number, payeeId: string, operand: string) => ({
+    id: uuid(id),
+    planId: "plan",
+    payeeId,
+    operator: "contains" as const,
+    operand,
+    operandKey: operand,
+  });
+  /** "Amzn" is used everywhere a payee can be: an entry, a part, a schedule, its part, a partner. */
+  const used = (): PlanState => {
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .transaction(checking, "2026-12-01", -1_000, null, { id: uuid(80), payeeId: amzn })
+      .transaction(checking, "2026-12-02", -3_000, null, { id: uuid(81), payeeId: shop })
+      .split(uuid(81), [
+        { id: uuid(82), amount: -1_000, category: null },
+        { id: uuid(83), amount: -2_000, category: null },
+      ])
+      .build();
+    const state = stateOf(facts, "2026-12-21");
+    const row = (id: string, name: string) => ({
+      id,
+      planId: state.plan.id,
+      name,
+      transferAccountId: null,
+      hidden: false,
+      kind: "standard" as const,
+      renameOnImport: true,
+    });
+    return {
+      ...state,
+      payees: [
+        row(amazon, "Amazon"),
+        row(shop, "Corner Shop"),
+        row(amzn, "Amzn"),
+        { ...row(uuid(4), "Transfer : Savings"), transferAccountId: uuid(5) },
+        { ...row(uuid(6), "Starting Balance"), kind: "startingBalance" as const },
+      ],
+      subtransactions: state.subtransactions.map((p) =>
+        p.id === uuid(82) ? { ...p, payeeId: amzn } : p,
+      ),
+      scheduledTransactions: [
+        {
+          id: uuid(84),
+          planId: state.plan.id,
+          accountId: checking,
+          frequency: "monthly",
+          dateFirst: isoDate("2027-01-05"),
+          dateNext: isoDate("2027-01-05"),
+          amount: money(-1_000),
+          payeeId: amzn,
+          categoryId: null,
+          transferAccountId: null,
+          memo: null,
+          flagColor: null,
+        },
+      ],
+      scheduledSubtransactions: [
+        {
+          id: uuid(85),
+          scheduledTransactionId: uuid(84),
+          amount: money(-1_000),
+          categoryId: null,
+          transferAccountId: null,
+          payeeId: amzn,
+          memo: null,
+        },
+      ],
+      matchedPartners: [
+        {
+          id: uuid(86),
+          planId: state.plan.id,
+          transactionId: uuid(80),
+          fields: {
+            date: isoDate("2026-12-01"),
+            amount: money(-1_000),
+            payeeId: amzn,
+            categoryId: null,
+            memo: null,
+            cleared: "cleared",
+            approved: false,
+            flagColor: null,
+            importId: "YNAB:-1000:2026-12-01:1",
+            importPayeeName: "Amzn",
+            importPayeeNameOriginal: "AMZN",
+          },
+          enteredBefore: { amount: money(-1_000), cleared: "uncleared", approved: true },
+        },
+      ],
+      payeeRenameRules: [
+        rule(90, amazon, "amzn"),
+        rule(91, amzn, "amzn"),
+        rule(92, amzn, "amzn mktp"),
+      ],
+    };
+  };
+  const after = (action: typeof deletePayee | typeof combinePayees, raw: unknown): PlanState => {
+    const state = used();
+    const result = runAction(action as typeof deletePayee, state, raw as never);
+    if (!result.ok) throw new Error(result.error.message);
+    return applyChanges(state, result.changes);
+  };
+  /** Where each use of a payee points, in the fixture's order. */
+  const uses = (state: PlanState) => [
+    state.transactions.find((t) => t.id === uuid(80))?.payeeId,
+    state.subtransactions.find((p) => p.id === uuid(82))?.payeeId,
+    state.scheduledTransactions[0]?.payeeId,
+    state.scheduledSubtransactions[0]?.payeeId,
+    state.matchedPartners[0]?.fields.payeeId,
+  ];
+
+  it("moves a deleted payee's every use to its replacement, and drops its rules (US3-AS8)", () => {
+    const state = after(deletePayee, { payeeId: amzn, replacementPayeeId: shop });
+    expect(uses(state)).toEqual([shop, shop, shop, shop, shop]);
+    expect(state.payees.map((p) => p.id)).not.toContain(amzn);
+    expect(state.payeeRenameRules.map((r) => r.id)).toEqual([uuid(90)]);
+  });
+
+  it("moves them to no payee when the member chooses none (US3-AS8)", () => {
+    const state = after(deletePayee, { payeeId: amzn, replacementPayeeId: null });
+    expect(uses(state)).toEqual([null, null, null, null, null]);
+  });
+
+  it("refuses itself, a missing payee or a transfer or YNAB's own payee as the replacement", () => {
+    const refusal = (replacementPayeeId: string) =>
+      runAction(deletePayee, used(), { payeeId: amzn, replacementPayeeId });
+    expect(refusal(amzn)).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    expect(refusal(uuid(99))).toMatchObject({ ok: false, error: { code: "ref.missing" } });
+    expect(refusal(uuid(4))).toMatchObject({ ok: false, error: { code: "payee.system" } });
+    expect(refusal(uuid(6))).toMatchObject({ ok: false, error: { code: "payee.system" } });
+  });
+
+  it("combines payees into a kept one: every use and rule moves, the others go (US3-AS7, L-108)", () => {
+    const state = after(combinePayees, { payeeIds: [amazon, shop, amzn], keptPayeeId: amazon });
+    expect(uses(state)).toEqual([amazon, amazon, amazon, amazon, amazon]);
+    expect(state.transactions.find((t) => t.id === uuid(81))?.payeeId).toBe(amazon);
+    expect(
+      state.payees.filter((p) => p.kind === "standard" && p.transferAccountId === null),
+    ).toEqual([expect.objectContaining({ id: amazon })]);
+    expect(state.payeeRenameRules.map((r) => [r.id, r.payeeId, r.operandKey])).toEqual([
+      [uuid(90), amazon, "amzn"],
+      [uuid(92), amazon, "amzn mktp"],
+    ]);
+  });
+
+  it("combines payees under a new name (US3-AS7)", () => {
+    const state = after(combinePayees, {
+      payeeIds: [amazon, shop, amzn],
+      newPayee: { id: uuid(95), name: "Amazon.com" },
+    });
+    expect(uses(state)).toEqual([uuid(95), uuid(95), uuid(95), uuid(95), uuid(95)]);
+    expect(
+      state.payees.filter((p) => p.kind === "standard" && p.transferAccountId === null),
+    ).toEqual([
+      expect.objectContaining({ id: uuid(95), name: "Amazon.com", renameOnImport: true }),
+    ]);
+    expect(new Set(state.payeeRenameRules.map((r) => r.payeeId))).toEqual(new Set([uuid(95)]));
+  });
+
+  it("refuses a transfer or YNAB's own payee among them, and a kept payee not among them", () => {
+    const combine = (raw: Record<string, unknown>) =>
+      runAction(combinePayees, used(), raw as never);
+    expect(combine({ payeeIds: [amazon, uuid(4)], keptPayeeId: amazon })).toMatchObject({
+      ok: false,
+      error: { code: "payee.system" },
+    });
+    expect(combine({ payeeIds: [amazon, uuid(6)], keptPayeeId: amazon })).toMatchObject({
+      ok: false,
+      error: { code: "payee.system" },
+    });
+    expect(combine({ payeeIds: [amazon, shop], keptPayeeId: amzn })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
+    expect(combine({ payeeIds: [amazon, shop] })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
+    expect(
+      combine({
+        payeeIds: [amazon, shop],
+        keptPayeeId: amazon,
+        newPayee: { id: uuid(95), name: "A" },
+      }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+    expect(combine({ payeeIds: [amazon, amazon], keptPayeeId: amazon })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
+    expect(combine({ payeeIds: [amazon, shop], newPayee: { id: amzn, name: "A" } })).toMatchObject({
+      ok: false,
+      error: { code: "id.taken" },
+    });
   });
 });

@@ -314,7 +314,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     };
     expect(runAction(deletePayee, transferPayee, { payeeId: payee })).toMatchObject({
       ok: false,
-      error: { code: "delete.referenced" },
+      error: { code: "payee.system" },
     });
   });
 

@@ -305,9 +305,12 @@ describe("feature 002 review regressions: a delete refused while a schedule or t
         scheduledSubtransactions: [part({ payeeId: payee })],
       },
     ],
-  ] as const)("refuses to delete a payee %s uses", (_case, extra) => {
-    expect(
-      runAction(deletePayee, state(extra as unknown as Partial<PlanState>), { payeeId: payee }),
-    ).toMatchObject(refused);
-  });
+  ] as const)(
+    "refuses to delete a payee %s uses without a replacement (US3-AS8)",
+    (_case, extra) => {
+      expect(
+        runAction(deletePayee, state(extra as unknown as Partial<PlanState>), { payeeId: payee }),
+      ).toMatchObject({ ok: false, error: { code: "delete.reassignmentRequired" } });
+    },
+  );
 });

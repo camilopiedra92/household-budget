@@ -153,8 +153,7 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
   - Correcting the payee of an imported transaction creates or updates the IS rule for its imported
     text. A manual transaction with no imported text creates none: **settled** by construction, as
     rules match only imported text ([RENAME]).
-  - **Combine** moves transactions, subtransactions, schedules and renaming rules to the kept payee;
-    duplicate rules are kept. **Settled** by Lab L-108 for the rules.
+  - **Combine** moves transactions, subtransactions, schedules and renaming rules to the kept payee. Lab L-108 saw YNAB keep a moved rule identical to one the kept payee holds, listed twice; ours keeps it once (**kept ours**, YR-82): a second identical rule on one payee changes no import's payee, and the unique key (`payeeId`, `operator`, `operandKey`) stays.
 - **Standing**:
   - IS and CONTAINS, case, OR, and the most recently created payee winning among identical rules:
     **settled** by [RENAME] and Lab L-108. The hypothesis that the most recent rule wins was wrong.

@@ -598,8 +598,7 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     later imports. ([RENAME])
 - **FR-012**: A household member MUST be able to:
   - turn renaming off for an imported text, which makes it a payee of its own whose renaming is off;
-  - combine payees, moving every transaction, schedule and renaming rule to the kept name, duplicate
-    rules included (L-108);
+  - combine payees, moving every transaction, schedule and renaming rule to the kept name; a rule identical to one the kept payee holds is kept once, where YNAB lists it twice (L-108; kept ours, YR-82);
   - hide payees;
   - delete a payee, moving its transactions to a replacement or to no payee.
     Transfer and payment payees MUST follow their account and refuse being renamed, hidden or deleted on
