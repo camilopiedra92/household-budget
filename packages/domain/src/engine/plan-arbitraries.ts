@@ -6,20 +6,28 @@ import { planFacts } from "./facts-builder.ts";
 
 export const months = ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"];
 
+/**
+ * An amount in milliunits on the test plans' step (two decimals): what a member can enter. Amounts
+ * off the step reach a plan only through a migration (YR-74), where YNAB's own figures stop
+ * agreeing with each other (YR-79), so they have tests of their own.
+ */
+export const cents = (min: number, max: number): fc.Arbitrary<number> =>
+  fc.integer({ min: Math.ceil(min / 10), max: Math.floor(max / 10) }).map((n) => n * 10);
+
 export /** A random cash-only plan: income, spending, uncategorised amounts, transfers, assignments. */
 const cashPlan: fc.Arbitrary<PlanFacts> = fc
   .record({
     inflows: fc.array(
       fc.record({
         m: fc.integer({ min: 0, max: 5 }),
-        amount: fc.integer({ min: 1, max: 500_000 }),
+        amount: cents(1, 500_000),
       }),
       { maxLength: 8 },
     ),
     spends: fc.array(
       fc.record({
         m: fc.integer({ min: 0, max: 5 }),
-        amount: fc.integer({ min: -400_000, max: 50_000 }),
+        amount: cents(-400_000, 50_000),
         category: fc.constantFrom("a", "b", null, "loanPay"),
         account: fc.constantFrom("checking", "savings"),
       }),
@@ -28,7 +36,7 @@ const cashPlan: fc.Arbitrary<PlanFacts> = fc
     transfers: fc.array(
       fc.record({
         m: fc.integer({ min: 0, max: 5 }),
-        amount: fc.integer({ min: 1, max: 100_000 }),
+        amount: cents(1, 100_000),
       }),
       { maxLength: 4 },
     ),
@@ -36,7 +44,7 @@ const cashPlan: fc.Arbitrary<PlanFacts> = fc
       fc.record({
         m: fc.integer({ min: 0, max: 5 }),
         category: fc.constantFrom("a", "b", "loanPay"),
-        amount: fc.integer({ min: -100_000, max: 300_000 }),
+        amount: cents(-100_000, 300_000),
       }),
       { maxLength: 10 },
     ),
@@ -81,7 +89,7 @@ const cardPlan: fc.Arbitrary<PlanFacts> = fc
     inflows: fc.array(
       fc.record({
         m: fc.integer({ min: 0, max: 5 }),
-        amount: fc.integer({ min: 1, max: 500_000 }),
+        amount: cents(1, 500_000),
       }),
       { maxLength: 6 },
     ),
@@ -89,7 +97,7 @@ const cardPlan: fc.Arbitrary<PlanFacts> = fc
       fc.record({
         m: fc.integer({ min: 0, max: 5 }),
         day: fc.integer({ min: 1, max: 28 }),
-        amount: fc.integer({ min: -300_000, max: 100_000 }),
+        amount: cents(-300_000, 100_000),
         category: fc.constantFrom("a", "b", null),
         account: fc.constantFrom("checking", "A", "B"),
       }),
@@ -99,7 +107,7 @@ const cardPlan: fc.Arbitrary<PlanFacts> = fc
       fc.record({
         m: fc.integer({ min: 0, max: 5 }),
         day: fc.integer({ min: 1, max: 28 }),
-        amount: fc.integer({ min: 1, max: 200_000 }),
+        amount: cents(1, 200_000),
         card: fc.constantFrom("A", "B"),
       }),
       { maxLength: 6 },
@@ -108,7 +116,7 @@ const cardPlan: fc.Arbitrary<PlanFacts> = fc
       fc.record({
         m: fc.integer({ min: 0, max: 5 }),
         category: fc.constantFrom("a", "b", "pay-A"),
-        amount: fc.integer({ min: -100_000, max: 300_000 }),
+        amount: cents(-100_000, 300_000),
       }),
       { maxLength: 10 },
     ),
