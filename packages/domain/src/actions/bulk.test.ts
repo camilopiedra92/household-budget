@@ -614,6 +614,48 @@ describe("duplicating transactions (US5-AS4, FR-017, L-114, YR-71)", () => {
     expect(tx(after, uuid(157))).toMatchObject({ accountId: savings, cleared: "uncleared" });
   });
 
+  it("copies both sides of one transfer as one transfer (L-124)", () => {
+    const state = recorded(plan(), {
+      transactionId: uuid(160),
+      transferAccountId: cash,
+      transferTransactionId: uuid(161),
+    });
+    const after = duplicated(state, [
+      { transactionId: uuid(160), copyId: uuid(162), transferCopyId: uuid(163) },
+      { transactionId: uuid(161), copyId: uuid(164), transferCopyId: uuid(165) },
+    ]);
+    expect(after.transactions.length - state.transactions.length).toBe(2);
+    expect(tx(after, uuid(162))).toMatchObject({ transferTransactionId: uuid(163) });
+  });
+
+  it("copies a split and a part's other side, selected together, each in full", () => {
+    const state = recorded(plan(), {
+      transactionId: uuid(170),
+      amount: -3_000,
+      subtransactions: [
+        { subtransactionId: uuid(171), amount: -1_000, categoryId: food },
+        {
+          subtransactionId: uuid(172),
+          amount: -2_000,
+          transferAccountId: savings,
+          transferTransactionId: uuid(173),
+        },
+      ],
+    });
+    const after = duplicated(state, [
+      { transactionId: uuid(173), copyId: uuid(174), transferCopyId: uuid(175) },
+      {
+        transactionId: uuid(170),
+        copyId: uuid(176),
+        parts: [
+          { subtransactionId: uuid(177) },
+          { subtransactionId: uuid(178), transferTransactionId: uuid(179) },
+        ],
+      },
+    ]);
+    expect(after.subtransactions.filter((p) => p.transactionId === uuid(176))).toHaveLength(2);
+  });
+
   it("makes the copy's category its payee's default, as the last entry written", () => {
     const fun = uuid(2);
     let state = stateOf(

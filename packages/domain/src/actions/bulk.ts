@@ -301,16 +301,22 @@ type CopyInput = z.infer<typeof copyInput>;
  * YR-71): date, amount, payee, category, memo, flag, parts and cleared state, a reconciled one
  * becoming cleared, approved, with no import fields and no match; a loan entry keeps its debt
  * type. A transfer's copy is a new transfer with both sides, the other side taking its account's
- * new-transaction cleared state. Each copy is checked as recordTransaction checks an entry.
+ * new-transaction cleared state; both sides of one transfer selected give one copy (Lab L-124). Each copy is checked as recordTransaction checks an entry.
  */
 function planCopy(state: PlanState, input: CopyInput): FactChange[] | ActionError {
   let now = state;
   const changes: FactChange[] = [];
+  // The other sides of the transfers copied so far: selecting both sides copies one transfer.
+  const copiedSides = new Set<string>();
   for (const copy of input.copies) {
     const missing = checkRef(now.transactions, copy.transactionId, now.plan.id, "Transaction");
     if (missing) return missing;
     const tx = now.transactions.find((t) => t.id === copy.transactionId);
     if (tx === undefined) throw new Error("checked above");
+    if (copiedSides.has(tx.id)) continue;
+    // Only a whole transfer: a split part's other side names the split, which holds other lines.
+    const other = now.transactions.find((t) => t.id === tx.transferTransactionId);
+    if (other?.transferTransactionId === tx.id) copiedSides.add(other.id);
     const source = currentInput(now, tx);
     const parts = source.subtransactions ?? [];
     const given = copy.parts ?? [];
