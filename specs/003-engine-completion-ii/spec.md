@@ -495,7 +495,9 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   - count in every figure;
   - keep the payee text as imported and the original statement text. A file row's payee text is the
     statement text with each word's first letter upper-case and the rest lower-case ("LAB117 NEW" →
-    "Lab117 New"); an API row's is kept as sent (L-117, L-106, observed 2026-12-20);
+    "Lab117 New"); an API row's is kept as sent (L-117, L-106, observed 2026-12-20). YNAB's server also
+    drops some letter-and-digit words from a file row's text ("T016 FILE ALPHA" → "File Alpha", "AB12
+    CD34 GAMMA" → "Ab12 Gamma"; L-122, observed 2026-12-21) by a rule not yet known: open conflict C-22;
   - take its payee as research R5 orders it: the payee whose name is the text, if renaming is off for
     it; else the matching renaming rule that YR-65 ranks first; else the payee with that name, compared as rules
     are (L-108); else a new
@@ -510,7 +512,9 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   the closest date, then the earliest entered (Clarifications). That transaction may be
   user-entered or a scheduled occurrence. The match:
   - keeps the bank's amount, and the entered payee, memo, date and category;
-  - records the import id and the imported payee;
+  - records the imported payee, and the import id: on the live row for a file row, on the matched
+    partner alone for an API row, where it still makes a re-send a duplicate (L-122, observed
+    2026-12-21);
   - approves the result when the import is a file row ([MATCH]); a match made by an API row leaves it
     awaiting approval, whatever approval the row brings (L-106, observed 2026-12-20);
   - keeps the entered transaction live and the imported row as its matched partner, so unmatching
@@ -531,10 +535,11 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     had when matched (R4; L-107, observed 2026-12-20: a cleared state edited after the match was
     reverted, a memo edit stayed). ([MATCH])
 - **FR-006**: A file import MUST leave out rows dated more than three days before the account's last
-  reconciled transaction, and rows dated before the account's starting balance transaction, unless the
-  member asks to include them ([FBI]). An import with an import id (the API's path) applies neither
-  cut-off (L-117, observed 2026-12-20: rows dated 10 days before the last reconciled one and 5 days before the
-  starting balance were created). An import into a closed account MUST be created, leaving the account
+  reconciled transaction, unless the member asks to include them ([FBI]; L-122, observed 2026-12-21: 4
+  days before skipped, 3 days before imported). A row dated before the account's starting balance is
+  imported (L-122, observed 2026-12-21, where [FBI] says it is not). An import with an import id (the
+  API's path) applies no cut-off (L-117, observed 2026-12-20: rows dated 10 days before the last
+  reconciled one and 5 days before the starting balance were created). An import into a closed account MUST be created, leaving the account
   closed (L-117, observed 2026-12-20, through the API). A file the parser cannot read MUST be refused whole, listing every bad line (kept ours, R15).
 
 **Reports**

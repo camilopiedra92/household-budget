@@ -75,6 +75,8 @@ group, created the first time a card transaction uses it (L-110).
 | `fields`        | json            | The imported row as it was when matched: date, amount, payee, category, memo, cleared, approved, flag, import id, imported payee name and original text. |
 | `enteredBefore` | json            | The live transaction's prior amount, cleared state and approval, restored on unmatch even where edited since (FR-005, L-107).                            |
 
+- An API row's match leaves its import id here alone, not on the live row; duplicates are found
+  among both (L-122).
 - Unmatching:
   1. restores `enteredBefore` on the live transaction, its other fields as they are now;
   2. removes its import fields;

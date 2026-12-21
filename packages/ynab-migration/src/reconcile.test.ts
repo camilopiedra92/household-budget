@@ -1,4 +1,4 @@
-import { isoDate, monthFigures, type PlanFacts } from "@ynab-v2/domain";
+import { isoDate, money, monthFigures, type PlanFacts } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
 import { applySteps } from "./in-memory-plan.ts";
 import { planToSteps } from "./map.ts";
@@ -6,6 +6,7 @@ import type { PlanDetail } from "ynab";
 import {
   compareExport,
   compareFacts,
+  compareImports,
   comparePublished,
   parseCsv,
   type ExportFiles,
@@ -980,6 +981,162 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
         figure: "amount",
         ynab: "-9000",
         ours: "-10000",
+      },
+    ]);
+  });
+});
+
+/**
+ * One import compared with YNAB's (T016, SC-002): the same rows imported in the Lab plan and in
+ * a plan migrated from it, paired by account and import id. Payees are compared by name, each
+ * side creating its own; a match by the entered transaction the import folded into.
+ */
+describe("compareImports: an import against YNAB's (T016, SC-002)", () => {
+  const account = id(31);
+  const entered = new Set([id(51)]);
+  const ours = (): PlanFacts => {
+    const f = facts();
+    return {
+      ...f,
+      payees: [
+        ...f.payees,
+        {
+          id: id(900),
+          planId: f.plan.id,
+          name: "Kiosk",
+          transferAccountId: null,
+          hidden: false,
+          kind: "standard",
+          renameOnImport: true,
+        },
+      ],
+      transactions: [
+        ...f.transactions.map((t) =>
+          t.id === id(51)
+            ? {
+                ...t,
+                importId: "bank-1",
+                importPayeeName: "Shop",
+                importPayeeNameOriginal: "SHOP 1",
+                matchedTransactionId: id(901),
+              }
+            : t,
+        ),
+        {
+          id: id(902),
+          planId: f.plan.id,
+          accountId: account,
+          date: isoDate("2026-11-06"),
+          amount: money(-7_000),
+          payeeId: id(900),
+          categoryId: null,
+          transferAccountId: null,
+          transferTransactionId: null,
+          memo: null,
+          cleared: "cleared",
+          approved: false,
+          debtTransactionType: null,
+          flagColor: null,
+          importId: "YNAB:-7000:2026-11-06:1",
+          importPayeeName: "Kiosk",
+          importPayeeNameOriginal: "KIOSK",
+          matchedTransactionId: null,
+        },
+      ],
+    };
+  };
+  const ynab = (
+    edit: (t: Record<string, unknown>) => Record<string, unknown> = (t) => t,
+  ): PlanDetail => {
+    const p = richPlan().p;
+    return {
+      ...p,
+      payees: [
+        ...(p.payees ?? []),
+        { id: "ynab-payee", name: "Kiosk", transfer_account_id: null, deleted: false },
+      ],
+      transactions: [
+        ...(p.transactions ?? []).map((t) =>
+          t.id === id(51)
+            ? {
+                ...t,
+                import_id: "bank-1",
+                import_payee_name: "Shop",
+                import_payee_name_original: "SHOP 1",
+                matched_transaction_id: "ynab-hidden",
+              }
+            : t,
+        ),
+        edit(
+          tx(903, 31, -7_000, {
+            date: "2026-11-06",
+            payee_id: "ynab-payee",
+            approved: false,
+            import_id: "YNAB:-7000:2026-11-06:1",
+            import_payee_name: "Kiosk",
+            import_payee_name_original: "KIOSK",
+          }),
+        ),
+      ],
+    } as PlanDetail;
+  };
+
+  it("finds no difference when every imported field and match is YNAB's", () => {
+    expect(compareImports(ours(), ynab(), account, entered)).toEqual([]);
+  });
+
+  it("names a differing field, and an import only one side holds", () => {
+    const read = ynab((t) => ({ ...t, approved: true, import_id: "YNAB:-7000:2026-11-06:2" }));
+    expect(compareImports(ours(), read, account, entered)).toEqual([
+      {
+        month: "2026-11",
+        subject: `import ${account} YNAB:-7000:2026-11-06:2`,
+        figure: "import",
+        ynab: "present",
+        ours: "missing",
+      },
+      {
+        month: "2026-11",
+        subject: `import ${account} YNAB:-7000:2026-11-06:1`,
+        figure: "import",
+        ynab: "missing",
+        ours: "present",
+      },
+    ]);
+    const approved = ynab((t) => ({ ...t, approved: true }));
+    expect(compareImports(ours(), approved, account, entered)).toEqual([
+      {
+        month: "2026-11",
+        subject: `import ${account} YNAB:-7000:2026-11-06:1`,
+        figure: "approved",
+        ynab: "true",
+        ours: "false",
+      },
+    ]);
+  });
+
+  it("pairs an API match, whose live row shows no import id, by the entered transaction (L-122)", () => {
+    const withoutId = (f: PlanFacts): PlanFacts => ({
+      ...f,
+      transactions: f.transactions.map((t) => (t.id === id(51) ? { ...t, importId: null } : t)),
+    });
+    const read = (name: string): PlanDetail => {
+      const p = ynab();
+      return {
+        ...p,
+        transactions: (p.transactions ?? []).map((t) =>
+          t.id === id(51) ? { ...t, import_id: null, import_payee_name: name } : t,
+        ),
+      };
+    };
+    expect(compareImports(withoutId(ours()), read("Shop"), account, entered)).toEqual([]);
+    expect(compareImports(withoutId(ours()), read("Other"), account, entered)).toEqual([
+      {
+        month: "2026-11",
+        subject: `match ${account} ${id(51)}`,
+        figure: "importPayeeName",
+        ynab: "Other",
+        ours: "Shop",
       },
     ]);
   });

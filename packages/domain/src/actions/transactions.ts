@@ -830,6 +830,15 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
 });
 
 /** Deletes a transaction with its parts and every pair they made (FR-015, FR-016). */
+/** The import id a transaction carries, or its partner holds when an API row matched it (L-122). */
+function importIdOf(state: PlanState, tx: TransactionRow): string | null {
+  return (
+    tx.importId ??
+    state.matchedPartners.find((p) => p.transactionId === tx.id)?.fields.importId ??
+    null
+  );
+}
+
 const deleteInput = z.object({
   transactionId: f.id().schema,
   /** When the import id of an imported transaction is blocked; required for one (R3). */
@@ -849,7 +858,7 @@ export const deleteTransaction = defineAction<PlanState, z.infer<typeof deleteIn
   preconditions: (state, input) => {
     const tx = findTransaction(state, input.transactionId);
     if ("code" in tx) return tx;
-    if (tx.importId !== null && input.blockedAt === undefined) {
+    if (importIdOf(state, tx) !== null && input.blockedAt === undefined) {
       return invalid("deleting an imported transaction blocks its import id: give blockedAt");
     }
     return null;
@@ -858,12 +867,13 @@ export const deleteTransaction = defineAction<PlanState, z.infer<typeof deleteIn
     const tx = findTransaction(state, input.transactionId);
     if ("code" in tx) throw new Error(tx.message);
     const partner = state.matchedPartners.find((p) => p.transactionId === tx.id);
+    const importId = importIdOf(state, tx);
     return [
       ...(partner === undefined
         ? []
         : [{ op: "delete", type: "MatchedPartner", key: { id: partner.id } } as const]),
       ...diff(state, tx, []),
-      ...(tx.importId === null || input.blockedAt === undefined
+      ...(importId === null || input.blockedAt === undefined
         ? []
         : [
             {
@@ -872,7 +882,7 @@ export const deleteTransaction = defineAction<PlanState, z.infer<typeof deleteIn
               row: {
                 planId: state.plan.id,
                 accountId: tx.accountId,
-                importId: tx.importId,
+                importId,
                 blockedAt: input.blockedAt,
               },
             } as const,

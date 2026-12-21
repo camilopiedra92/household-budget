@@ -2833,6 +2833,37 @@ export const webRecipes: readonly WebRecipe[] = [
       "net worth": "the same, one row per account, closed and tracking accounts included",
     },
   },
+  {
+    id: "L-122",
+    question:
+      "SC-002 (R3, R4, T016): the same synthetic bank file and API batch imported in the Lab plan and in a plan migrated from it, field by field",
+    steps: [
+      "In the Lab plan, through the API, a checking account (1,000.00) with four entered outflows dated before today, one reconciled",
+      "Read the plan; send an API batch of four rows with import ids, one matching an entered outflow, one flagged and categorised, one with no cleared or approved, one dated before the starting balance",
+      "In the web app, File Import of a six-row OFX dated today: one matching within 10 days, one 11 days from its twin entry, two equal rows, one matching the reconciled entry, one dated before the starting balance",
+      "Read the plan; migrate the first read, import the same rows with ours, compare with compareImports",
+      "Re-send the matched API row; then File Import a second OFX with rows 4 and 3 days before the reconciled entry",
+    ],
+    readings: [
+      "fields and matches",
+      "api match",
+      "starting date",
+      "reconciled cut-off",
+      "payee text",
+    ],
+    hypothesis:
+      "SC-002: every imported field and match equal; the import id on the live row of every match (R4); file rows before the starting balance left out ([FBI])",
+    expected: {
+      "fields and matches":
+        "date, amount, category, memo, cleared, approved, flag, import id, original text and match equal for every row",
+      "api match":
+        "the live row shows no import id, the partner keeps it: the re-send came back as a duplicate (YR-77)",
+      "starting date": "a file row dated before the starting balance was imported (YR-77)",
+      "reconciled cut-off": "4 days before the reconciled entry skipped, 3 days before imported",
+      "payee text":
+        'YNAB drops some letter-and-digit words from file rows\' text ("T016 FILE GROCER" → "File Grocer"); ours keeps them (C-22)',
+    },
+  },
 ];
 
 /**

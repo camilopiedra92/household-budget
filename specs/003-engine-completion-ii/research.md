@@ -101,7 +101,8 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
   - **Merge**: the entered transaction stays the live row. It becomes cleared unless reconciled,
     whatever the import brings (L-106), and takes:
     - the bank's amount;
-    - the import id;
+    - the import id, for a file row; an API row's stays on the MatchedPartner alone and still makes a
+      re-send a duplicate (Lab L-122, observed 2026-12-21);
     - the imported payee name and the original statement text;
     - `matchedTransactionId`;
     - approval, when the import is a file row ([MATCH]). A match made by an API row leaves the live row
@@ -421,7 +422,8 @@ feature's PR opens and linked from `CLAUDE.md`.
 - **Deleting an account**: every refusal of features 001 and 002 stands (`deleteAccount` in
   `actions/accounts.ts`), except the account's own starting balance, which is deleted with it, along
   with its payment category, transfer payee, BlockedImportIds and `importSettings`.
-- **Starting date**: the date of the account's starting balance transaction (its Starting Balance payee).
+- **Starting date**: no cut-off. [FBI] leaves out file rows dated before the account's starting balance;
+  the Lab imported one (L-122, observed 2026-12-21), and YNAB's behaviour outranks its article.
 - **Malformed files**: every parser takes the file's bytes and returns rows or `import.format` listing
   every bad line; nothing partial. Bytes invalid in the chosen encoding, or an OFX `CHARSET` the parser
   does not support, refuse the file as `import.format` (no replacement characters: a payee text altered

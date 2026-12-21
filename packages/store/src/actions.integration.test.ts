@@ -532,7 +532,6 @@ describe("imports through the store (T015)", () => {
   const file = (first: number) => ({
     accountId: checking,
     includeBeforeReconciled: false,
-    includeBeforeStart: false,
     rows: [
       {
         transactionId: uuid(first),

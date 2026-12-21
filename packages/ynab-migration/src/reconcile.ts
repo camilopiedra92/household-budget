@@ -661,3 +661,79 @@ export function comparePublished(
   }
   return differences;
 }
+
+/**
+ * One import against YNAB's (T016, SC-002): the same rows imported in the Lab plan and in a plan
+ * migrated from it just before, paired by import id within the account. Each side makes its own
+ * ids for what it creates, so a payee is compared by name, and a match by the entered transaction
+ * the import folded into (an id both sides share), else "new".
+ */
+export function compareImports(
+  ours: PlanFacts,
+  ynabPlan: PlanDetail,
+  accountId: string,
+  entered: ReadonlySet<string>,
+): Difference[] {
+  const plan = withUuidTransactionIds(ynabPlan);
+  const { differences, compare, presence } = collector();
+  const ourPayee = new Map(ours.payees.map((p) => [p.id, p.name]));
+  const ynabPayee = new Map((plan.payees ?? []).map((p) => [p.id, p.name]));
+  const matchOf = (id: string) => (entered.has(id) ? id : "new");
+  // An import is keyed by its id; an API match, whose live row shows none (L-122), by the entered
+  // transaction it folded into.
+  const keyOf = (
+    accountOf: string,
+    importId: string | null | undefined,
+    id: string,
+    matched: boolean,
+  ) =>
+    accountOf !== accountId
+      ? null
+      : importId != null
+        ? `import ${accountId} ${importId}`
+        : matched && entered.has(id)
+          ? `match ${accountId} ${id}`
+          : null;
+  const ourImports = new Map(
+    ours.transactions.flatMap((t) => {
+      const key = keyOf(t.accountId, t.importId, t.id, t.matchedTransactionId !== null);
+      return key === null ? [] : [[key, t] as const];
+    }),
+  );
+  const ynabImports = (plan.transactions ?? []).flatMap((t) => {
+    const key = t.deleted
+      ? null
+      : keyOf(t.account_id, t.import_id, t.id, t.matched_transaction_id != null);
+    return key === null ? [] : [[key, t] as const];
+  });
+  for (const [subject, t] of ynabImports) {
+    const month = t.date.slice(0, 7);
+    const o = ourImports.get(subject);
+    if (o === undefined) {
+      presence(month, subject, true, "import");
+      continue;
+    }
+    compare(month, subject, [
+      ["date", t.date, o.date],
+      ["amount", t.amount, o.amount],
+      [
+        "payee",
+        t.payee_id == null ? null : ynabPayee.get(t.payee_id),
+        o.payeeId === null ? null : ourPayee.get(o.payeeId),
+      ],
+      ["categoryId", t.category_id, o.categoryId],
+      ["memo", t.memo, o.memo],
+      ["cleared", t.cleared, o.cleared],
+      ["approved", t.approved, o.approved],
+      ["flagColor", t.flag_color, o.flagColor],
+      ["importPayeeName", t.import_payee_name, o.importPayeeName],
+      ["importPayeeNameOriginal", t.import_payee_name_original, o.importPayeeNameOriginal],
+      ["match", matchOf(t.id), matchOf(o.id)],
+    ]);
+  }
+  const inYnab = new Set(ynabImports.map(([key]) => key));
+  for (const [key, o] of ourImports) {
+    if (!inYnab.has(key)) presence(o.date.slice(0, 7), key, false, "import");
+  }
+  return differences;
+}

@@ -32,7 +32,6 @@ const base = (): PlanState =>
 const input = (rows: readonly Record<string, unknown>[], extra: Record<string, unknown> = {}) => ({
   accountId: checking,
   includeBeforeReconciled: false,
-  includeBeforeStart: false,
   ...extra,
   rows: rows.map((row, i) => ({
     transactionId: uuid(100 + i),
@@ -169,19 +168,23 @@ describe("importTransactions", () => {
       state.transactions.filter((t) => t.importId !== null).map((t) => t.date);
     const file = [{ date: "2026-12-16" }, { date: "2026-12-17" }, { date: "2026-12-04" }];
 
-    it("leaves out a file's rows more than three days before the last reconciled one, or before the start", () => {
+    it("leaves out a file's rows more than three days before the last reconciled one", () => {
       expect(dates(imported(reconciledAccount(), input(file)))).toEqual(["2026-12-17"]);
     });
 
     it("includes them when the member asks", () => {
       expect(
         dates(imported(reconciledAccount(), input(file, { includeBeforeReconciled: true }))),
-      ).toEqual(["2026-12-16", "2026-12-17"]);
-      // The 4th is before the start and also more than three days before the reconciled 20th.
-      const both = { includeBeforeReconciled: true, includeBeforeStart: true };
-      expect(dates(imported(reconciledAccount(), input(file, both)))).toEqual([
-        "2026-12-16",
-        "2026-12-17",
+      ).toEqual(["2026-12-16", "2026-12-17", "2026-12-04"]);
+    });
+
+    it("imports a file's row dated before the starting balance (Lab L-122)", () => {
+      const open = reconciledAccount();
+      const unreconciled: PlanState = {
+        ...open,
+        transactions: open.transactions.filter((t) => t.cleared !== "reconciled"),
+      };
+      expect(dates(imported(unreconciled, input([{ date: "2026-12-04" }])))).toEqual([
         "2026-12-04",
       ]);
     });
@@ -242,19 +245,24 @@ describe("importTransactions", () => {
       });
     });
 
-    it("leaves an API row's match awaiting approval, and a reconciled one reconciled", () => {
-      const after = imported(
-        entered("reconciled"),
-        input([{ ...row, importId: "bank-9", approved: true }]),
-      );
+    it("leaves an API row's match awaiting approval, its import id on the partner alone, and a reconciled one reconciled (L-106, L-122)", () => {
+      const api = { ...row, importId: "bank-9", approved: true };
+      const after = imported(entered("reconciled"), input([api]));
       expect(after.transactions).toEqual([
         expect.objectContaining({
           id: uuid(70),
           cleared: "reconciled",
           approved: false,
-          importId: "bank-9",
+          importId: null,
+          importPayeeName: "MARKET 42",
+          matchedTransactionId: uuid(100),
         }),
       ]);
+      expect(after.matchedPartners[0]?.fields.importId).toBe("bank-9");
+      expect(importOutcome(after, input([{ ...api, transactionId: uuid(130) }]))).toEqual({
+        ok: true,
+        rows: ["duplicate"],
+      });
     });
 
     it("matches one row per entered transaction; the second row is created", () => {
@@ -701,6 +709,19 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
       const ids = { transactionIds: [uuid(60), uuid(61)], blockedAt };
       expect(apply(state, runAction(rejectTransactions, state, ids)).transactions).toEqual([]);
     });
+  });
+
+  it("deleting an API-matched transaction blocks the import id its partner holds (L-122)", () => {
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .transaction(checking, "2026-12-08", -294_230, null, { id: uuid(70) })
+      .build();
+    const matched = imported(stateOf(facts, "2026-12-21"), input([{ importId: "bank-7" }]));
+    const after = apply(
+      matched,
+      runAction(deleteTransaction, matched, { transactionId: uuid(70), blockedAt }),
+    );
+    expect(after.blockedImportIds.map((b) => b.importId)).toEqual(["bank-7"]);
   });
 
   it("refuses to delete an imported transaction without blockedAt (input.invalid)", () => {

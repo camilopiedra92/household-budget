@@ -47,7 +47,6 @@ const importInput = z.object({
   accountId: f.id().schema,
   rows: z.array(rowInput).min(1),
   includeBeforeReconciled: z.boolean(),
-  includeBeforeStart: z.boolean(),
 });
 export type ImportInput = z.infer<typeof importInput>;
 type Row = ImportInput["rows"][number];
@@ -81,30 +80,27 @@ function defaultCategory(state: PlanState, payeeId: string): string | null {
 
 /**
  * The earliest date a file row may carry, or null for none (FR-006; "File-Based Import: A Guide":
- * rows "dated more than three days prior to the last reconciled transaction aren't imported", nor
- * rows before the account's starting balance, unless the member includes them). An API row
- * applies neither (L-117).
+ * rows "dated more than three days prior to the last reconciled transaction aren't imported",
+ * unless the member includes them). A row dated before the account's starting balance is imported
+ * (Lab L-122), and an API row applies no cut-off (L-117).
  */
 function earliestFileDate(state: PlanState, input: ImportInput): IsoDate | null {
-  const own = state.transactions.filter((t) => t.accountId === input.accountId);
-  const reconciled = own
-    .filter((t) => t.cleared === "reconciled")
+  if (input.includeBeforeReconciled) return null;
+  const reconciled = state.transactions
+    .filter((t) => t.accountId === input.accountId && t.cleared === "reconciled")
     .map((t) => t.date)
     .sort()
     .at(-1);
-  const opening = new Set(
-    state.payees.filter((p) => p.kind === "startingBalance").map((p) => p.id),
-  );
-  const start = own
-    .filter((t) => t.payeeId !== null && opening.has(t.payeeId))
-    .map((t) => t.date)
-    .sort()
-    .at(0);
-  const bounds = [
-    input.includeBeforeReconciled || reconciled === undefined ? null : addDays(reconciled, -3),
-    input.includeBeforeStart || start === undefined ? null : start,
-  ].filter((d): d is IsoDate => d !== null);
-  return bounds.sort().at(-1) ?? null;
+  return reconciled === undefined ? null : addDays(reconciled, -3);
+}
+
+/** Every import id an account holds: on its transactions, and on its matched partners (L-122). */
+function importIdsIn(state: PlanState, accountId: string): Set<string | null> {
+  const own = state.transactions.filter((t) => t.accountId === accountId);
+  const ids = new Set(own.map((t) => t.importId));
+  const live = new Set(own.map((t) => t.id));
+  for (const p of state.matchedPartners) if (live.has(p.transactionId)) ids.add(p.fields.importId);
+  return ids;
 }
 
 /** A row as the import reads it: its import id, payee text and arrival state settled (FR-002, FR-003). */
@@ -177,6 +173,8 @@ function arrivalRow(
 interface Settled {
   readonly cleared: RowOf<"Transaction">["cleared"];
   readonly approved: boolean;
+  /** Whether the live row shows the import id; else its partner alone holds it (L-122). */
+  readonly showsImportId: boolean;
 }
 
 /**
@@ -197,9 +195,10 @@ function matchChanges(
       type: "Transaction",
       row: {
         ...entered,
-        ...settled,
+        cleared: settled.cleared,
+        approved: settled.approved,
         amount: imported.amount,
-        importId: imported.importId,
+        importId: settled.showsImportId ? imported.importId : null,
         importPayeeName: imported.importPayeeName,
         importPayeeNameOriginal: imported.importPayeeNameOriginal,
         matchedTransactionId: imported.id,
@@ -237,11 +236,14 @@ function matchChanges(
 
 /**
  * How an arriving row leaves the live row: cleared unless reconciled; approved for a file row and
- * awaiting approval for an API row, whatever it brings (FR-004, L-106).
+ * awaiting approval for an API row, whatever it brings (FR-004, L-106). A file row's import id shows
+ * on the live row; an API row's stays on the partner, where it still makes a re-send a duplicate
+ * (Lab L-122, observed 2026-12-21).
  */
 const onArrival = (arrival: Arrival, entered: RowOf<"Transaction">): Settled => ({
   cleared: entered.cleared === "reconciled" ? "reconciled" : "cleared",
   approved: arrival.file,
+  showsImportId: arrival.file,
 });
 
 /**
@@ -288,9 +290,7 @@ function planImport(state: PlanState, input: ImportInput): Planned | ActionError
     const importId = file ? (idOf.get(row) ?? "") : (row.importId ?? "");
     // An id on a transaction of the account, or blocked there by a rejection or deletion, is never
     // created again (FR-002, R3).
-    const present = now.transactions.some(
-      (t) => t.accountId === input.accountId && t.importId === importId,
-    );
+    const present = importIdsIn(now, input.accountId).has(importId);
     if (present || blocked.has(importId)) {
       outcomes.push(present ? "duplicate" : "blocked");
       continue;
@@ -441,6 +441,7 @@ export const matchTransactions = defineAction<PlanState, MatchInput>({
       ...matchChanges(state, imported, entered, {
         cleared: entered.cleared,
         approved: entered.approved,
+        showsImportId: true,
       }),
     ];
   },
