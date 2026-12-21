@@ -495,18 +495,33 @@ function recreatedInput(
 
 /**
  * The live row's amount and approval restored as an edit of it (L-107): through updateTransaction,
- * so a transfer's other side moves with it and a split whose parts no longer add up is refused
- * (branch review F1). Cleared is each side's own and is written by unmatch itself, as L-107 saw a
- * reconciled state reverted, which an edit refuses. A migrated match carries no prior state and
- * restores nothing (YR-86).
+ * so a transfer's other side moves with it (branch review F1). Cleared is each side's own and is
+ * written by unmatch itself, as L-107 saw a reconciled state reverted, which an edit refuses. A
+ * migrated match and a split restore nothing (priorToRestore).
  */
+/**
+ * The prior state unmatch gives back to the live row, or null when it keeps its own: a migrated
+ * match carries none (YR-86), and YNAB keeps a split's total, parts and cleared state, edited since
+ * or not (Lab L-126, 2026-12-21: a split edited from 40 to 50 kept 50 and its parts and stayed
+ * cleared, where a plain transaction got its amount and cleared state back).
+ */
+function priorToRestore(
+  state: PlanState,
+  live: RowOf<"Transaction">,
+  partner: RowOf<"MatchedPartner">,
+): NonNullable<RowOf<"MatchedPartner">["enteredBefore"]> | null {
+  const isSplit = state.subtransactions.some((p) => p.transactionId === live.id);
+  return isSplit ? null : (partner.enteredBefore ?? null);
+}
+
 function restoreChanges(
   state: PlanState,
   live: RowOf<"Transaction">,
   partner: RowOf<"MatchedPartner">,
 ): FactChange[] | ActionError {
-  if (partner.enteredBefore == null) return [];
-  const { amount, approved } = partner.enteredBefore;
+  const prior = priorToRestore(state, live, partner);
+  if (prior === null) return [];
+  const { amount, approved } = prior;
   const result = runAction(updateTransaction, state, { transactionId: live.id, amount, approved });
   return result.ok ? [...result.changes] : result.error;
 }
@@ -533,6 +548,7 @@ export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({
     const { live, partner } = sides;
     const restored = restoreChanges(state, live, partner);
     if ("code" in restored) throw new Error(restored.message);
+    const prior = priorToRestore(state, live, partner);
     const { fields } = partner;
     const [recreated] = transactionChanges(state, recreatedInput(live, partner));
     if (recreated?.op !== "insert" || recreated.type !== "Transaction") {
@@ -546,7 +562,7 @@ export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({
         type: "Transaction",
         row: {
           id: live.id,
-          ...(partner.enteredBefore == null ? {} : { cleared: partner.enteredBefore.cleared }),
+          ...(prior === null ? {} : { cleared: prior.cleared }),
           ...notImported,
         },
       },

@@ -804,7 +804,7 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
     expect([amountOf(uuid(70)), amountOf(uuid(71))]).toEqual([-50_000, 50_000]);
   });
 
-  it("refuses to reject a match it cannot unmatch: a split whose total was edited since (re-check R1)", () => {
+  it("unmatching or rejecting a split keeps it as it stands, its total, parts and cleared state (Lab L-126)", () => {
     const facts = planFacts("2026-11")
       .account(checking, "checking")
       .categoryNamed(food)
@@ -829,10 +829,25 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
       ),
     };
     const unmatched = runAction(unmatchTransaction, edited, { transactionId: uuid(70) });
-    expect(unmatched).toMatchObject({ ok: false });
-    expect(
-      runAction(rejectTransactions, edited, { transactionIds: [uuid(70)], blockedAt }),
-    ).toMatchObject({ ok: false, error: { code: unmatched.ok ? "" : unmatched.error.code } });
+    if (!unmatched.ok) throw new Error(unmatched.error.message);
+    const after = applyChanges(edited, unmatched.changes);
+    const split = after.transactions.find((t) => t.id === uuid(70));
+    expect(split).toMatchObject({
+      amount: -50_000,
+      cleared: edited.transactions.find((t) => t.id === uuid(70))?.cleared,
+      importId: null,
+      matchedTransactionId: null,
+    });
+    expect(after.subtransactions.map((p) => p.amount)).toEqual([-20_000, -30_000]);
+    expect(after.transactions.find((t) => t.id === uuid(100))).toMatchObject({ amount: -40_000 });
+    const rejected = runAction(rejectTransactions, edited, {
+      transactionIds: [uuid(70)],
+      blockedAt,
+    });
+    if (!rejected.ok) throw new Error(rejected.error.message);
+    const kept = applyChanges(edited, rejected.changes);
+    expect(kept.transactions.find((t) => t.id === uuid(70))).toMatchObject({ amount: -50_000 });
+    expect(kept.transactions.some((t) => t.id === uuid(100))).toBe(false);
   });
 
   it("refuses to reject a match whose partner the migration did not carry, as unmatching does (branch review F6)", () => {

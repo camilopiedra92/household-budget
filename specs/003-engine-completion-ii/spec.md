@@ -543,7 +543,8 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     transaction back the amount, cleared state and approval it had before the match, even where they
     were edited since, keep its other edits, and re-create the import with the fields and approval it
     had when matched (R4; L-107, observed 2026-12-20: a cleared state edited after the match was
-    reverted, a memo edit stayed). ([MATCH])
+    reverted, a memo edit stayed), except a split, which keeps its total, parts and cleared state as
+    they stand (L-126, observed 2026-12-21). ([MATCH])
 - **FR-006**: A file import MUST leave out rows dated more than three days before the account's last
   reconciled transaction, unless the member asks to include them ([FBI]; L-122, observed 2026-12-21: 4
   days before skipped, 3 days before imported). A row dated before the account's starting balance is
