@@ -6,7 +6,7 @@ import { isoDate, yearMonth } from "../time/time.ts";
 import { availableBreakdown, readyToAssignBreakdown } from "./breakdowns.ts";
 import { planFacts } from "./facts-builder.ts";
 import { monthFigures } from "./monthFigures.ts";
-import { cardPlan, cashPlan } from "./plan-arbitraries.ts";
+import { cardPlanAnyAmount, cashPlanAnyAmount } from "./plan-arbitraries.ts";
 
 const today = isoDate("2026-12-14");
 const line = (amount: number) => ({ amount, applies: amount !== 0 });
@@ -175,7 +175,7 @@ describe("the breakdowns add up (SC-004, research R13)", () => {
   // Card plans gain income filed to Ready to Assign on the cards, which the inflows line carries.
   const withCardIncome = fc
     .tuple(
-      cardPlan,
+      cardPlanAnyAmount,
       fc.array(
         fc.record({
           card: fc.constantFrom("A", "B"),
@@ -211,7 +211,7 @@ describe("the breakdowns add up (SC-004, research R13)", () => {
 
   it("gives Ready to Assign's lines summing to it, every month", () => {
     fc.assert(
-      fc.property(fc.oneof(cashPlan, withCardIncome), (facts) => {
+      fc.property(fc.oneof(cashPlanAnyAmount, withCardIncome), (facts) => {
         const figures = monthFigures(facts, today);
         for (const { month, readyToAssign } of figures.months) {
           const { readyToAssign: total, ...lines } = readyToAssignBreakdown(figures, month);
@@ -231,7 +231,7 @@ describe("the breakdowns add up (SC-004, research R13)", () => {
 
   it("gives each category's lines summing to its available, every month", () => {
     fc.assert(
-      fc.property(fc.oneof(cashPlan, withCardIncome), (facts) => {
+      fc.property(fc.oneof(cashPlanAnyAmount, withCardIncome), (facts) => {
         const figures = monthFigures(facts, today);
         for (const { month, categories } of figures.months) {
           for (const [id, { available }] of categories) {
