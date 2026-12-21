@@ -199,7 +199,9 @@ describe("moveTransactions (US4-AS6, FR-015, research R8, L-114)", () => {
         .months.find((m) => m.month === "2026-12")
         ?.categories.get(food)?.activity;
     expect(activity(state)).toBe(-7_000);
-    expect(activity(moved(state, { transactionIds: [uuid(60)], toAccountId: asset }))).toBe(0);
+    const after = moved(state, { transactionIds: [uuid(60)], toAccountId: asset });
+    expect(tx(after, uuid(60))?.accountId).toBe(asset);
+    expect(activity(after)).toBe(0);
   });
 
   it("moves a matched transaction with its partner, whose import id the target must not hold", () => {
