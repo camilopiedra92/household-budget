@@ -1,7 +1,6 @@
 import type { ActionError } from "../actions/errors.ts";
 import { allocate } from "../money/allocate.ts";
 import { money, neg, sum, ZERO, type Money } from "../money/money.ts";
-import { stepOf } from "../money/precision.ts";
 import { roundHalfAwayToStep } from "../money/rounding.ts";
 import { accountBalances } from "./accountBalances.ts";
 import { categoryFlows } from "./activity.ts";
@@ -156,25 +155,22 @@ function counted(facts: PlanFacts, range: MonthRange, filters: ReportFilters): C
   return result;
 }
 
-/** A row of monthly columns, its total, and its average over the range's months to the plan's step. */
+/**
+ * A row of monthly columns, its total, and its average: the total over the range's months, the
+ * current month included (L-110), to the milliunit, a tie away from zero. YNAB's average is the
+ * plain quotient, shown at the step only for display (L-121: one month's −51.925 shown −51.92, which
+ * a quotient rounded to the cent would show −51.93); the milliunit is the nearest Money to it.
+ */
 function line(
   id: string | null,
   monthList: readonly YearMonth[],
   amounts: readonly Counted[],
-  step: number,
 ): ReportLine {
   const columns = monthList.map((m) =>
     sum(amounts.filter((a) => a.month === m).map((a) => a.amount)),
   );
   const total = sum(columns);
-  // L-110: the total over every month in the range, the current month included, to the cent; the
-  // half rule is ours (research R7).
-  return {
-    id,
-    months: columns,
-    average: roundHalfAwayToStep(total, monthList.length, step),
-    total,
-  };
+  return { id, months: columns, average: roundHalfAwayToStep(total, monthList.length, 1), total };
 }
 
 const byName = <T extends { readonly name: string }>(a: T, b: T): number =>
@@ -191,7 +187,6 @@ export function incomeVsExpense(
   range: MonthRange,
   filters: ReportFilters = {},
 ): IncomeVsExpense {
-  const step = stepOf(facts.plan.currencyDecimals);
   const monthList = monthsOf(range);
   const all = counted(facts, range, filters);
   const kindOf = new Map(facts.categories.map((c) => [c.id, c.kind]));
@@ -212,20 +207,19 @@ export function incomeVsExpense(
         id,
         monthList,
         incomeAmounts.filter((a) => a.payeeId === id),
-        step,
       ),
     );
-  const expenses = groupedLines(facts, monthList, expenseAmounts, step);
-  const totalIncome = line(null, monthList, incomeAmounts, step);
-  const totalExpenses = line(null, monthList, [...expenseAmounts, ...uncategorizedAmounts], step);
+  const expenses = groupedLines(facts, monthList, expenseAmounts);
+  const totalIncome = line(null, monthList, incomeAmounts);
+  const totalExpenses = line(null, monthList, [...expenseAmounts, ...uncategorizedAmounts]);
   return {
     months: monthList,
     income,
     totalIncome,
     expenses,
-    uncategorized: line(null, monthList, uncategorizedAmounts, step),
+    uncategorized: line(null, monthList, uncategorizedAmounts),
     totalExpenses,
-    netIncome: line(null, monthList, all, step),
+    netIncome: line(null, monthList, all),
   };
 }
 
@@ -234,7 +228,6 @@ function groupedLines(
   facts: PlanFacts,
   monthList: readonly YearMonth[],
   amounts: readonly Counted[],
-  step: number,
 ): ReportGroup[] {
   const present = new Set(amounts.map((a) => a.categoryId));
   const bySort = <T extends { readonly sortOrder: number }>(a: T, b: T) =>
@@ -253,14 +246,12 @@ function groupedLines(
             c.id,
             monthList,
             amounts.filter((a) => a.categoryId === c.id),
-            step,
           ),
         ),
         total: line(
           group.id,
           monthList,
           amounts.filter((a) => ids.has(a.categoryId)),
-          step,
         ),
       },
     ];
@@ -302,7 +293,6 @@ export function spendingBreakdown(
   range: MonthRange,
   filters: ReportFilters = {},
 ): SpendingBreakdown {
-  const step = stepOf(facts.plan.currencyDecimals);
   const monthList = monthsOf(range);
   const amounts = spent(facts, range, filters);
   const uncategorized = facts.categories.find((c) => c.kind === "uncategorized")?.id;
@@ -314,7 +304,6 @@ export function spendingBreakdown(
       facts,
       monthList,
       amounts.filter((a) => a.categoryId !== uncategorized),
-      step,
     ).flatMap((g) => g.categories.map((c) => ({ id: c.id, groupId: g.groupId }))),
   ];
   const lines = ordered.map(({ id, groupId }) => ({
@@ -322,7 +311,6 @@ export function spendingBreakdown(
       id,
       monthList,
       amounts.filter((a) => a.categoryId === id),
-      step,
     ),
     groupId,
   }));
@@ -342,7 +330,6 @@ export function spendingBreakdown(
       null,
       monthList,
       amounts.filter((a) => spentIds.has(a.categoryId)),
-      step,
     ),
     positiveInflow: lines
       .filter((l) => l.total > 0)
@@ -361,7 +348,6 @@ export function spendingTrends(
   range: MonthRange,
   filters: ReportFilters = {},
 ): SpendingTrends {
-  const step = stepOf(facts.plan.currencyDecimals);
   const monthList = monthsOf(range);
   const kindOf = new Map(facts.categories.map((c) => [c.id, c.kind]));
   const amounts = spent(facts, range, filters).filter(
@@ -369,8 +355,8 @@ export function spendingTrends(
   );
   return {
     months: monthList,
-    groups: groupedLines(facts, monthList, amounts, step),
-    total: line(null, monthList, amounts, step),
+    groups: groupedLines(facts, monthList, amounts),
+    total: line(null, monthList, amounts),
   };
 }
 

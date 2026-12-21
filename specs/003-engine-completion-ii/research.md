@@ -202,9 +202,10 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
     - transfers between budget accounts, card payments and starting balances (Starting Balance payee, category Ready to Assign
       or none) are left out; categorised transfers to tracking accounts are included;
     - monthly columns and a total;
-    - the average is the total divided by the months in the range, the current month included, half away
-      from zero to the plan's step (L-110 confirmed the divisor; the half rule is ours, as no observed
-      total fell on a half);
+    - the average is the total divided by the months in the range, the current month included, to the
+      milliunit, a tie away from zero (L-110 confirmed the divisor; L-121, T022's comparison, showed YNAB
+      keeps the plain quotient and rounds it only for display: one month's −51.925 shown −51.92, where
+      rounding to the cent first would show −51.93);
     - uncategorised amounts as one row; the Credit Card Interest category left out (L-110).
   - **`spendingBreakdown`** and **`spendingTrends`** ([SB], [TRENDS]): each category's net in the range,
     the Spending Breakdown listing apart the categories whose inflows exceed their outflows ([SB],

@@ -557,8 +557,9 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     is Ready to Assign or none), and
     tracking activity other than categorised transfers to tracking accounts;
   - give monthly columns, an average and a total, with net income = income − expenses in each; the
-    average is the total divided by the months in the range, the current month included, rounded to
-    the cent (L-110: 35.00 over 3 months gives 11.67).
+    average is the total divided by the months in the range, the current month included, kept to the
+    milliunit (L-110: 35.00 over 3 months shown 11.67; L-121: one month's −51.925 shown −51.92, so
+    YNAB rounds only for display).
     ([IVE])
 - **FR-008**: Spending Breakdown and Spending Trends MUST, for a range:
   - give each category's spending, grouped by category group, from cash and credit accounts;

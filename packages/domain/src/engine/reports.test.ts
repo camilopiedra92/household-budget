@@ -146,7 +146,7 @@ describe("incomeVsExpense (FR-007, [IVE])", () => {
     expect(report.totalExpenses.total).toBe(-20_000);
   });
 
-  it("gives a column per month, the average half away from zero to the cent, and the total; net in each (US2-AS4, US2-AS6, L-110)", () => {
+  it("gives a column per month, the average to the milliunit, and the total; net in each (US2-AS4, US2-AS6, L-121)", () => {
     const facts = planFacts("2026-10")
       .account("cash", "cash")
       .categoryNamed("e")
@@ -160,13 +160,13 @@ describe("incomeVsExpense (FR-007, [IVE])", () => {
     expect(report.totalExpenses).toEqual({
       id: null,
       months: [-10_000, -20_000, -5_000],
-      average: -11_670,
+      average: -11_667,
       total: -35_000,
     });
     expect(report.netIncome).toEqual({
       id: null,
       months: [-10_000, -20_000, 95_000],
-      average: 21_670,
+      average: 21_667,
       total: 65_000,
     });
   });
