@@ -689,6 +689,34 @@ describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () 
     expect(defaultOf(entered(back, { categoryId: food }))).toBe(food);
   });
 
+  it("leaves a tracking account's new transactions uncategorised, entered or imported (review F1)", () => {
+    const house = uuid(185);
+    const once = entered(start(), { categoryId: food });
+    const tracking = applyChanges(once, [
+      {
+        op: "insert",
+        type: "Account",
+        row: { ...once.accounts[0], id: house, name: "House", type: "otherAsset" } as never,
+      },
+    ]);
+    const next = entered(tracking, { transactionId: uuid(186), accountId: house });
+    expect(next.transactions.find((t) => t.id === uuid(186))?.categoryId).toBeNull();
+    const imported = runAction(importTransactions, tracking, {
+      accountId: house,
+      includeBeforeReconciled: false,
+      rows: [
+        {
+          transactionId: uuid(187),
+          payeeId: uuid(188),
+          date: "2026-12-12",
+          amount: -2_500,
+          payeeText: "GROCER",
+        },
+      ],
+    });
+    expect(imported).toMatchObject({ ok: true });
+  });
+
   it("leaves new transactions uncategorised when off", () => {
     const off = {
       ...start("off"),

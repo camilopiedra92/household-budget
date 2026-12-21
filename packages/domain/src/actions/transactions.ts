@@ -422,7 +422,7 @@ function checkGivenDebtType(
 function withDefault(state: PlanState, input: TransactionInput): TransactionInput {
   const whole = (input.subtransactions ?? []).length === 0 && input.transferAccountId == null;
   return input.categoryId === undefined && whole
-    ? { ...input, categoryId: defaultCategoryOf(state, input.payeeId) }
+    ? { ...input, categoryId: defaultCategoryOf(state, input.payeeId, input.accountId) }
     : input;
 }
 

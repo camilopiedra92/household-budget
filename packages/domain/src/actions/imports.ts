@@ -121,7 +121,7 @@ function arrivalInput(
     date: row.date,
     amount: row.amount,
     payeeId,
-    categoryId: row.categoryId ?? defaultCategoryOf(state, payeeId),
+    categoryId: row.categoryId ?? defaultCategoryOf(state, payeeId, input.accountId),
     memo: row.memo ?? null,
     cleared: file ? "cleared" : (row.cleared ?? "uncleared"),
     approved: file ? false : (row.approved ?? false),

@@ -1,4 +1,4 @@
-import type { PlanState, RowOf } from "../ontology/objects.ts";
+import { isOnBudget, type PlanState, type RowOf } from "../ontology/objects.ts";
 import type { FactChange } from "./define.ts";
 
 /** A payee that takes a default category: standard, not a transfer's (FR-013). */
@@ -6,14 +6,18 @@ const takesDefault = (p: RowOf<"Payee"> | undefined): p is RowOf<"Payee"> =>
   p?.kind === "standard" && p.transferAccountId === null;
 
 /**
- * The category a new transaction of the payee takes when it brings none: its stored default,
- * unless its categorisation is off (FR-013, research R6, Lab L-109).
+ * The category a new transaction of the payee takes in the account when it brings none: its stored
+ * default, unless its categorisation is off, or the account is a tracking or loan one, whose own
+ * transactions carry no category (FR-013, research R6, Lab L-109).
  */
 export function defaultCategoryOf(
   state: PlanState,
   payeeId: string | null | undefined,
+  accountId: string,
 ): string | null {
   const p = state.payees.find((x) => x.id === payeeId);
+  const account = state.accounts.find((a) => a.id === accountId);
+  if (account === undefined || !isOnBudget(account.type)) return null;
   return takesDefault(p) && p.categorization !== "off" ? p.defaultCategoryId : null;
 }
 
