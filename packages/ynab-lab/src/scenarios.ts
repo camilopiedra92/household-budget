@@ -2814,7 +2814,13 @@ export const webRecipes: readonly WebRecipe[] = [
     ],
     readings: ["income v expense", "spending breakdown", "spending trends", "net worth"],
     hypothesis: "SC-003: ours equal YNAB's to the milliunit",
-    expected: "pending",
+    expected: {
+      "income v expense": "exported 2026-12-21 for the seven presets; T022 compares ours with them",
+      "spending breakdown":
+        "the same; its export adds the range's transactions and includes Uncategorized",
+      "spending trends": "the same; its default selection leaves Uncategorized out (L-110)",
+      "net worth": "the same, one row per account, closed and tracking accounts included",
+    },
   },
 ];
 

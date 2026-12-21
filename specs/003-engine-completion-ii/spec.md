@@ -570,8 +570,10 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   −1.17 too).
 - **FR-010**: Every report MUST offer YNAB's preset ranges, each including the current month: the last 3,
   6 and 12 months, year to date, the previous year, and all dates (from the plan's first month). It MUST
-  also offer a custom range; a range that ends before it starts MUST be refused, and months before the
-  plan's first month give empty rows ([SB]).
+  also offer a custom range; a range that ends before it starts MUST be refused. A range never starts
+  before the plan's first month: earlier months are left out, not shown empty, and averages divide by the
+  months shown; a range wholly before the first month shows the first month alone (Lab L-121, observed
+  2026-12-21: "Last Year" in a plan begun in October 2026 shows October 2026).
 
 **Payees**
 
