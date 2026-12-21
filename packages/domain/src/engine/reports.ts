@@ -108,9 +108,11 @@ interface Counted {
 
 /**
  * The category flows of cash and credit accounts in the range and filters, less what no report
- * counts: transfers no category was given ([IVE]: "transfers" are left out, categorised transfers to
- * tracking counted), starting balances (the Starting Balance payee, Ready to Assign or no category),
- * and the Credit Card Interest category (L-110, observed 2026-12-20).
+ * counts: starting balances (the Starting Balance payee, Ready to Assign or no category) and the
+ * Credit Card Interest category (L-110, observed 2026-12-20). Transfers between budget accounts
+ * reach no category, so no report sees them ([IVE]); one between a budget account and a tracking
+ * one counts on the budget side, under its category or Uncategorized (L-121: an uncategorised
+ * −500.00 to a loan in Uncategorized Transactions).
  */
 function counted(facts: PlanFacts, range: MonthRange, filters: ReportFilters): Counted[] {
   const pieces = new Map<
@@ -135,7 +137,6 @@ function counted(facts: PlanFacts, range: MonthRange, filters: ReportFilters): C
     const piece = pieces.get(flow.pieceId);
     if (piece === undefined) throw new Error(`flow ${flow.pieceId} has no transaction`);
     const kind = kindOf.get(flow.categoryId);
-    if (piece.transferAccountId !== null && piece.categoryId === null) continue;
     if (
       piece.payeeId !== null &&
       opening.has(piece.payeeId) &&

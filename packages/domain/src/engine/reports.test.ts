@@ -119,7 +119,7 @@ describe("incomeVsExpense (FR-007, [IVE])", () => {
     expect(report.income).toEqual([]);
   });
 
-  it("leaves out card payments, starting balances and tracking activity; a categorised transfer to tracking is an expense (US2-AS3)", () => {
+  it("leaves out card payments, starting balances and tracking activity; a transfer to tracking counts on the budget side (US2-AS3, L-121)", () => {
     const facts = withPayees(
       planFacts("2026-10")
         .account("checking", "checking")
@@ -140,8 +140,10 @@ describe("incomeVsExpense (FR-007, [IVE])", () => {
     );
     const report = incomeVsExpense(facts, months("2026-12", "2026-12"));
     expect(report.income).toEqual([]);
-    expect(report.uncategorized.total).toBe(0);
-    expect(report.totalExpenses.total).toBe(-30_000);
+    // An uncategorised transfer between a budget account and a tracking one counts on the budget
+    // side under Uncategorized, as the categoryFlows put it (L-121: −500.00 to a loan was there).
+    expect(report.uncategorized.total).toBe(10_000);
+    expect(report.totalExpenses.total).toBe(-20_000);
   });
 
   it("gives a column per month, the average half away from zero to the cent, and the total; net in each (US2-AS4, US2-AS6, L-110)", () => {
