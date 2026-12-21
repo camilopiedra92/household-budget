@@ -1,0 +1,338 @@
+import * as z from "zod";
+import { foldText } from "../engine/payees.ts";
+import { assignImportIds } from "../import/importIds.ts";
+import { money } from "../money/money.ts";
+import { f } from "../ontology/fields.ts";
+import { flagColors, type PlanState, type RowOf } from "../ontology/objects.ts";
+import { addDays, type IsoDate } from "../time/time.ts";
+import { defineAction, runAction, type FactChange } from "./define.ts";
+import { byId } from "../engine/entryOrder.ts";
+import { matchCandidates } from "../engine/matching.ts";
+import { applyChanges } from "./apply-changes.ts";
+import type { ActionError } from "./errors.ts";
+import { enterInput, enterScheduledOccurrence } from "./schedules.ts";
+import { checkTransaction, transactionChanges, type TransactionInput } from "./transactions.ts";
+
+const rowInput = z.object({
+  /** The id the row's transaction takes, or its MatchedPartner when it matches (R4). */
+  transactionId: f.id().schema,
+  /** The id of the payee the row creates, if no payee takes its text (FR-003). */
+  payeeId: f.id().schema,
+  date: f.date().schema,
+  amount: z.number(),
+  payeeText: z.string(),
+  originalText: z.string().min(1).nullish(),
+  memo: z.string().min(1).nullish(),
+  categoryId: f.id().schema.nullish(),
+  flagColor: z.enum(flagColors).nullish(),
+  cleared: z.enum(["uncleared", "cleared"]).nullish(),
+  approved: z.boolean().nullish(),
+  /** An API row's own id; a file row has none and gets YNAB's (FR-002, R3). */
+  importId: z.string().min(1).max(36).nullish(),
+  /**
+   * The ids a scheduled occurrence takes when the row matches one: it is entered as
+   * enterScheduledOccurrence enters it, then matched (R4). Required for such a row.
+   */
+  occurrence: enterInput
+    .pick({ transactionId: true, transferTransactionId: true, subtransactions: true })
+    .optional(),
+});
+
+const importInput = z.object({
+  accountId: f.id().schema,
+  rows: z.array(rowInput).min(1),
+  includeBeforeReconciled: z.boolean(),
+  includeBeforeStart: z.boolean(),
+});
+export type ImportInput = z.infer<typeof importInput>;
+type Row = ImportInput["rows"][number];
+
+/** A file row's payee text: each word's first letter upper-case, the rest lower-case (L-117). */
+const titleCase = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/(^|\s)(\S)/g, (_, space: string, letter: string) => space + letter.toUpperCase());
+
+/** The payee whose name is the text, compared as renaming rules compare (L-108); US3 adds the rules. */
+function payeeFor(payees: readonly RowOf<"Payee">[], text: string): RowOf<"Payee"> | undefined {
+  const key = foldText(text);
+  return payees.find(
+    (p) => p.kind === "standard" && p.transferAccountId === null && foldText(p.name) === key,
+  );
+}
+
+/**
+ * A payee's default category under "history", YNAB's default: the category of its transaction last
+ * entered with one, whatever its date; a split does not count (FR-013, L-109). Entry order is id
+ * order (decision 0005). US4 adds the payee's other settings.
+ */
+function defaultCategory(state: PlanState, payeeId: string): string | null {
+  const split = new Set(state.subtransactions.map((s) => s.transactionId));
+  const latest = state.transactions
+    .filter((t) => t.payeeId === payeeId && t.categoryId !== null && !split.has(t.id))
+    .sort((a, b) => byId(b.id, a.id))[0];
+  return latest?.categoryId ?? null;
+}
+
+/**
+ * The earliest date a file row may carry, or null for none (FR-006; "File-Based Import: A Guide":
+ * rows "dated more than three days prior to the last reconciled transaction aren't imported", nor
+ * rows before the account's starting balance, unless the member includes them). An API row
+ * applies neither (L-117).
+ */
+function earliestFileDate(state: PlanState, input: ImportInput): IsoDate | null {
+  const own = state.transactions.filter((t) => t.accountId === input.accountId);
+  const reconciled = own
+    .filter((t) => t.cleared === "reconciled")
+    .map((t) => t.date)
+    .sort()
+    .at(-1);
+  const opening = new Set(
+    state.payees.filter((p) => p.kind === "startingBalance").map((p) => p.id),
+  );
+  const start = own
+    .filter((t) => t.payeeId !== null && opening.has(t.payeeId))
+    .map((t) => t.date)
+    .sort()
+    .at(0);
+  const bounds = [
+    input.includeBeforeReconciled || reconciled === undefined ? null : addDays(reconciled, -3),
+    input.includeBeforeStart || start === undefined ? null : start,
+  ].filter((d): d is IsoDate => d !== null);
+  return bounds.sort().at(-1) ?? null;
+}
+
+/** A row as the import reads it: its import id, payee text and arrival state settled (FR-002, FR-003). */
+interface Arrival {
+  readonly row: Row;
+  readonly file: boolean;
+  readonly importId: string;
+  readonly text: string;
+}
+
+/** The payee a row takes, and the insert when it is new (FR-003; US3 adds renaming rules). */
+function payeeOf(state: PlanState, arrival: Arrival): { id: string; changes: FactChange[] } {
+  const found = payeeFor(state.payees, arrival.text);
+  if (found !== undefined) return { id: found.id, changes: [] };
+  const row: RowOf<"Payee"> = {
+    id: arrival.row.payeeId,
+    planId: state.plan.id,
+    name: arrival.text,
+    transferAccountId: null,
+    hidden: false,
+    kind: "standard",
+    renameOnImport: true,
+  };
+  return { id: row.id, changes: [{ op: "insert", type: "Payee", row }] };
+}
+
+/** What a row records on its own, before its import fields (FR-003, L-117). */
+function arrivalInput(
+  state: PlanState,
+  input: ImportInput,
+  arrival: Arrival,
+  payeeId: string,
+): TransactionInput {
+  const { row, file } = arrival;
+  return {
+    transactionId: row.transactionId,
+    accountId: input.accountId,
+    date: row.date,
+    amount: row.amount,
+    payeeId,
+    categoryId: row.categoryId ?? defaultCategory(state, payeeId),
+    memo: row.memo ?? null,
+    cleared: file ? "cleared" : (row.cleared ?? "uncleared"),
+    approved: file ? false : (row.approved ?? false),
+    flagColor: row.flagColor ?? null,
+  };
+}
+
+/** The transaction a row becomes on its own, with its import fields. */
+function arrivalRow(
+  state: PlanState,
+  arrival: Arrival,
+  given: TransactionInput,
+): RowOf<"Transaction"> {
+  const [created] = transactionChanges(state, given);
+  if (created?.op !== "insert" || created.type !== "Transaction") {
+    throw new Error("an import row records one transaction");
+  }
+  return {
+    ...created.row,
+    importId: arrival.importId,
+    importPayeeName: arrival.text,
+    importPayeeNameOriginal: arrival.file
+      ? arrival.row.payeeText
+      : (arrival.row.originalText ?? null),
+  };
+}
+
+/**
+ * Folds an arriving row into the entered transaction it matches (FR-004; "Approving and Matching
+ * Transactions", https://support.ynab.com/en_us/approving-and-matching-transactions-a-guide-ByYNZaQ1i):
+ * the bank's amount, the entered payee, memo, date and category; cleared unless reconciled, approved
+ * for a file row and awaiting approval for an API row (L-106). The row is kept as its MatchedPartner
+ * with what the match changed, so unmatching restores both (R4, L-107).
+ */
+function matchChanges(
+  state: PlanState,
+  arrival: Arrival,
+  imported: RowOf<"Transaction">,
+  entered: RowOf<"Transaction">,
+): FactChange[] {
+  return [
+    {
+      op: "update",
+      type: "Transaction",
+      row: {
+        ...entered,
+        amount: imported.amount,
+        cleared: entered.cleared === "reconciled" ? "reconciled" : "cleared",
+        approved: arrival.file,
+        importId: imported.importId,
+        importPayeeName: imported.importPayeeName,
+        importPayeeNameOriginal: imported.importPayeeNameOriginal,
+        matchedTransactionId: imported.id,
+      },
+    },
+    {
+      op: "insert",
+      type: "MatchedPartner",
+      row: {
+        id: imported.id,
+        planId: state.plan.id,
+        transactionId: entered.id,
+        fields: { ...imported },
+        enteredBefore: {
+          amount: entered.amount,
+          cleared: entered.cleared,
+          approved: entered.approved,
+        },
+      },
+    },
+  ];
+}
+
+/**
+ * The changes one import makes (FR-002 to FR-006; "File-Based Import: A Guide",
+ * https://support.ynab.com/en_us/file-based-import-a-guide-Bkj4Sszyo). Rows are read in order, each
+ * against the state the rows before it left, so one import never matches a transaction twice nor
+ * creates an import id twice. O(rows × facts): fine for a statement, revisit past ~10k rows.
+ */
+/** What became of one row (contract: the result reports created, matched and skipped). */
+export type RowOutcome = "created" | "matched" | "duplicate" | "blocked" | "beforeCutOff";
+
+interface Planned {
+  readonly changes: readonly FactChange[];
+  readonly outcomes: readonly RowOutcome[];
+}
+
+function planImport(state: PlanState, input: ImportInput): Planned | ActionError {
+  const fileRows = input.rows.filter((row) => row.importId == null);
+  const fileIds = assignImportIds(
+    fileRows.map((row) => ({
+      date: row.date,
+      amount: money(row.amount),
+      payeeText: row.payeeText,
+    })),
+  );
+  const idOf = new Map<Row, string>(fileRows.map((row, i) => [row, fileIds[i]?.importId ?? ""]));
+  const blocked = new Set(
+    state.blockedImportIds.filter((b) => b.accountId === input.accountId).map((b) => b.importId),
+  );
+  const earliest = earliestFileDate(state, input);
+  let now = state;
+  const changes: FactChange[] = [];
+  const outcomes: RowOutcome[] = [];
+  const take = (made: readonly FactChange[]) => {
+    now = applyChanges(now, made);
+    changes.push(...made);
+  };
+  for (const row of input.rows) {
+    const file = row.importId == null;
+    if (file && earliest !== null && row.date < earliest) {
+      outcomes.push("beforeCutOff");
+      continue;
+    }
+    const importId = file ? (idOf.get(row) ?? "") : (row.importId ?? "");
+    // An id on a transaction of the account, or blocked there by a rejection or deletion, is never
+    // created again (FR-002, R3).
+    const present = now.transactions.some(
+      (t) => t.accountId === input.accountId && t.importId === importId,
+    );
+    if (present || blocked.has(importId)) {
+      outcomes.push(present ? "duplicate" : "blocked");
+      continue;
+    }
+    const arrival: Arrival = {
+      row,
+      file,
+      importId,
+      text: file ? titleCase(row.payeeText) : row.payeeText,
+    };
+    const payee = payeeOf(now, arrival);
+    take(payee.changes);
+    const given = arrivalInput(now, input, arrival, payee.id);
+    const refused = checkTransaction(now, given);
+    if (refused) return refused;
+    const imported = arrivalRow(now, arrival, given);
+    const [candidate] = matchCandidates(
+      { date: imported.date, amount: imported.amount, payeeText: row.payeeText },
+      now,
+      input.accountId,
+    );
+    outcomes.push(candidate === undefined ? "created" : "matched");
+    if (candidate === undefined) {
+      take([{ op: "insert", type: "Transaction", row: imported }]);
+    } else if (candidate.kind === "transaction") {
+      take(matchChanges(now, arrival, imported, candidate.transaction));
+    } else {
+      if (row.occurrence === undefined) {
+        return {
+          code: "input.invalid",
+          message: `row ${row.transactionId} matches a scheduled occurrence and needs its ids`,
+        };
+      }
+      const entry = {
+        ...row.occurrence,
+        scheduledTransactionId: candidate.schedule.id,
+        occurrenceDate: candidate.date,
+        now: false,
+      };
+      const notEntered = enterScheduledOccurrence.preconditions(now, entry);
+      if (notEntered) return notEntered;
+      take(enterScheduledOccurrence.apply(now, entry));
+      const entered = now.transactions.find((t) => t.id === row.occurrence?.transactionId);
+      if (entered === undefined) throw new Error("the occurrence was not entered");
+      take(matchChanges(now, arrival, imported, entered));
+    }
+  }
+  return { changes, outcomes };
+}
+
+export const importTransactions = defineAction<PlanState, ImportInput>({
+  name: "importTransactions",
+  input: importInput,
+  preconditions: (state, input) => {
+    const planned = planImport(state, input);
+    return "code" in planned ? planned : null;
+  },
+  apply: (state, input) => {
+    const planned = planImport(state, input);
+    if ("code" in planned) throw new Error(planned.message);
+    return planned.changes;
+  },
+});
+
+/** Each row's outcome, for the result the caller reports; the same fold the Action applies. */
+export function importOutcome(
+  state: PlanState,
+  raw: unknown,
+): { ok: true; rows: readonly RowOutcome[] } | { ok: false; error: ActionError } {
+  const result = runAction(importTransactions, state, raw);
+  if (!result.ok) return result;
+  const planned = planImport(state, importInput.parse(raw));
+  if ("code" in planned) return { ok: false, error: planned };
+  return { ok: true, rows: planned.outcomes };
+}

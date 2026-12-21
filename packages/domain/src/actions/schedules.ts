@@ -278,7 +278,7 @@ export const deleteScheduledTransaction = defineAction<PlanState, DeleteInput>({
   ],
 });
 
-const enterInput = z.object({
+export const enterInput = z.object({
   scheduledTransactionId: f.id().schema,
   /** The occurrence entered: the schedule's next date, so a second entry of it is refused. */
   occurrenceDate: f.date().schema,

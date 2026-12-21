@@ -40,3 +40,4 @@ export * from "./import/qif.ts";
 export * from "./import/csv.ts";
 export * from "./import/importIds.ts";
 export * from "./engine/matching.ts";
+export * from "./actions/imports.ts";

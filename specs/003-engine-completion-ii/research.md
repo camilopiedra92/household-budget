@@ -89,7 +89,12 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
 - **Decision**:
   - **Candidates**: an imported row matches an unmatched, non-imported transaction in the same account
     with the same amount, dated within 10 days either side, inclusive. A scheduled occurrence counts as
-    a candidate on its next date.
+    a candidate on its next date. Matching one enters the occurrence as `enterScheduledOccurrence`
+    does, under ids the import row carries, then merges as below (an inference: [MATCH] says the
+    import matches the occurrence, not how it is stored). Considered: deriving the entered
+    occurrence's id from the row's; rejected, every created id comes in the input (constitution V).
+  - **Within one import**: rows are read in order against the state the rows before them left, so
+    one transaction is matched once and an earlier row's category is the payee's latest (FR-013).
   - **Order**:
     1. The closest date.
     2. Then the earliest entered, by transaction id, which carries entry order (decision 0005).
