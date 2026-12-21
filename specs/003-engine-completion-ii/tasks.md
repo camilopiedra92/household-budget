@@ -183,7 +183,7 @@ on the Lab plan, SC-003 (L-121).
 **Independent Test**: the register shows each conflict closed with its Lab verdict.
 
 - [ ] T038 [US8] Apply the L-118 verdict to the inflow-from-debt line in `packages/domain/src/engine/breakdowns.ts` and `packages/domain/src/engine/creditCards.ts`
-      Cases (`breakdowns.test.ts`, `creditCards.test.ts`): US8-AS1 the line holds what L-118 recorded
+      Cases (`breakdowns.test.ts`, `creditCards.test.ts`): US8-AS1 a cash advance and a payment beyond a card's debt on the debt line; a loan draw to Ready to Assign and a card's income beyond its debt on the inflows line; income onto a card in debt on neither; the lines still sum to Ready to Assign (L-118)
 - [ ] T039 [US8] Apply the L-119 and L-120 verdicts in `packages/domain/src/engine/targets.ts`
       Cases (`targets.test.ts`): US8-AS2 a 50.00 target every 2 weeks; US8-AS3 a partial week's rounding on the currency's step
 - [ ] T040 Close US8 with review

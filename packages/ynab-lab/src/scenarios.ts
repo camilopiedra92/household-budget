@@ -2765,7 +2765,10 @@ export const webRecipes: readonly WebRecipe[] = [
     ],
     readings: ["card", "loan"],
     hypothesis: "C-16: income onto a debt account is shown on its own line",
-    expected: "pending",
+    expected: {
+      card: "income to Ready to Assign onto a card in debt changes no line and not Ready to Assign; a cash advance and a payment beyond what the card owes fill the Inflow from Debt Account line",
+      loan: "income onto a loan is uncategorised and changes nothing; a draw from the loan into checking filed to Ready to Assign is on the inflows line",
+    },
   },
   {
     id: "L-119",

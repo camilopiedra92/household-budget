@@ -399,7 +399,11 @@ check the engine's tests follow it.
 **Acceptance Scenarios**:
 
 1. **Given** C-16's recipe (Lab L-118), **When** it runs in the Lab, **Then** the register records what fills YNAB's
-   "inflow from debt accounts" line, and the Ready to Assign breakdown shows it as YNAB does.
+   "inflow from debt accounts" line, and the Ready to Assign breakdown shows it as YNAB does: the line
+   holds what transfers on a credit card account add to Ready to Assign (new debt moved into a budget
+   account, a payment beyond what the card owes), and the Ready to Assign inflows line holds the rest
+   of the month's income, a loan's draw filed to Ready to Assign included; income filed to Ready to
+   Assign on a card in debt is on neither (L-118, observed 2026-12-21).
 2. **Given** a 50.00 target every 2 weeks (C-18, Lab L-119), **When** it is read in the Lab, **Then** our underfunded
    and auto-assign figures match YNAB's.
 3. **Given** a weekly target whose partial week does not divide on the currency's step (C-19), **When** it
