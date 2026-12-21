@@ -15,6 +15,9 @@ import { migrationActor } from "./actor.ts";
 import { runAction } from "./define.ts";
 import { deletePayee, upsertPayee } from "./payees.ts";
 
+/** A field of any inserted or updated row, whatever its type. */
+const field = (row: Readonly<Record<string, unknown>>, name: string): unknown => row[name];
+
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const group = uuid(1);
 const food = uuid(2);
@@ -132,7 +135,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     const summary = result.changes.map((c) =>
       c.op === "delete"
         ? `delete ${c.type}`
-        : `${c.op} ${c.type} ${JSON.stringify(c.row["categoryId"] ?? c.row["toCategoryId"] ?? "")}`,
+        : `${c.op} ${c.type} ${JSON.stringify(field(c.row, "categoryId") ?? field(c.row, "toCategoryId") ?? "")}`,
     );
     expect(summary).toEqual([
       `update Transaction "${target}"`,
@@ -294,6 +297,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
           transferAccountId: null,
           hidden: false,
           kind: "standard" as const,
+          renameOnImport: true,
         },
       ],
     };

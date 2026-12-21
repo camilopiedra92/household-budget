@@ -40,6 +40,7 @@ const startingPayee = {
   transferAccountId: null,
   hidden: false,
   kind: "startingBalance" as const,
+  renameOnImport: true,
 };
 
 describe("a loan's monthly estimate of interest and escrow (FR-019, YR-47, Lab L-84)", () => {

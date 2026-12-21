@@ -40,6 +40,7 @@ function state(today = "2026-12-12") {
     transferAccountId: account,
     hidden: false,
     kind: "standard" as const,
+    renameOnImport: true,
   });
   return stateOf(
     {

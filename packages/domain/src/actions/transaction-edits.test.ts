@@ -30,8 +30,8 @@ function withChanges(facts: PlanFacts, changes: readonly FactChange[]): PlanFact
   };
   for (const c of changes) {
     if (c.op !== "insert") throw new Error("fixture builder takes inserts only");
-    if (c.type === "Transaction") next.transactions.push(c.row as never);
-    if (c.type === "Subtransaction") next.subtransactions.push(c.row as never);
+    if (c.type === "Transaction") next.transactions.push(c.row);
+    if (c.type === "Subtransaction") next.subtransactions.push(c.row);
   }
   return next;
 }
@@ -53,6 +53,7 @@ function state(actor = "person-1") {
     transferAccountId: account,
     hidden: false,
     kind: "standard" as const,
+    renameOnImport: true,
   });
   let facts: PlanFacts = {
     ...base,

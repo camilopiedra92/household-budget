@@ -93,4 +93,36 @@ describe("tables derived from the ontology (constitution II and III)", () => {
       ),
     ).rejects.toThrow(/foreign key/i);
   });
+  it("refuses a second transaction with an account's import id, and a second identical renaming rule", async () => {
+    const { client } = await freshDatabase();
+    const id = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+    const [plan, person, account, payee] = [id(1), id(2), id(3), id(4)];
+    await client.exec(`
+      insert into persons (id, display_name) values ('${person}', 'Ana');
+      insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+        values ('${plan}', 'Home', '${person}', 'COP', 2, '{}', 'DD/MM/YYYY', '{}', 'America/Bogota', '2026-01', '2026-01');
+      insert into accounts (id, plan_id, name, type, closed) values ('${account}', '${plan}', 'Checking', 'checking', false);
+      insert into payees (id, plan_id, name, hidden, kind, rename_on_import) values ('${payee}', '${plan}', 'Amazon', false, 'standard', true);
+      insert into transactions (id, plan_id, account_id, date, amount, cleared, approved, import_id)
+        values ('${id(5)}', '${plan}', '${account}', '2026-01-02', -1000, 'cleared', false, 'YNAB:-1000:2026-01-02:1');
+      insert into transactions (id, plan_id, account_id, date, amount, cleared, approved)
+        values ('${id(6)}', '${plan}', '${account}', '2026-01-02', -1000, 'cleared', true);
+      insert into transactions (id, plan_id, account_id, date, amount, cleared, approved)
+        values ('${id(7)}', '${plan}', '${account}', '2026-01-02', -1000, 'cleared', true);
+      insert into payee_rename_rules (id, plan_id, payee_id, operator, operand, operand_key, created_seq)
+        values ('${id(8)}', '${plan}', '${payee}', 'contains', 'AMZN', 'amzn', 1);
+    `);
+    await expect(
+      client.query(
+        `insert into transactions (id, plan_id, account_id, date, amount, cleared, approved, import_id)
+         values ('${id(9)}', '${plan}', '${account}', '2026-01-02', -1000, 'cleared', false, 'YNAB:-1000:2026-01-02:1')`,
+      ),
+    ).rejects.toThrow(/unique/i);
+    await expect(
+      client.query(
+        `insert into payee_rename_rules (id, plan_id, payee_id, operator, operand, operand_key, created_seq)
+         values ('${id(10)}', '${plan}', '${payee}', 'contains', 'amzn', 'amzn', 2)`,
+      ),
+    ).rejects.toThrow(/unique/i);
+  });
 });

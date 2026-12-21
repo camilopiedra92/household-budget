@@ -105,6 +105,7 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
           note: input.note ?? null,
           lastReconciledAt: null,
           loanDetails: input.loanDetails ?? null,
+          importSettings: null,
         },
       },
       {
@@ -117,6 +118,7 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
           transferAccountId: input.accountId,
           hidden: false,
           kind: "standard",
+          renameOnImport: true,
         },
       },
     ];

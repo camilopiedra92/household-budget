@@ -4,6 +4,9 @@ import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import { addMember, createPlan, openMonth, removeMember } from "./plan.ts";
 
+/** A field of any inserted row, whatever its type. */
+const field = (row: Readonly<Record<string, unknown>>, name: string): unknown => row[name];
+
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const input = (n: number, overrides: Record<string, unknown> = {}) => ({
   planId: uuid(n * 10 + 1),
@@ -25,7 +28,7 @@ describe("createPlan (FR-001, FR-002, data-model Plan)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const kinds = result.changes.flatMap((c) =>
-      c.op === "insert" && c.type === "Category" ? [c.row["kind"]] : [],
+      c.op === "insert" && c.type === "Category" ? [c.row.kind] : [],
     );
     expect(kinds.sort()).toEqual(["readyToAssignInflow", "uncategorized"]);
     expect(result.changes.filter((c) => c.type === "CategoryGroup")).toHaveLength(1);
@@ -41,7 +44,7 @@ describe("createPlan (FR-001, FR-002, data-model Plan)", () => {
     const decimalsOf = (currency: string) => {
       const result = runAction(createPlan, null, input(1, { currency }));
       const plan = result.ok ? result.changes.find((c) => c.type === "Plan") : undefined;
-      return plan?.op === "insert" ? plan.row["currencyDecimals"] : undefined;
+      return plan?.op === "insert" ? field(plan.row, "currencyDecimals") : undefined;
     };
     expect(decimalsOf("USD")).toBe(2);
     expect(decimalsOf("JPY")).toBe(0);
@@ -72,7 +75,7 @@ describe("months open (YR-36)", () => {
   it("opens a new plan through its first month", () => {
     const result = runAction(createPlan, null, input(1));
     const plan = result.ok ? result.changes.find((c) => c.type === "Plan") : undefined;
-    expect(plan?.op === "insert" && plan.row["lastMonth"]).toBe("2026-12");
+    expect(plan?.op === "insert" && field(plan.row, "lastMonth")).toBe("2026-12");
   });
 
   it("carries YNAB's last month for a migration: forward only, never back (L-48)", () => {

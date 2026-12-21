@@ -3,7 +3,7 @@ import { unwrittenLoanEstimates } from "../engine/loans.ts";
 import { reconciliationAdjustment } from "../engine/reconciliation.ts";
 import type { Money } from "../money/money.ts";
 import { f } from "../ontology/fields.ts";
-import { loanAccountTypes, type PlanState, type RowOf } from "../ontology/objects.ts";
+import { loanAccountTypes, type PlanState } from "../ontology/objects.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
@@ -84,6 +84,7 @@ function reconcileChanges(state: PlanState, input: Ids, balance: Money, all: boo
           transferAccountId: null,
           hidden: false,
           kind: "reconciliationAdjustment",
+          renameOnImport: true,
         },
       });
     }
@@ -168,7 +169,7 @@ export const updateLoanBalance = defineAction<PlanState, z.infer<typeof updateLo
       },
     );
     const written = estimates.flatMap((c) =>
-      c.op === "insert" && c.type === "Transaction" ? [c.row as RowOf<"Transaction">] : [],
+      c.op === "insert" && c.type === "Transaction" ? [c.row] : [],
     );
     const withEstimates = { ...state, transactions: [...state.transactions, ...written] };
     return [...estimates, ...reconcileChanges(withEstimates, input, input.balance, true)];

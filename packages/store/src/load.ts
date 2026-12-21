@@ -186,7 +186,8 @@ function asStored(change: FactChange): FactChange {
     if (spec.column === "timestamp" && typeof value === "string")
       row[field] = new Date(value).toISOString();
   }
-  return { ...change, row };
+  // The same row with its timestamps rewritten in place: no field is added or removed.
+  return { ...change, row } as FactChange;
 }
 
 /** Reads one plan's facts and history from the database. */
@@ -204,6 +205,9 @@ export async function readPlanState(
     ),
     monthNotes: parseRows("MonthNote", await rowsOf(tx, "MonthNote", planId)),
     members: parseRows("PlanMember", await rowsOf(tx, "PlanMember", planId)),
+    payeeRenameRules: parseRows("PayeeRenameRule", await rowsOf(tx, "PayeeRenameRule", planId)),
+    blockedImportIds: parseRows("BlockedImportId", await rowsOf(tx, "BlockedImportId", planId)),
+    matchedPartners: parseRows("MatchedPartner", await rowsOf(tx, "MatchedPartner", planId)),
     migrationSource:
       parseRows("MigrationSource", await rowsOf(tx, "MigrationSource", planId))[0] ?? null,
   };

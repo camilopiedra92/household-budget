@@ -47,7 +47,7 @@ No new workspace dependency: `csv-parse` moves into `packages/domain` (plan, Tec
 
 **Purpose**: the ontology types and storage every story uses.
 
-- [ ] T001 Declare the import fields on Transaction, PayeeRenameRule, BlockedImportId, MatchedPartner, Payee.renameOnImport, payee kind `manualBalanceAdjustment`, Category kind `creditCardInterest`, Account.importSettings and Operation.groupId/undoes in `packages/domain/src/ontology/objects.ts`, and regenerate the store's migration in `packages/store/drizzle/`
+- [x] T001 Declare the import fields on Transaction, PayeeRenameRule, BlockedImportId, MatchedPartner, Payee.renameOnImport, payee kind `manualBalanceAdjustment`, Category kind `creditCardInterest`, Account.importSettings and Operation.groupId/undoes in `packages/domain/src/ontology/objects.ts`, and regenerate the store's migration in `packages/store/drizzle/`
       Fields and rules: data-model.md Transaction.importId, Transaction.importPayeeName, Transaction.importPayeeNameOriginal, Transaction.matchedTransactionId; PayeeRenameRule.payeeId, .operator, .operand, .createdSeq, .operandKey; BlockedImportId.accountId, .importId, .blockedAt; MatchedPartner.transactionId, .fields, .enteredBefore; Payee.renameOnImport; Category.kind; Account.importSettings; Operation.groupId, Operation.undoes
       Cases (`objects.test.ts`, `schema.test.ts`): an import id over 36 characters is rejected; a second transaction with the same (accountId, importId) is refused by the store; two rules with the same (payeeId, operator, operandKey) are refused; an empty operand is rejected; `pnpm check`'s `db:verify` passes with the committed migration
 - [ ] T002 [P] Add the text key in `packages/domain/src/engine/payees.ts`: `foldText` = NFC, then `toLowerCase()` (R15, L-108)

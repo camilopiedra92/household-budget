@@ -53,6 +53,7 @@ describe("a payee's role (research R10, Payee.kind)", () => {
           transferAccountId: null,
           hidden: false,
           kind: "startingBalance",
+          renameOnImport: true,
         },
       ],
     };
@@ -70,6 +71,7 @@ describe("a payee's role (research R10, Payee.kind)", () => {
       transferAccountId: null,
       hidden: false,
       kind: "startingBalance" as const,
+      renameOnImport: true,
     };
     const held: PlanState = { ...person(), payees: [starting] };
     expect(

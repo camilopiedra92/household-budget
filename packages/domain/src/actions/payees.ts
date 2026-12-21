@@ -53,6 +53,7 @@ export const upsertPayee = defineAction<PlanState, z.infer<typeof upsertInput>>(
               transferAccountId: null,
               hidden: input.hidden,
               kind: input.kind ?? "standard",
+              renameOnImport: true,
             },
           },
         ]

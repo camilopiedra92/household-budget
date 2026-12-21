@@ -1165,6 +1165,7 @@ describe("YNAB's own payees (research R10, Payee.kind)", () => {
       transferAccountId: null,
       hidden: false,
       kind: "reconciliationAdjustment" as const,
+      renameOnImport: true,
     };
     const withOurs = { ...stored, payees: [...stored.payees, ours] };
     // YNAB now has a lower-id Starting Balance and its own adjustment payee.

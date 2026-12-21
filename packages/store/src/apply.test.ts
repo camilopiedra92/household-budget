@@ -1,4 +1,4 @@
-import { defineAction, type FactChange } from "@ynab-v2/domain";
+import { defineAction, yearMonth, type FactChange } from "@ynab-v2/domain";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
@@ -15,13 +15,14 @@ const setNote = defineAction({
   input: z.object({ month: z.string(), note: z.string() }),
   preconditions: (_state: NoteState, input) =>
     input.note === "no" ? { code: "ref.missing" as const, message: "refused for the test" } : null,
-  apply: (state, input): FactChange[] => [
-    {
-      op: state.existing === null ? "insert" : "update",
-      type: "MonthNote",
-      row: { planId: ids.plan, month: input.month, note: input.note },
-    },
-  ],
+  apply: (state, input): FactChange[] => {
+    const row = { planId: ids.plan, month: yearMonth(input.month), note: input.note };
+    return [
+      state.existing === null
+        ? { op: "insert", type: "MonthNote", row }
+        : { op: "update", type: "MonthNote", row },
+    ];
+  },
 });
 const loadNote = async (tx: Transaction, envelope: Envelope): Promise<NoteState> => {
   const { month } = envelope.input as { month: string };
@@ -132,7 +133,11 @@ describe("a broken reference the Action did not check (US3 review F1)", () => {
       input: z.object({}),
       preconditions: () => null,
       apply: (): FactChange[] => [
-        { op: "insert", type: "MonthNote", row: { planId: op(999), month: "2026-12", note: "x" } },
+        {
+          op: "insert",
+          type: "MonthNote",
+          row: { planId: op(999), month: yearMonth("2026-12"), note: "x" },
+        },
       ],
     });
     await expect(

@@ -122,4 +122,31 @@ describe("Object Types (data-model.md)", () => {
     expect(accepts("ScheduledTransaction", "frequency", "biweekly")).toBe(false);
     expect(accepts("ScheduledTransaction", "frequency", "every2Weeks")).toBe(false);
   });
+  it("an import id is at most 36 characters, as YNAB's API allows (data-model Transaction.importId)", () => {
+    expect(accepts("Transaction", "importId", "YNAB:-294230:2015-12-30:1")).toBe(true);
+    expect(accepts("Transaction", "importId", "x".repeat(36))).toBe(true);
+    expect(accepts("Transaction", "importId", "x".repeat(37))).toBe(false);
+    expect(accepts("Transaction", "importId", null)).toBe(true);
+  });
+
+  it("a renaming rule is IS or CONTAINS on a non-empty operand (data-model PayeeRenameRule)", () => {
+    expect(accepts("PayeeRenameRule", "operator", "contains")).toBe(true);
+    expect(accepts("PayeeRenameRule", "operator", "startsWith")).toBe(false);
+    expect(accepts("PayeeRenameRule", "operand", "")).toBe(false);
+    expect(objectTypes.PayeeRenameRule.unique).toContainEqual({
+      fields: ["payeeId", "operator", "operandKey"],
+    });
+  });
+
+  it("adds the Credit Card Interest category and the Manual Balance Adjustment payee kinds", () => {
+    expect(accepts("Category", "kind", "creditCardInterest")).toBe(true);
+    expect(accepts("Payee", "kind", "manualBalanceAdjustment")).toBe(true);
+  });
+
+  it("keys a blocked import id by account and id, and a matched partner by the import's own id", () => {
+    expect(objectTypes.BlockedImportId.key).toEqual(["accountId", "importId"]);
+    expect(objectTypes.MatchedPartner.key).toEqual(["id"]);
+    expect(objectTypes.MatchedPartner.unique).toContainEqual({ fields: ["transactionId"] });
+    expect(objectTypes.Transaction.unique).toContainEqual({ fields: ["accountId", "importId"] });
+  });
 });

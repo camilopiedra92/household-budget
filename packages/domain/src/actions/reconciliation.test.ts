@@ -3,7 +3,7 @@ import { planFacts, type FactsBuilder } from "../engine/facts-builder.ts";
 import { monthFigures } from "../engine/monthFigures.ts";
 import { stateOf } from "../engine/state.ts";
 import { money } from "../money/money.ts";
-import type { PlanState } from "../ontology/objects.ts";
+import { notImported, type PlanState } from "../ontology/objects.ts";
 import { isoDate } from "../time/time.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { runAction, type ActionResult } from "./define.ts";
@@ -76,6 +76,7 @@ describe("reconciling an account (FR-021, research R10)", () => {
         transferAccountId: null,
         hidden: false,
         kind: "reconciliationAdjustment",
+        renameOnImport: true,
       },
     ]);
     expect(after.transactions.find((t) => t.id === adjustmentTransactionId)).toEqual({
@@ -94,6 +95,7 @@ describe("reconciling an account (FR-021, research R10)", () => {
       approved: true,
       debtTransactionType: null,
       flagColor: null,
+      ...notImported,
     });
     expect([
       readyToAssign(after) - readyToAssign(before),
@@ -119,6 +121,7 @@ describe("reconciling an account (FR-021, research R10)", () => {
             transferAccountId: null,
             hidden: false,
             kind: "reconciliationAdjustment",
+            renameOnImport: true,
           },
         ],
       },
@@ -189,6 +192,7 @@ describe("reconciling an account (FR-021, research R10)", () => {
       transferAccountId: null,
       hidden: false,
       kind: "startingBalance" as const,
+      renameOnImport: true,
     };
     const lone = (date: string, amount: number, extra: FactsBuilder = planFacts("2026-12")) => {
       const facts = extra
@@ -344,6 +348,7 @@ describe("updating a loan's balance (FR-021, research R10, register YR-49)", () 
             transferAccountId: null,
             hidden: false,
             kind: "startingBalance",
+            renameOnImport: true,
           },
         ],
         accounts: facts.accounts.map((a) => ({
@@ -387,6 +392,7 @@ describe("updating a loan's balance (FR-021, research R10, register YR-49)", () 
       approved: true,
       debtTransactionType: "interest",
       flagColor: null,
+      ...notImported,
     });
     expect(working(after, loan)).toBe(-9_500_000);
     expect(after.transactions.find((t) => t.id === adjustmentTransactionId)?.amount).toBe(-106_020);

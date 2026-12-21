@@ -37,6 +37,7 @@ function facts(extra: (f: PlanFacts) => PlanFacts = (f) => f): PlanFacts {
         note: null,
         lastReconciledAt: null,
         loanDetails: null,
+        importSettings: null,
       },
     ],
     categories: [

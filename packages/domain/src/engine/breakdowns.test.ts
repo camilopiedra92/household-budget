@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { money, sum } from "../money/money.ts";
-import type { PlanFacts, RowOf } from "../ontology/objects.ts";
+import { notImported, type PlanFacts, type RowOf } from "../ontology/objects.ts";
 import { isoDate, yearMonth } from "../time/time.ts";
 import { availableBreakdown, readyToAssignBreakdown } from "./breakdowns.ts";
 import { planFacts } from "./facts-builder.ts";
@@ -204,6 +204,7 @@ describe("the breakdowns add up (SC-004, research R13)", () => {
           approved: true,
           debtTransactionType: null,
           flagColor: null,
+          ...notImported,
         })),
       ],
     }));

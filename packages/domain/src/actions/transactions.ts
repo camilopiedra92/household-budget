@@ -6,6 +6,7 @@ import {
   flagColors,
   isOnBudget,
   loanAccountTypes,
+  notImported,
   objectTypes,
   type PlanState,
   type RowOf,
@@ -308,7 +309,8 @@ function pairRow(
       cleared: "uncleared",
       approved: input.approved,
       debtTransactionType: debtTypeOf(state, leg.otherId, -leg.amount, true),
-      flagColor: leg.flagColor,
+      flagColor: leg.flagColor ?? null,
+      ...notImported,
     },
   };
 }
@@ -327,7 +329,7 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
       planId: state.plan.id,
       accountId: input.accountId,
       date: input.date,
-      amount: input.amount,
+      amount: money(input.amount),
       payeeId: otherId === null ? (input.payeeId ?? null) : transferPayee(state, otherId),
       categoryId: otherId === null || thisOnBudget ? category : null,
       transferAccountId: otherId,
@@ -341,6 +343,7 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
           ? debtTypeOf(state, input.accountId, input.amount, otherId !== null)
           : input.debtTransactionType,
       flagColor: input.flagColor ?? null,
+      ...notImported,
     },
   };
   if (otherId !== null && pairId !== null) {
@@ -381,7 +384,7 @@ export function transactionChanges(state: PlanState, input: TransactionInput): F
       row: {
         id: part.subtransactionId,
         transactionId: input.transactionId,
-        amount: part.amount,
+        amount: money(part.amount),
         categoryId: partOther === null || thisOnBudget ? partCategory : null,
         transferAccountId: partOther,
         transferTransactionId: partPair,
@@ -569,7 +572,7 @@ function diff(
   const old = new Map<string, Row>(
     [before, ...pairs, ...parts].map((r) => [r.id, r as unknown as Row]),
   );
-  const keep = new Set(after.map((c) => (c.op === "insert" ? String(c.row["id"]) : "")));
+  const keep = new Set(after.map((c) => (c.op === "insert" && "id" in c.row ? c.row.id : "")));
   const deletes: FactChange[] = [
     ...parts
       .filter((p) => !keep.has(p.id))
@@ -580,8 +583,8 @@ function diff(
   ];
   const writes: FactChange[] = [];
   for (const change of after) {
-    if (change.op !== "insert") continue;
-    const id = String(change.row["id"]);
+    if (change.op !== "insert" || !("id" in change.row)) continue;
+    const id = change.row.id;
     const prior = old.get(id);
     if (prior === undefined) {
       writes.push(change);
@@ -591,8 +594,7 @@ function diff(
     // Its role after the edit decides: a split part's pair keeps its own flag, also when it
     // was a whole transfer's pair before; a whole transfer's pair shares the flag.
     const ofPart = after.some(
-      (c) =>
-        c.op === "insert" && c.type === "Subtransaction" && c.row["transferTransactionId"] === id,
+      (c) => c.op === "insert" && c.type === "Subtransaction" && c.row.transferTransactionId === id,
     );
     const row: Record<string, unknown> = { ...change.row };
     if (isPair) for (const field of pairOwnFields) row[field] = prior[field];

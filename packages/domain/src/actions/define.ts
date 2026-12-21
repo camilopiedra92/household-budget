@@ -1,14 +1,12 @@
 import type * as z from "zod";
-import type { ObjectTypeName } from "../ontology/objects.ts";
+import type { ObjectTypeName, RowOf } from "../ontology/objects.ts";
 import type { ActionError } from "./errors.ts";
 
 /** One fact change an Action produces; the store applies them in order, in one transaction. */
 export type FactChange =
   | {
-      readonly op: "insert";
-      readonly type: ObjectTypeName;
-      readonly row: Readonly<Record<string, unknown>>;
-    }
+      [N in ObjectTypeName]: { readonly op: "insert"; readonly type: N; readonly row: RowOf<N> };
+    }[ObjectTypeName]
   | {
       readonly op: "update";
       readonly type: ObjectTypeName;

@@ -83,6 +83,7 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
           transferAccountId: card,
           hidden: false,
           kind: "standard" as const,
+          renameOnImport: true,
         },
       ],
       moneyMovements: [
@@ -185,6 +186,7 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
       transferAccountId: account,
       hidden: false,
       kind: "standard" as const,
+      renameOnImport: true,
     };
     const state = stateOf({ ...facts, payees: [payee] });
     const result = runAction(updateAccount, state, { accountId: account, name: "Brokerage" });
@@ -239,6 +241,7 @@ describe("feature 002 review regressions: a delete refused while a schedule or t
           name: "Grocer",
           transferAccountId: null,
           kind: "standard",
+          renameOnImport: true,
           hidden: false,
         },
       ],

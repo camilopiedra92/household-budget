@@ -396,11 +396,14 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
     }
     for (const [index, a] of moved.entries()) {
       const positive = a.amount > 0;
+      const movementId = input.movementIds[index];
+      // The preconditions refused fewer ids than movements.
+      if (movementId === undefined) throw new Error("a movement without an id");
       changes.push({
         op: "insert",
         type: "MoneyMovement",
         row: {
-          id: input.movementIds[index],
+          id: movementId,
           planId: state.plan.id,
           month: a.month,
           fromCategoryId: positive ? id : target,
@@ -411,6 +414,7 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
           groupId: null,
           performedBy: null,
           source: "category_deletion",
+          assignedAfter: null,
         },
       });
     }

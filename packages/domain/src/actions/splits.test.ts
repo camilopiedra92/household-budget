@@ -27,6 +27,7 @@ function state() {
     transferAccountId: account,
     hidden: false,
     kind: "standard" as const,
+    renameOnImport: true,
   });
   return stateOf(
     { ...facts, payees: [payee(21, checking), payee(22, savings), payee(23, brokerage)] },

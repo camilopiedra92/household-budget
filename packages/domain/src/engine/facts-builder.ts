@@ -1,4 +1,4 @@
-import type { PlanFacts, RowOf } from "../ontology/objects.ts";
+import { notImported, type PlanFacts, type RowOf } from "../ontology/objects.ts";
 import type { Money } from "../money/money.ts";
 import type { IsoDate, YearMonth } from "../time/time.ts";
 
@@ -117,6 +117,7 @@ export class FactsBuilder {
       note: null,
       lastReconciledAt: null,
       loanDetails: null,
+      importSettings: null,
     });
     if (type === "creditCard" || type === "lineOfCredit") {
       this.facts.categories.push({
@@ -194,6 +195,7 @@ export class FactsBuilder {
       approved: true,
       debtTransactionType: null,
       flagColor: null,
+      ...notImported,
       ...extra,
     });
     return this;

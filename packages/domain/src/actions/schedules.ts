@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { money } from "../money/money.ts";
 import { f } from "../ontology/fields.ts";
 import {
   flagColors,
@@ -97,15 +98,19 @@ const payeeOf = (state: PlanState, leg: PayeeLeg) =>
 type Part = z.infer<typeof partInput>;
 type Row = Readonly<Record<string, unknown>>;
 
-function scheduleRow(state: PlanState, input: CreateInput, dateFirst: string | undefined): Row {
+function scheduleRow(
+  state: PlanState,
+  input: CreateInput,
+  dateFirst: string | undefined,
+): RowOf<"ScheduledTransaction"> {
   return {
     id: input.scheduledTransactionId,
     planId: state.plan.id,
     accountId: input.accountId,
     frequency: input.frequency,
-    dateFirst: dateFirst ?? input.date,
-    dateNext: input.date,
-    amount: input.amount,
+    dateFirst: isoDate(dateFirst ?? input.date),
+    dateNext: isoDate(input.date),
+    amount: money(input.amount),
     payeeId: payeeOf(state, input),
     categoryId: input.categoryId ?? null,
     transferAccountId: input.transferAccountId ?? null,
@@ -114,10 +119,14 @@ function scheduleRow(state: PlanState, input: CreateInput, dateFirst: string | u
   };
 }
 
-const partRow = (state: PlanState, scheduleId: string, part: Part): Row => ({
+const partRow = (
+  state: PlanState,
+  scheduleId: string,
+  part: Part,
+): RowOf<"ScheduledSubtransaction"> => ({
   id: part.subtransactionId,
   scheduledTransactionId: scheduleId,
-  amount: part.amount,
+  amount: money(part.amount),
   categoryId: part.categoryId ?? null,
   transferAccountId: part.transferAccountId ?? null,
   payeeId: payeeOf(state, part),

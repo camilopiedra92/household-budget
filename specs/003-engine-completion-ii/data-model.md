@@ -52,11 +52,12 @@ hypothesis L-110, so no per-plan limit is declared.
 
 ### BlockedImportId (new)
 
-| Field       | Type        | Rule |
-| ----------- | ----------- | ---- |
-| `accountId` | ref Account |      |
-| `importId`  | text        |      |
-| `blockedAt` | timestamp   |      |
+| Field       | Type        | Rule                             |
+| ----------- | ----------- | -------------------------------- |
+| `planId`    | ref Plan    | So a plan's facts load together. |
+| `accountId` | ref Account |                                  |
+| `importId`  | text        |                                  |
+| `blockedAt` | timestamp   |                                  |
 
 - **Key**: (`accountId`, `importId`).
 - Written when an imported transaction is deleted or rejected. An import of a blocked id is skipped
@@ -67,6 +68,7 @@ hypothesis L-110, so no per-plan limit is declared.
 | Field           | Type            | Rule                                                                                                                                                                        |
 | --------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`            | id              | The imported row's own id.                                                                                                                                                  |
+| `planId`        | ref Plan        | So a plan's facts load together.                                                                                                                                            |
 | `transactionId` | ref Transaction | The live transaction it is folded into. Unique.                                                                                                                             |
 | `fields`        | json            | The imported row as it was when matched: date, amount, payee, category, memo, cleared, approved, flag, import id, imported payee name and original text.                    |
 | `enteredBefore` | json            | What the merge changed on the live transaction: its prior amount and cleared state, each restored on unmatch only while unchanged since (FR-005). Approval is not restored. |

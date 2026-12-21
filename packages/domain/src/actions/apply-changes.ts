@@ -21,6 +21,9 @@ const collections = {
   MoneyMovementGroup: "moneyMovementGroups",
   MonthNote: "monthNotes",
   PlanMember: "members",
+  PayeeRenameRule: "payeeRenameRules",
+  BlockedImportId: "blockedImportIds",
+  MatchedPartner: "matchedPartners",
 } as const satisfies Partial<Record<ObjectTypeName, keyof PlanContents>>;
 
 type Row = Record<string, unknown>;

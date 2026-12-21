@@ -62,11 +62,10 @@ export function setAssignment(
   const key = { planId: state.plan.id, categoryId, month };
   if ((prior?.amount ?? 0) === amount) return null;
   if (amount === 0) return { op: "delete", type: "Assignment", key };
-  return {
-    op: prior === undefined ? "insert" : "update",
-    type: "Assignment",
-    row: { ...key, amount },
-  };
+  const row = { ...key, amount: money(amount) };
+  return prior === undefined
+    ? { op: "insert", type: "Assignment", row }
+    : { op: "update", type: "Assignment", row };
 }
 
 export interface Movement {
@@ -93,13 +92,13 @@ export function movementRow(state: PlanState, m: Movement): FactChange {
       month: m.month,
       fromCategoryId: m.fromCategoryId,
       toCategoryId: m.toCategoryId,
-      amount: m.amount,
+      amount: money(m.amount),
       movedAt: m.movedAt,
       note: m.note ?? null,
       groupId: m.groupId ?? null,
       performedBy: m.performedBy,
       source: m.source,
-      assignedAfter: m.assignedAfter ?? null,
+      assignedAfter: m.assignedAfter == null ? null : money(m.assignedAfter),
     },
   };
 }
