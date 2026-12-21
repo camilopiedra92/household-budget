@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
+import { monthFigures } from "../engine/monthFigures.ts";
 import { stateOf } from "../engine/state.ts";
+import { money } from "../money/money.ts";
+import { isoDate } from "../time/time.ts";
 import type { PlanState } from "../ontology/objects.ts";
 import { closeAccount, createAccount } from "./accounts.ts";
 import { applyChanges } from "./apply-changes.ts";
@@ -187,6 +190,57 @@ describe("moveTransactions (US4-AS6, FR-015, research R8, L-114)", () => {
     });
     const after = moved(state, { transactionIds: [uuid(57)], toAccountId: asset });
     expect(tx(after, uuid(56))).toMatchObject({ transferAccountId: asset, cleared: "reconciled" });
+  });
+
+  it("takes a moved transaction's spending out of the plan's figures in a tracking account (US4-AS6)", () => {
+    const state = recorded(plan(), { transactionId: uuid(60), categoryId: food, amount: -7_000 });
+    const activity = (at: PlanState) =>
+      monthFigures(at, at.today)
+        .months.find((m) => m.month === "2026-12")
+        ?.categories.get(food)?.activity;
+    expect(activity(state)).toBe(-7_000);
+    expect(activity(moved(state, { transactionIds: [uuid(60)], toAccountId: asset }))).toBe(0);
+  });
+
+  it("moves a matched transaction with its partner, whose import id the target must not hold", () => {
+    const base = recorded(plan(), { transactionId: uuid(61), categoryId: food });
+    const importId = "YNAB:-1000:2026-12-10:1";
+    const state: PlanState = {
+      ...base,
+      matchedPartners: [
+        {
+          id: uuid(62),
+          planId: base.plan.id,
+          transactionId: uuid(61),
+          fields: {
+            date: isoDate("2026-12-10"),
+            amount: money(-1_000),
+            payeeId: null,
+            categoryId: null,
+            memo: null,
+            cleared: "cleared",
+            approved: false,
+            flagColor: null,
+            importId,
+            importPayeeName: null,
+            importPayeeNameOriginal: null,
+          },
+          enteredBefore: { amount: money(-1_000), cleared: "uncleared", approved: true },
+        },
+      ],
+    };
+    const after = moved(state, { transactionIds: [uuid(61)], toAccountId: savings });
+    expect(tx(after, uuid(61))?.accountId).toBe(savings);
+    expect(after.matchedPartners.map((p) => p.transactionId)).toEqual([uuid(61)]);
+    const held = recorded(state, { transactionId: uuid(63), accountId: savings, categoryId: food });
+    const taken: PlanState = {
+      ...held,
+      transactions: held.transactions.map((t) => (t.id === uuid(63) ? { ...t, importId } : t)),
+    };
+    expect(move(taken, { transactionIds: [uuid(61)], toAccountId: savings })).toMatchObject({
+      ok: false,
+      error: { code: "import.duplicate" },
+    });
   });
 
   it("refuses a loan or closed target, a transfer onto its other side, and a present or blocked import id", () => {
