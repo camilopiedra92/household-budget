@@ -132,7 +132,12 @@ function refsHold(after: PlanState, inverse: readonly FactChange[]): boolean {
       if (target === undefined || target === "Person" || value === null || value === undefined) {
         continue;
       }
-      if (rowAt(after, target as ObjectTypeName, { id: value }) === undefined) return false;
+      const referenced = rowAt(after, target as ObjectTypeName, { id: value });
+      if (referenced === undefined) return false;
+      // A deleted group or category stays as a tombstone, which no row may point to anew, as the
+      // write path refuses (transactions.ts, categories.ts); but the movement history, which
+      // deleteCategory itself writes for the category it deletes.
+      if (c.type !== "MoneyMovement" && referenced["deleted"] === true) return false;
     }
   }
   return true;

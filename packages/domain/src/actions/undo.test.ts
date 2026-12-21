@@ -256,6 +256,26 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
     });
   });
 
+  it("refuses an undo that would point a row at a deleted category (US6-AS3, T043 F3)", () => {
+    const fun = uuid(12);
+    let s = did(plan(), createCategoryGroup, { groupId: uuid(13), name: "Fun things" });
+    s = did(s, createCategory, { categoryId: fun, groupId: uuid(13), name: "Fun" });
+    s = did(s, recordTransaction, { ...entry, categoryId: fun });
+    s = did(s, updateTransaction, { transactionId: uuid(10), categoryId: food });
+    const recategorised = lastId(s);
+    s = did(s, deleteCategory, { categoryId: fun, movementIds: [], movedAt: at });
+    // The write path refuses that state; so does undo.
+    expect(
+      runAction(updateTransaction, s, { transactionId: uuid(10), categoryId: fun }),
+    ).toMatchObject({
+      ok: false,
+    });
+    expect(refusal(s, undoOperation, recategorised)).toMatchObject({
+      ok: false,
+      error: { code: "undo.changed" },
+    });
+  });
+
   it("refuses a second undo and a second redo (undo.done)", () => {
     const undone = undo(did(plan(), recordTransaction, entry));
     const first = undone.history[0]?.id ?? "";
