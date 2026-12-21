@@ -112,3 +112,50 @@ describe("0015: an existing operation's place (research R10, T043 F2)", () => {
     ]);
   });
 });
+
+describe("0017: a Payee recorded before its renaming and categorisation settings (branch review F7)", () => {
+  it("gives each recorded prior the values 0012 and 0013 gave existing payees, and leaves the rest", async () => {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0012");
+    await client.exec("SET session_replication_role = replica");
+    const old = { id: uuid(2), planId: uuid(1), name: "Shop", kind: "standard" };
+    const changes = [
+      { op: "update", type: "Payee", row: { ...old, name: "Corner" }, prior: old },
+      { op: "insert", type: "Payee", row: old },
+      { op: "update", type: "Account", row: { id: uuid(3) }, prior: { id: uuid(3) } },
+    ];
+    await client.query(
+      `insert into operations (id, plan_id, action, actor, input, changes, applied_at)
+       values ($1, $2, 'updatePayee', 'p', '{}', $3, '2026-12-01T10:00:00Z')`,
+      [uuid(9), uuid(1), JSON.stringify(changes)],
+    );
+    await apply(client, (f) => f >= "0012");
+    await client.exec(`
+      insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence)
+      values ('${uuid(10)}', '${uuid(1)}', 'later', 'p', '{}',
+        '[{"op":"update","type":"Payee","row":{},"prior":{"renameOnImport":false,"categorization":"off"}}]',
+        '2026-12-02T10:00:00Z', 2)`);
+    await apply(client, (f) => f.startsWith("0017"));
+    const { rows } = await client.query<{ changes: unknown }>(
+      "select changes from operations order by sequence",
+    );
+    expect(rows.map((r) => r.changes)).toEqual([
+      [
+        {
+          ...changes[0],
+          prior: { ...old, renameOnImport: true, categorization: "history" },
+        },
+        changes[1],
+        changes[2],
+      ],
+      [
+        {
+          op: "update",
+          type: "Payee",
+          row: {},
+          prior: { renameOnImport: false, categorization: "off" },
+        },
+      ],
+    ]);
+  });
+});
