@@ -48,8 +48,9 @@ export interface MonthResult {
   /** The previous month's cash overspending, which this month's Ready to Assign covers. */
   readonly cashOverspendingBefore: Money;
   /**
-   * Everything the month brings to Ready to Assign (H5's income): YNAB lists it as Ready to
-   * Assign inflows, a card's income included (`immediate_income`; Lab L-101, YR-13).
+   * The month's income filed to Ready to Assign, a card's beyond its debt included: YNAB's Ready
+   * to Assign inflows (`immediate_income`; Lab L-101, L-118, YR-13, YR-73). With
+   * inflowFromDebtAccounts it is H5's income.
    */
   readonly readyToAssignInflows: Money;
   /**
@@ -221,9 +222,9 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
       previous.set(category.id, f.available);
     }
     // H5 (YR-7): ATB(m) = ATB(m−1) − cash overspending of m−1 + income(m) − assigned(m);
-    // income is every amount categorised to Ready to Assign, signed, split parts included (C-3).
-    // Card amounts filed under Ready to Assign are debt, not income, and money moved out of a
-    // card arrives as income (L-7, L-8, L-31).
+    // income is every amount categorised to Ready to Assign, signed, split parts included (C-3),
+    // card debt filed there excepted (L-8, L-31), plus what transfers on cards add, shown on its
+    // own line (L-7, L-118).
     const income = add(
       activity.get(key(month, readyToAssignId)) ?? ZERO,
       card.readyToAssign,

@@ -19,9 +19,9 @@ export interface CardMonth {
   /** Credit overspending by category: the unfunded card spending that became new debt. */
   readonly creditOverspending: ReadonlyMap<string, Money>;
   /**
-   * What the month's card amounts change in Ready to Assign beyond the Ready to Assign
-   * category's activity: debt filed under Ready to Assign is not income (L-8, L-31), and money
-   * moved out of a card that owes it arrives as income (L-7).
+   * What the month's card amounts filed under Ready to Assign change in it beyond that
+   * category's activity: debt filed there is not income (L-8, L-31), and income onto a card pays
+   * its debt first (L-36). Transfers are fromDebt's.
    */
   readonly readyToAssign: Money;
   /**
