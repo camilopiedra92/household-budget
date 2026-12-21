@@ -859,3 +859,64 @@ describe("pairing a category with a loan account (YNAB's pair-a-category banner,
     });
   });
 });
+
+describe("an account created with its starting balance (api.ynab.com createAccount; L-31, L-82, YR-76)", () => {
+  const sb = uuid(101);
+  const step = <I>(state: PlanState, action: Action<PlanState, I>, input: unknown): PlanState => {
+    const result = runAction(action, state, input);
+    if (!result.ok) throw new Error(`${action.name}: ${result.error.message}`);
+    return applyChanges(state, result.changes);
+  };
+  const base = () => stateOf(planFacts("2026-12").build(), "2026-12-20");
+  const created = (state: PlanState, n: number, type: string, amount: number, extra = {}) =>
+    step(state, createAccount, {
+      accountId: uuid(n),
+      name: `Account ${String(n)}`,
+      type,
+      transferPayeeId: uuid(n + 1),
+      startingBalance: { transactionId: uuid(n + 2), payeeId: sb, amount },
+      ...extra,
+    });
+
+  it("records it today, cleared and approved, under one Starting Balance payee made on first use", () => {
+    let state = created(base(), 110, "checking", 1_000_000);
+    state = created(state, 120, "otherAsset", 0);
+    expect(state.transactions.find((t) => t.id === uuid(112))).toMatchObject({
+      accountId: uuid(110),
+      date: "2026-12-20",
+      amount: 1_000_000,
+      payeeId: sb,
+      categoryId: "rta",
+      cleared: "cleared",
+      approved: true,
+    });
+    expect(state.transactions.find((t) => t.id === uuid(122))).toMatchObject({
+      amount: 0,
+      payeeId: sb,
+      categoryId: null,
+    });
+    expect(
+      state.payees.filter((p) => p.kind === "startingBalance").map((p) => [p.id, p.name]),
+    ).toEqual([[sb, "Starting Balance"]]);
+  });
+
+  it("files a card's starting debt under Ready to Assign, and refuses an amount off the plan's step", () => {
+    const card = created(base(), 130, "creditCard", -200_000, {
+      paymentCategoryId: uuid(135),
+      paymentGroupId: uuid(136),
+    });
+    expect(card.transactions.find((t) => t.id === uuid(132))).toMatchObject({
+      amount: -200_000,
+      categoryId: "rta",
+    });
+    expect(
+      runAction(createAccount, base(), {
+        accountId: uuid(140),
+        name: "Odd",
+        type: "checking",
+        transferPayeeId: uuid(141),
+        startingBalance: { transactionId: uuid(142), payeeId: sb, amount: 1_001 },
+      }),
+    ).toMatchObject({ ok: false, error: { code: "amount.precision" } });
+  });
+});

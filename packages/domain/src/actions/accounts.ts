@@ -13,7 +13,7 @@ import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type Action, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
-import { checkAmount, recordTransaction, transactionChanges } from "./transactions.ts";
+import { checkAmount, transactionChanges } from "./transactions.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { createCategory } from "./categories.ts";
 import { deleteScheduledTransaction } from "./schedules.ts";
@@ -45,6 +45,10 @@ const createInput = z
     paymentCategoryId: f.id().schema.optional(),
     /** Used only when the plan has no Credit Card Payments group yet. */
     paymentGroupId: f.id().schema.optional(),
+    /** The opening entry; payeeId names the Starting Balance payee if the plan has none yet. */
+    startingBalance: z
+      .object({ transactionId: f.id().schema, payeeId: f.id().schema, amount: z.number() })
+      .optional(),
   })
   .superRefine((input, ctx) => {
     if (input.loanDetails != null && !isLoan(input.type)) {
@@ -63,6 +67,57 @@ const createInput = z
       });
     }
   });
+
+/**
+ * An account's opening entry, as YNAB's account creation records it (api.ynab.com's createAccount
+ * takes a balance; Lab L-82, L-100, register YR-57, YR-76): dated today, cleared and approved,
+ * under the plan's Starting Balance payee, made on first use; on a budget account filed to Ready
+ * to Assign, a card's starting debt included (L-31), elsewhere uncategorised.
+ */
+function startingBalanceChanges(
+  state: PlanState,
+  accountId: string,
+  opening: { readonly transactionId: string; readonly payeeId: string; readonly amount: number },
+): FactChange[] {
+  const existing = state.payees.find(
+    (p) => p.planId === state.plan.id && p.kind === "startingBalance",
+  );
+  const payee: FactChange[] =
+    existing === undefined
+      ? [
+          {
+            op: "insert",
+            type: "Payee",
+            row: {
+              id: opening.payeeId,
+              planId: state.plan.id,
+              name: "Starting Balance",
+              transferAccountId: null,
+              hidden: false,
+              kind: "startingBalance",
+              renameOnImport: true,
+              categorization: "history",
+              defaultCategoryId: null,
+            },
+          },
+        ]
+      : [];
+  const account = state.accounts.find((a) => a.id === accountId);
+  const readyToAssign = state.categories.find((c) => c.kind === "readyToAssignInflow")?.id ?? null;
+  return [
+    ...payee,
+    ...transactionChanges(state, {
+      transactionId: opening.transactionId,
+      accountId,
+      date: state.today,
+      amount: opening.amount,
+      payeeId: existing?.id ?? opening.payeeId,
+      categoryId: account !== undefined && isOnBudget(account.type) ? readyToAssign : null,
+      cleared: "cleared",
+      approved: true,
+    }),
+  ];
+}
 
 /** Creates an account, its transfer payee and, for credit, its payment category (FR-005, FR-006). */
 export const createAccount = defineAction<PlanState, z.infer<typeof createInput>>({
@@ -87,6 +142,9 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
         message: `a new loan's terms are keyed to ${thisMonth}, the current month's first day`,
       };
     }
+    const badAmount =
+      input.startingBalance === undefined ? null : checkAmount(state, input.startingBalance.amount);
+    if (badAmount) return badAmount;
     const hasGroup = state.categoryGroups.some((g) => g.kind === "creditCardPayments");
     if (isCredit(input.type) && !hasGroup && input.paymentGroupId === undefined) {
       return {
@@ -164,6 +222,15 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
           deleted: false,
         },
       });
+    }
+    if (input.startingBalance !== undefined) {
+      changes.push(
+        ...startingBalanceChanges(
+          applyChanges(state, changes),
+          input.accountId,
+          input.startingBalance,
+        ),
+      );
     }
     return changes;
   },
@@ -586,10 +653,6 @@ function planReplace(state: PlanState, input: ReplaceInput): FactChange[] | Acti
     changes.push(...made);
     return null;
   };
-  const write = (made: FactChange[]) => {
-    now = applyChanges(now, made);
-    changes.push(...made);
-  };
   const steps: (() => ActionError | null)[] = [
     () => run(updateAccount, { accountId: old.id, name: `${old.name} (Original)` }),
     () =>
@@ -607,6 +670,11 @@ function planReplace(state: PlanState, input: ReplaceInput): FactChange[] | Acti
         name: old.name,
         type: input.loanType,
         transferPayeeId: input.transferPayeeId,
+        startingBalance: {
+          transactionId: input.startingTransactionId,
+          payeeId: input.startingPayeeId,
+          amount: balance,
+        },
         ...(input.loanDetails === undefined ? {} : { loanDetails: input.loanDetails }),
       }),
     () =>
@@ -614,39 +682,6 @@ function planReplace(state: PlanState, input: ReplaceInput): FactChange[] | Acti
         accountId: input.loanAccountId,
         pairedCategory: input.pairedCategory,
       }),
-    () => {
-      const existing = now.payees.find(
-        (p) => p.planId === now.plan.id && p.kind === "startingBalance",
-      );
-      if (existing === undefined) {
-        write([
-          {
-            op: "insert",
-            type: "Payee",
-            row: {
-              id: input.startingPayeeId,
-              planId: now.plan.id,
-              name: "Starting Balance",
-              transferAccountId: null,
-              hidden: false,
-              kind: "startingBalance",
-              renameOnImport: true,
-              categorization: "history",
-              defaultCategoryId: null,
-            },
-          },
-        ]);
-      }
-      return run(recordTransaction, {
-        transactionId: input.startingTransactionId,
-        accountId: input.loanAccountId,
-        date: now.today,
-        amount: balance,
-        payeeId: existing?.id ?? input.startingPayeeId,
-        cleared: "cleared",
-        approved: true,
-      });
-    },
   ];
   for (const next of steps) {
     const error = next();
