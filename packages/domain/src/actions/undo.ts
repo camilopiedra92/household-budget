@@ -210,6 +210,12 @@ function reverse(state: UndoState, ops: readonly RecordedOperation[], input: Und
     : changed;
 }
 
+/**
+ * A member undoes and redoes the steps they took, not another member's (US6: "the last steps they
+ * took"; clarification 2026-12-20; [UNDO]).
+ */
+const notOwn: ActionError = { code: "undo.notOwn", message: "another member took this step" };
+
 function planUndo(state: UndoState, input: UndoInput): Reversal {
   const ops = state.history.filter((o) => o.id === input.target || o.groupId === input.target);
   if (ops.length === 0) return { code: "ref.missing", message: `no Operation ${input.target}` };
@@ -219,6 +225,7 @@ function planUndo(state: UndoState, input: UndoInput): Reversal {
   if (ops.some((o) => notUndoable.has(o.action) || isMigration(o.actor))) {
     return { code: "undo.unsupported", message: "this step is not undone" };
   }
+  if (ops.some((o) => o.actor !== state.actor)) return notOwn;
   if (reversed(state.history, input.target))
     return { code: "undo.done", message: "undone already" };
   return reverse(state, ops, input);
@@ -228,6 +235,7 @@ function planRedo(state: UndoState, input: UndoInput): Reversal {
   const undo = state.history.find((o) => o.id === input.target);
   if (undo === undefined) return { code: "ref.missing", message: `no Operation ${input.target}` };
   if (undo.action !== "undoOperation") return invalid("only an undo is redone");
+  if (undo.actor !== state.actor) return notOwn;
   if (reversed(state.history, undo.id)) return { code: "undo.done", message: "redone already" };
   return reverse(state, [undo], input);
 }

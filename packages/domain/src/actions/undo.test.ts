@@ -345,6 +345,20 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
     expect(refusal(redone, undoOperation, first)).toMatchObject({ ok: true });
   });
 
+  it("undoes and redoes only the member's own steps (US6, clarification 2026-12-20; branch review F8)", () => {
+    const entered = did(plan(), recordTransaction, entry);
+    const other = { ...entered, actor: "person-2" };
+    expect(refusal(other, undoOperation, lastId(entered))).toMatchObject({
+      ok: false,
+      error: { code: "undo.notOwn" },
+    });
+    const undone = undo(entered);
+    expect(refusal({ ...undone, actor: "person-2" }, redoOperation, lastId(undone))).toMatchObject({
+      ok: false,
+      error: { code: "undo.notOwn" },
+    });
+  });
+
   it("refuses membership changes, a migration's writes and an unknown target (undo.unsupported, ref.missing)", () => {
     const member = did(plan("owner"), addMember, { personId: uuid(80) });
     expect(refusal(member, undoOperation, lastId(member))).toMatchObject({

@@ -44,6 +44,7 @@ export const errorCodes = [
   "range.invalid",
   "undo.changed",
   "undo.done",
+  "undo.notOwn",
   "undo.unsupported",
   "plan.notOwner",
 ] as const;

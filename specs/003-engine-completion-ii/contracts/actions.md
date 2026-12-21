@@ -54,6 +54,7 @@ New error codes:
 - `transfer.self`
 - `move.target` (a loan or closed account as a move's target, L-114)
 - `undo.changed`, `undo.done`, `undo.unsupported`
+- `undo.notOwn` (an undo or redo of a step another member took)
 - `plan.notOwner` (a Fresh Start by anyone but the plan's owner)
 - `import.format` (a file the parser cannot read, listing every bad line)
 - `bulk.payeeRename`, `bulk.cardPayment` (the two bulk refusals, R9)
