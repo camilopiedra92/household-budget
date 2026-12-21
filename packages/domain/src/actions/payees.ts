@@ -25,6 +25,10 @@ export const upsertPayee = defineAction<PlanState, z.infer<typeof upsertInput>>(
       // Answered as a missing payee: another plan's ids are never confirmed (YA-15).
       return { code: "ref.missing", message: `no Payee ${input.payeeId}` };
     }
+    // A transfer payee follows its account's name and state, never on its own (US3-AS8, FR-012).
+    if (existing?.transferAccountId != null) {
+      return { code: "payee.system", message: `payee ${input.payeeId} follows its account` };
+    }
     const kind = input.kind ?? existing?.kind ?? "standard";
     if (kind !== (existing?.kind ?? "standard") && !isMigration(state.actor)) {
       return migrationOnly("gives or takes a payee's role");

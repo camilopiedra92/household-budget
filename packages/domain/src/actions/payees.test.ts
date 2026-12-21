@@ -151,6 +151,16 @@ const ruled = (state: PlanState, raw: unknown): PlanState => {
   return applyChanges(state, result.changes);
 };
 
+describe("an account's transfer payee (US3-AS8, FR-012)", () => {
+  it("refuses being renamed or hidden on its own: it follows its account (review F4)", () => {
+    for (const change of [{ name: "Savings" }, { name: "Transfer : Savings", hidden: true }]) {
+      expect(
+        runAction(upsertPayee, withPayees(), { payeeId: uuid(4), hidden: false, ...change }),
+      ).toMatchObject({ ok: false, error: { code: "payee.system" } });
+    }
+  });
+});
+
 describe("setPayeeRenameRule and removePayeeRenameRule (FR-011, research R5)", () => {
   const rule = {
     id: uuid(20),
