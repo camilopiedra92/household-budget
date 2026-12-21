@@ -18,10 +18,11 @@ declaration (constitution III).
 
 Approval rules:
 
-- `approved` is false on a file import until it is approved or matched; an API row may bring its own
-  value (FR-003).
-- Once true, it never returns to false ([MATCH]); unmatching re-creates the import with the approval
-  it had when matched (R4).
+- `approved` is false on a file import until it is approved or matched; an API row keeps the value it
+  brings, false when it brings none (FR-003, L-117).
+- Once true, it returns to false only when an API row matches the transaction (FR-004, L-106);
+  unmatching leaves the live row's approval as it is and re-creates the import with the approval it
+  had when matched (R4, hypothesis L-107).
 
 ### PayeeRenameRule (new)
 
@@ -65,13 +66,13 @@ hypothesis L-110, so no per-plan limit is declared.
 
 ### MatchedPartner (new)
 
-| Field           | Type            | Rule                                                                                                                                                                        |
-| --------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`            | id              | The imported row's own id.                                                                                                                                                  |
-| `planId`        | ref Plan        | So a plan's facts load together.                                                                                                                                            |
-| `transactionId` | ref Transaction | The live transaction it is folded into. Unique.                                                                                                                             |
-| `fields`        | json            | The imported row as it was when matched: date, amount, payee, category, memo, cleared, approved, flag, import id, imported payee name and original text.                    |
-| `enteredBefore` | json            | What the merge changed on the live transaction: its prior amount and cleared state, each restored on unmatch only while unchanged since (FR-005). Approval is not restored. |
+| Field           | Type            | Rule                                                                                                                                                                                                                          |
+| --------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | id              | The imported row's own id.                                                                                                                                                                                                    |
+| `planId`        | ref Plan        | So a plan's facts load together.                                                                                                                                                                                              |
+| `transactionId` | ref Transaction | The live transaction it is folded into. Unique.                                                                                                                                                                               |
+| `fields`        | json            | The imported row as it was when matched: date, amount, payee, category, memo, cleared, approved, flag, import id, imported payee name and original text.                                                                      |
+| `enteredBefore` | json            | What the merge changed on the live transaction: its prior amount and cleared state, each restored on unmatch only while unchanged since (FR-005), and its prior approval, for L-107 to settle whether unmatching restores it. |
 
 - Unmatching:
   1. restores `enteredBefore` on the live transaction, keeping any field edited since the merge;
@@ -115,8 +116,10 @@ hypothesis L-110, so no per-plan limit is declared.
 
 ```text
 Imported transaction:
-  arrives (unapproved, cleared [L-117]; an API row's own values win) ──approve──▶ approved
-          │                               └─match──▶ merged into entered (approved)
+  arrives (file: unapproved, cleared [L-117]; API: its own values, else unapproved and uncleared)
+          │                               ──approve──▶ approved
+          │                               └─match──▶ merged into entered (cleared unless reconciled;
+          │                                  approved from a file, awaiting approval from the API)
           └─reject──▶ deleted + import id blocked ◀──delete── (any time)
 merged ──unmatch──▶ entered restored + import re-created as it was when matched
 

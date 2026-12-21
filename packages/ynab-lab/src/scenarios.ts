@@ -2506,7 +2506,14 @@ export const webRecipes: readonly WebRecipe[] = [
     readings: ["A", "B", "C", "S", "R"],
     hypothesis:
       "FR-004: within 10 days inclusive matches (A), 11 days does not (B); a tie goes to the closest date (C2); a split matches by its total (S); a reconciled transaction is no candidate (R)",
-    expected: "pending",
+    // Observed 2026-12-20 through the API; every matched live row became cleared and awaited approval.
+    expected: {
+      A: "matched (10 days apart)",
+      B: "not matched (11 days apart)",
+      C: "matched C2, the closer date",
+      S: "matched by its total",
+      R: "matched, and stayed reconciled",
+    },
   },
   {
     id: "L-107",

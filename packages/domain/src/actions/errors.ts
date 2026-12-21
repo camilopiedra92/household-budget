@@ -30,7 +30,6 @@ export const errorCodes = [
   // Feature 003 (contracts/actions.md, New error codes).
   "import.format",
   "import.duplicate",
-  "import.closedAccount",
   "match.account",
   "match.taken",
   "match.notImported",

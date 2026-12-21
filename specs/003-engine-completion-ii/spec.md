@@ -30,8 +30,10 @@ that settles it), or **kept ours**.
   each name a partner that the API no longer lists as a live transaction (counted 2026-12-20).
 - Q: In what cleared state does an imported transaction arrive?
   → A: Cleared, as bank activity.
-  Standing: hypothesis. The articles are silent, and the active plan's 292 imports are all reconciled
-  today, so they cannot show the state on arrival. The Lab imports one and reads it before reconciling.
+  Standing: hypothesis for a file row. The articles are silent, and the active plan's 292 imports are all
+  reconciled today, so they cannot show the state on arrival; L-117's file import settles it. An API row
+  keeps what it brings, and one that brings neither cleared nor approved arrives uncleared and awaiting
+  approval (L-117, observed 2026-12-20).
 - Q: How long does an undo stay available, and to whom?
   → A: An undo reverses one recorded Action of the member who took it. It is refused if another member
   has since changed the same facts. How long the undo history lasts is the app's choice: YNAB's web app
@@ -127,8 +129,11 @@ fields.
    the same account, **Then** the two are matched into one transaction:
    - it keeps the bank's amount, and the member's payee, memo, date and category;
    - it records the import id and the imported payee;
-   - it is approved ([MATCH]).
-     If the dates are 11 days apart, the two are not matched (boundary: hypothesis L-106).
+   - it is cleared, unless reconciled (L-106, observed 2026-12-20);
+   - it is approved when the import is a file row ([MATCH]); a match made by an API row awaits approval,
+     whatever approval the row brings (L-106, observed 2026-12-20).
+     A reconciled transaction matches too, and stays reconciled (L-106).
+     If the dates are 11 days apart, the two are not matched (boundary: L-106, observed 2026-12-20).
 4. **Given** a scheduled transaction whose next occurrence is the 5th, **When** an import of the same
    amount dated the 7th arrives, **Then** the import matches that occurrence ([MATCH]).
 5. **Given** an imported transaction, **When** it arrives, **Then** it awaits approval and already counts
@@ -142,7 +147,8 @@ fields.
    kept ([MATCH]).
 8. **Given** an unapproved import, **When** it is rejected, **Then** it is removed and its import id
    never imports into that account again. An approved transaction can be deleted but not rejected, and
-   nothing ever returns to awaiting approval ([MATCH]).
+   nothing returns to awaiting approval ([MATCH]), except an entered transaction an API row matches
+   (FR-004, L-106).
 9. **Given** an approved transfer, **When** one side is approved, **Then** both sides are approved
    ([MATCH]).
 10. **Given** an account reconciled with its last reconciled transaction dated the 20th, **When** a file
@@ -426,17 +432,17 @@ approval state equals YNAB's. Check that re-sending any already imported transac
 ### Edge Cases
 
 - An import whose amount and date match two entered transactions: it matches the one with the closest
-  date, then the earliest entered (Clarifications; hypothesis L-106).
+  date (L-106, observed 2026-12-20), then the earliest entered (Clarifications; hypothesis).
 - A zero-amount row in a file: imported. [FBI] states the recent change, while its own error text still
   says the opposite. Hypothesis L-117.
 - A split cannot match several imports: matching is one-to-one ([MATCH]).
 - Matching across accounts never happens. Manual matching needs one account register ([MATCH]).
-- A split transaction is a match candidate by its total, for one import only (hypothesis L-106).
-- A reconciled transaction is never a match candidate, as matching would change a locked amount
-  (hypothesis L-106).
+- A split transaction is a match candidate by its total, for one import only (L-106, observed 2026-12-20).
+- A reconciled transaction is a match candidate. The amounts are equal, so nothing locked changes, and it
+  stays reconciled (L-106, observed 2026-12-20: the hypothesis that it is never a candidate was wrong).
 - The same import id sent from two devices: the first applied creates it, the second is reported as a
   duplicate. Both operations stay in the operation log as the audit record (constitution V).
-- An import into a closed account is refused (FR-006).
+- An import into a closed account is created, and the account stays closed (FR-006).
 - A file import dated before the account's starting date: left out unless the member includes it
   ([FBI]). An API import is not (FR-006).
 - A matched transaction deleted: its import id stays blocked in that account ([FBI]).
@@ -467,8 +473,9 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   MUST never be created again, and the import MUST report which ids it skipped (api.ynab.com; [FBI];
   [MATCH]).
 - **FR-003**: An imported transaction MUST:
-  - await approval and arrive cleared, unless an API row brings its own approved or cleared value,
-    which is kept (api.ynab.com accepts both on create);
+  - as a file row, await approval and arrive cleared (hypothesis L-117); as an API row, keep the
+    approved and cleared values it brings (api.ynab.com accepts both on create), awaiting approval and
+    uncleared when it brings none (L-117, observed 2026-12-20);
   - count in every figure;
   - keep the payee text as imported and the original statement text;
   - take its payee as research R5 orders it: the payee whose name is the text, if renaming is off for
@@ -479,34 +486,39 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     create; a file row brings neither);
   - take the payee's most recently used category when it has one.
     (api.ynab.com; [MATCH])
-- **FR-004**: An imported transaction MUST match an unmatched transaction that is not imported, in the
+- **FR-004**: An imported transaction MUST match an unmatched transaction that is not imported, reconciled
+  or not (L-106), in the
   same account, with the same amount, dated within 10 days either side, inclusive; among several,
   the closest date, then the earliest entered (Clarifications). That transaction may be
   user-entered or a scheduled occurrence. The match:
   - keeps the bank's amount, and the entered payee, memo, date and category;
   - records the import id and the imported payee;
-  - approves the result;
+  - approves the result when the import is a file row ([MATCH]); a match made by an API row leaves it
+    awaiting approval, whatever approval the row brings (L-106, observed 2026-12-20);
   - keeps the entered transaction live and the imported row as its matched partner, so unmatching
-    restores both; the live row takes the import's cleared state (hypothesis L-107).
-    Matching MUST be one-to-one. An imported transaction MUST arrive cleared unless an API row brings its own cleared value (FR-003;
-    Clarifications). (api.ynab.com; [MATCH])
+    restores both; the live row becomes cleared, unless reconciled, whatever the import brings (L-106,
+    observed 2026-12-20).
+    Matching MUST be one-to-one. An imported transaction's state on arrival follows FR-003.
+    (api.ynab.com; [MATCH])
 - **FR-005**: A household member MUST be able to:
   - match an imported transaction with an entered one in the same account whatever their dates and
     amounts, keeping the bank's amount;
   - unmatch any match, restoring both sides to how they were when matched, except as below;
   - approve;
   - reject an unapproved transaction, which removes it and blocks its import id.
-    Approving one side of a transfer MUST approve both. No approved transaction MUST ever return to
-    awaiting approval: unmatching keeps the live transaction approved and re-creates the import with the
-    approval it had when matched (R4, hypothesis L-107). Unmatching MUST NOT undo
+    Approving one side of a transfer MUST approve both. No approved transaction MUST return to
+    awaiting approval, except an entered one an API row matches (FR-004): unmatching leaves the live
+    transaction's approval as it is and re-creates the import with the approval it had when matched (R4,
+    hypothesis L-107). Unmatching MUST NOT undo
     edits made to the live transaction after the match: the amount and cleared state the merge changed
     revert only while they still hold the value the merge gave them (hypothesis L-107).
     ([MATCH])
 - **FR-006**: A file import MUST leave out rows dated more than three days before the account's last
   reconciled transaction, and rows dated before the account's starting balance transaction, unless the
   member asks to include them ([FBI]). An import with an import id (the API's path) applies neither
-  cut-off, as api.ynab.com states none (hypothesis L-117). An import into a closed account MUST be refused (hypothesis
-  L-117). A file the parser cannot read MUST be refused whole, listing every bad line (kept ours, R15).
+  cut-off (L-117, observed 2026-12-20: rows dated 10 days before the last reconciled one and 5 days before the
+  starting balance were created). An import into a closed account MUST be created, leaving the account
+  closed (L-117, observed 2026-12-20, through the API). A file the parser cannot read MUST be refused whole, listing every bad line (kept ours, R15).
 
 **Reports**
 

@@ -89,28 +89,35 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
   - **Order**:
     1. The closest date.
     2. Then the earliest entered, by transaction id, which carries entry order (decision 0005).
-  - **Merge**: the entered transaction stays the live row. It takes the import's cleared state
-    (hypothesis L-107), and:
+  - **Merge**: the entered transaction stays the live row. It becomes cleared unless reconciled,
+    whatever the import brings (L-106), and takes:
     - the bank's amount;
     - the import id;
     - the imported payee name and the original statement text;
     - `matchedTransactionId`;
-    - approved.
+    - approval, when the import is a file row ([MATCH]). A match made by an API row leaves the live row
+      awaiting approval, whatever approval the row brings (L-106: rows sent with approved true, false and
+      none all came back unapproved).
   - **MatchedPartner**: the imported row's own fields as they were when matched (approval included),
     kept under its
     id, with what the merge changed on the entered one (amount, cleared). Unmatching:
     - restores the entered transaction's prior amount and cleared state, each only while it still holds
       the value the merge gave it; a field edited since stays (FR-005);
-    - leaves it approved ([MATCH]: approval never returns to false) and removes its import fields;
+    - leaves its approval as it is and removes its import fields (hypothesis L-107);
     - re-creates the import as it was when matched, approval included: an import matched on arrival
-      comes back awaiting approval, one approved before a hand match comes back approved, so no
-      transaction's approval ever returns to false.
-  - **Not candidates**: reconciled transactions (matching would change a locked amount) and transactions
-    already matched. A split is a candidate by its total (hypotheses L-106).
+      comes back awaiting approval, one approved before a hand match comes back approved (hypothesis
+      L-107).
+  - **Not candidates**: transactions already matched. A reconciled transaction is a candidate and stays
+    reconciled; a split is a candidate by its total (L-106).
   - **Scheduled occurrence**: it is entered on its date and then merged.
 - **Standing**:
   - Window and conditions: **settled** by api.ynab.com and [MATCH].
-  - Inclusive boundary and tie-break: **hypotheses**, Lab L-106.
+  - Inclusive boundary (10 days matches, 11 does not), the closest date first, a split by its total, a
+    reconciled candidate, and the live row cleared and awaiting approval after an API match: **settled**
+    by Lab L-106 (2026-12-20, through the API). The earliest entered after equal dates: **hypothesis**.
+  - Through the API, a live row shows no import id once matched, yet the id stays taken: resending it is
+    refused with 409 (L-106). The active plan's Direct Import matches show it on the live row; the model
+    keeps it there, which is what duplicate detection needs.
   - The live row: **settled** by the active plan. Each of its 34 matched transactions is live, carries
     the import id, and names a partner the API lists as gone.
   - Unmatch's result: **hypothesis**, Lab L-107.
@@ -343,11 +350,13 @@ feature's PR opens and linked from `CLAUDE.md`.
   `swapInflowOutflow` ([FBI]). **Settled.**
 - **Flag, category, cleared and approved of an import**: an API row's `flag_color`, `category_id`,
   `cleared` and `approved` are kept when given, as the API
-  accepts both on create (**settled** by api.ynab.com); a file row brings neither (**settled** by the
+  accepts both on create (**settled** by api.ynab.com), and without them arrives uncleared and awaiting
+  approval (**settled** by Lab L-117); a file row brings neither (**settled** by the
   formats), so it gets no flag and the payee's most recent category (R6).
 - **Closing a loan or tracking account**: the adjustment carries no category; on a loan its debt type is
   `balanceAdjustment` (YR-38). **Hypothesis**, Lab L-112.
-- **Import into a closed account**: refused (`import.closedAccount`). **Hypothesis**, Lab L-117.
+- **Import into a closed account**: created; the account stays closed. **Settled** by Lab L-117
+  (2026-12-20, through the API), against the hypothesis that it is refused.
 - **Undoing a rejection or deletion** restores the transaction and lifts its BlockedImportId, as an undo
   restores every fact the step changed (R10).
 - **Deleting an account**: every refusal of features 001 and 002 stands (`deleteAccount` in
