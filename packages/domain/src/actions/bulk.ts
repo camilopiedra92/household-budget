@@ -171,7 +171,13 @@ export type BulkEdit =
   | { readonly kind: "memo"; readonly memo: string | null }
   | { readonly kind: "category"; readonly categoryId: string | null }
   | { readonly kind: "payee"; readonly payeeId: string | null }
-  | { readonly kind: "delete"; readonly blockedAt: string };
+  | { readonly kind: "delete"; readonly blockedAt: string }
+  | {
+      readonly kind: "move";
+      readonly toAccountId: string;
+      /** The category each moved line takes in a budget account, by transaction or part id. */
+      readonly categoryIds?: Readonly<Record<string, string>>;
+    };
 
 /**
  * One Action of a bulk edit's batch with its input, handed together to whoever runs it: the store
@@ -185,7 +191,8 @@ const stepOf =
 
 /**
  * The batch that applies one edit to a selection (FR-017, research R9; YNAB's [EDIT] and [MATCH]):
- * approving and rejecting are one Action over the whole selection; every other edit is one
+ * approving, rejecting and moving are one Action over the whole selection, a move by US4's rules
+ * for each transaction, one refusal refusing it all (US5-AS5); every other edit is one
  * updateTransaction or deleteTransaction per transaction, each with that Action's own rules. A
  * deletion that already took a selected transaction, a transfer's other side, leaves it out.
  * Refused: a payee set on several transactions (`bulk.payeeRename`), and several categorised as a
@@ -212,6 +219,14 @@ export function planBulkEdit(
       return [stepOf(approveTransactions, { transactionIds: ids })];
     case "reject":
       return [stepOf(rejectTransactions, { transactionIds: ids, blockedAt: edit.blockedAt })];
+    case "move":
+      return [
+        stepOf(moveTransactions, {
+          transactionIds: ids,
+          toAccountId: edit.toAccountId,
+          ...(edit.categoryIds === undefined ? {} : { categoryIds: { ...edit.categoryIds } }),
+        }),
+      ];
     case "delete": {
       let now = state;
       const steps: BulkStep[] = [];

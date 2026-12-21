@@ -57,7 +57,7 @@ New error codes:
 Bulk operations are batches of these and of feature 001's Actions, all or nothing, sharing one
 `groupId` (R9), which each envelope of the batch carries as an optional `groupId` and the store writes
 on its Operation. `planBulkEdit(state, transactionIds, edit)` builds the batch for approve, reject,
-clear, unclear, flag, memo, categorise, payee and delete: one `approveTransactions` or
-`rejectTransactions` for the whole selection, else one `updateTransaction` or `deleteTransaction` per
+clear, unclear, flag, memo, categorise, payee, move (toAccountId, categoryIds?) and delete: one
+`approveTransactions`, `rejectTransactions` or `moveTransactions` for the whole selection, else one `updateTransaction` or `deleteTransaction` per
 transaction. It refuses a payee set on more than one transaction (`bulk.payeeRename`), and categorising
 more than one transaction into a card payment category (`bulk.cardPayment`).

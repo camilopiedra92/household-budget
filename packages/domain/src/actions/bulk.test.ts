@@ -390,6 +390,35 @@ describe("bulk edits, one batch sharing a group id (US5, FR-017, research R9)", 
     check({ kind: "category", categoryId: null }, "categoryId", null);
   });
 
+  it("moves a selection by US4's rules for each, one refusal refusing the whole step (US5-AS5)", () => {
+    const steps = planned(ten(), all, { kind: "move", toAccountId: asset });
+    expect(steps).toHaveLength(1);
+    const after = edited(ten(), steps);
+    if (typeof after === "string") throw new Error(after);
+    const picked = after.transactions.filter((t) => all.includes(t.id));
+    expect(picked.map((t) => [t.accountId, t.categoryId])).toEqual(all.map(() => [asset, null]));
+    // Back into a budget account, each line takes the category given for it.
+    const back = edited(
+      after,
+      planned(after, all, {
+        kind: "move",
+        toAccountId: checking,
+        categoryIds: Object.fromEntries(all.map((id) => [id, food])),
+      }),
+    );
+    if (typeof back === "string") throw new Error(back);
+    expect(
+      back.transactions.filter((t) => all.includes(t.id)).every((t) => t.categoryId === food),
+    ).toBe(true);
+    const state = recorded(ten(), {
+      transactionId: uuid(123),
+      transferAccountId: asset,
+      transferTransactionId: uuid(124),
+    });
+    const refused = planned(state, [...all, uuid(123)], { kind: "move", toAccountId: asset });
+    expect(edited(state, refused)).toBe("transfer.self");
+  });
+
   it("deletes each, a transfer's two sides selected together deleted once (FR-017)", () => {
     const state = recorded(ten(), {
       transactionId: uuid(121),
