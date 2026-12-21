@@ -10,10 +10,13 @@ import {
   type PlanState,
 } from "../ontology/objects.ts";
 import { isMigration, migrationOnly } from "./actor.ts";
-import { defineAction, type FactChange } from "./define.ts";
+import { defineAction, type Action, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
-import { checkAmount, transactionChanges } from "./transactions.ts";
+import { checkAmount, recordTransaction, transactionChanges } from "./transactions.ts";
+import { applyChanges } from "./apply-changes.ts";
+import { createCategory } from "./categories.ts";
+import { deleteScheduledTransaction } from "./schedules.ts";
 import { accountBalances } from "../engine/accountBalances.ts";
 import { neg, ZERO } from "../money/money.ts";
 import { dayIn, monthOf, type IsoDate } from "../time/time.ts";
@@ -446,10 +449,7 @@ export const closeAccount = defineAction<PlanState, z.infer<typeof closeInput>>(
     const account = state.accounts.find((a) => a.id === input.accountId);
     if (account === undefined) throw new Error("checked by the preconditions");
     // Every entry counts, a later-dated one included, so the account ends at zero.
-    const last = state.transactions
-      .filter((t) => t.accountId === account.id)
-      .reduce<IsoDate>((d, t) => (t.date > d ? t.date : d), state.today);
-    const balance = accountBalances(state, last).get(account.id)?.total ?? ZERO;
+    const balance = wholeBalance(state, account.id);
     const close: FactChange = { op: "update", type: "Account", row: { ...account, closed: true } };
     if (balance === 0) return [close];
     const existing = state.payees.find(
@@ -511,5 +511,165 @@ export const reopenAccount = defineAction<PlanState, z.infer<typeof reopenInput>
     const account = state.accounts.find((a) => a.id === input.accountId);
     if (account === undefined) throw new Error("checked by the preconditions");
     return [{ op: "update", type: "Account", row: { ...account, closed: false } }];
+  },
+});
+
+const replaceInput = z.object({
+  accountId: f.id().schema,
+  loanAccountId: f.id().schema,
+  loanType: z.enum(loanAccountTypes as [AccountType, ...AccountType[]]),
+  loanDetails: loanDetails.optional(),
+  transferPayeeId: f.id().schema,
+  adjustmentTransactionId: f.id().schema,
+  adjustmentPayeeId: f.id().schema,
+  startingTransactionId: f.id().schema,
+  startingPayeeId: f.id().schema,
+  pairedCategory: z.union([
+    z.object({ categoryId: f.id().schema, groupId: f.id().schema, name: f.text().schema }),
+    z.object({ categoryId: f.id().schema }),
+  ]),
+});
+
+type ReplaceInput = z.infer<typeof replaceInput>;
+
+/** The account's balance over every entry, a later-dated one included. */
+function wholeBalance(state: PlanState, accountId: string) {
+  const last = state.transactions
+    .filter((t) => t.accountId === accountId)
+    .reduce<IsoDate>((d, t) => (t.date > d ? t.date : d), state.today);
+  return accountBalances(state, last).get(accountId)?.total ?? ZERO;
+}
+
+/** What replacing refuses before any step: the old account's type, and the category to pair. */
+function checkReplace(state: PlanState, input: ReplaceInput): ActionError | null {
+  const missing = checkRef(state.accounts, input.accountId, state.plan.id, "Account");
+  if (missing) return missing;
+  if (state.accounts.find((a) => a.id === input.accountId)?.type !== "otherLiability") {
+    return { code: "account.type", message: "only a liability tracking account is replaced" };
+  }
+  if ("groupId" in input.pairedCategory) return null;
+  const { categoryId } = input.pairedCategory;
+  const category = state.categories.find((c) => c.id === categoryId);
+  if (category === undefined)
+    return checkRef(state.categories, categoryId, state.plan.id, "Category");
+  return category.kind === "standard" && !category.deleted && category.linkedAccountId === null
+    ? null
+    : { code: "input.invalid", message: `category ${categoryId} cannot be paired with the loan` };
+}
+
+/**
+ * Its steps, each through its own Action on the state the steps before it left: rename the old
+ * account with " (Original)", close it with its zeroing adjustment, cancel its schedules, create
+ * the loan account under the old name, pair it with a new or existing category, and give it a
+ * starting balance of the old balance dated today ([CHTYPE]; FR-016, research R8, Lab L-113,
+ * register YR-70). A liability tracking account holds no payment category, so [CHTYPE]'s removal
+ * of that category's target has nothing to remove here.
+ */
+function planReplace(state: PlanState, input: ReplaceInput): FactChange[] | ActionError {
+  const refused = checkReplace(state, input);
+  if (refused) return refused;
+  const old = state.accounts.find((a) => a.id === input.accountId);
+  if (old === undefined) throw new Error("checked above");
+  const balance = wholeBalance(state, old.id);
+  let now = state;
+  const changes: FactChange[] = [];
+  const run = <I>(action: Action<PlanState, I>, given: I) => {
+    const error = action.preconditions(now, given);
+    if (error) return error;
+    const made = action.apply(now, given);
+    now = applyChanges(now, made);
+    changes.push(...made);
+    return null;
+  };
+  const write = (made: FactChange[]) => {
+    now = applyChanges(now, made);
+    changes.push(...made);
+  };
+  const steps: (() => ActionError | null)[] = [
+    () => run(updateAccount, { accountId: old.id, name: `${old.name} (Original)` }),
+    () =>
+      run(closeAccount, {
+        accountId: old.id,
+        adjustmentTransactionId: input.adjustmentTransactionId,
+        adjustmentPayeeId: input.adjustmentPayeeId,
+      }),
+    ...state.scheduledTransactions
+      .filter((t) => t.accountId === old.id)
+      .map((t) => () => run(deleteScheduledTransaction, { scheduledTransactionId: t.id })),
+    () =>
+      run(createAccount, {
+        accountId: input.loanAccountId,
+        name: old.name,
+        type: input.loanType,
+        transferPayeeId: input.transferPayeeId,
+        ...(input.loanDetails === undefined ? {} : { loanDetails: input.loanDetails }),
+      }),
+    () =>
+      "groupId" in input.pairedCategory
+        ? run(createCategory, { ...input.pairedCategory, hidden: false, sortOrder: 0 })
+        : null,
+    () => {
+      write([
+        {
+          op: "update",
+          type: "Category",
+          row: { id: input.pairedCategory.categoryId, linkedAccountId: input.loanAccountId },
+        },
+      ]);
+      return null;
+    },
+    () => {
+      const existing = now.payees.find(
+        (p) => p.planId === now.plan.id && p.kind === "startingBalance",
+      );
+      if (existing === undefined) {
+        write([
+          {
+            op: "insert",
+            type: "Payee",
+            row: {
+              id: input.startingPayeeId,
+              planId: now.plan.id,
+              name: "Starting Balance",
+              transferAccountId: null,
+              hidden: false,
+              kind: "startingBalance",
+              renameOnImport: true,
+              categorization: "history",
+              defaultCategoryId: null,
+            },
+          },
+        ]);
+      }
+      return run(recordTransaction, {
+        transactionId: input.startingTransactionId,
+        accountId: input.loanAccountId,
+        date: now.today,
+        amount: balance,
+        payeeId: existing?.id ?? input.startingPayeeId,
+        cleared: "cleared",
+        approved: true,
+      });
+    },
+  ];
+  for (const next of steps) {
+    const error = next();
+    if (error) return error;
+  }
+  return changes;
+}
+
+/** Replaces a liability tracking account with a loan account, as one Action (US4-AS7, FR-016). */
+export const replaceWithLoanAccount = defineAction<PlanState, ReplaceInput>({
+  name: "replaceWithLoanAccount",
+  input: replaceInput,
+  preconditions: (state, input) => {
+    const planned = planReplace(state, input);
+    return "code" in planned ? planned : null;
+  },
+  apply: (state, input) => {
+    const planned = planReplace(state, input);
+    if ("code" in planned) throw new Error(planned.message);
+    return planned;
   },
 });

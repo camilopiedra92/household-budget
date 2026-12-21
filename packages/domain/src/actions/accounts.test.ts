@@ -14,8 +14,13 @@ import {
   createAccount,
   deleteAccount,
   reopenAccount,
+  replaceWithLoanAccount,
   updateAccount,
 } from "./accounts.ts";
+import { createCategory } from "./categories.ts";
+import { createScheduledTransaction } from "./schedules.ts";
+import { recordTransaction } from "./transactions.ts";
+import type { Action } from "./define.ts";
 import { runAction, type FactChange } from "./define.ts";
 import { deletePayee } from "./payees.ts";
 
@@ -565,5 +570,167 @@ describe("deleting an account with only its starting balance (US4-AS4, US4-AS5, 
     expect(
       runAction(updateAccount, plan(), { accountId: checking, type: "savings" }),
     ).toMatchObject({ ok: false, error: { code: "account.type" } });
+  });
+});
+
+describe("replacing a liability tracking account with a loan account (US4-AS7, FR-016, L-113, YR-70)", () => {
+  const debt = uuid(70);
+  const group = uuid(71);
+  const step = <I>(state: PlanState, action: Action<PlanState, I>, input: unknown): PlanState => {
+    const result = runAction(action, state, input);
+    if (!result.ok) throw new Error(`${action.name}: ${result.error.message}`);
+    return applyChanges(state, result.changes);
+  };
+  const plan = (type = "otherLiability") => {
+    const facts = planFacts("2026-12").build();
+    let state = stateOf(
+      {
+        ...facts,
+        categoryGroups: [
+          ...facts.categoryGroups,
+          {
+            id: group,
+            planId: "plan",
+            name: "Debts",
+            hidden: false,
+            sortOrder: 9,
+            kind: "standard",
+            deleted: false,
+          },
+        ],
+      },
+      "2026-12-20",
+    );
+    state = step(state, createAccount, {
+      accountId: debt,
+      name: "Debt",
+      type,
+      transferPayeeId: uuid(72),
+    });
+    state = step(state, recordTransaction, {
+      transactionId: uuid(73),
+      accountId: debt,
+      date: "2026-12-01",
+      amount: -300_000,
+      cleared: "cleared",
+      approved: true,
+    });
+    return step(state, createScheduledTransaction, {
+      scheduledTransactionId: uuid(74),
+      accountId: debt,
+      frequency: "monthly",
+      date: "2027-01-05",
+      amount: -30_000,
+    });
+  };
+  const replace = (state: PlanState, extra: Record<string, unknown> = {}) =>
+    runAction(replaceWithLoanAccount, state, {
+      accountId: debt,
+      loanAccountId: uuid(80),
+      loanType: "otherDebt",
+      transferPayeeId: uuid(81),
+      adjustmentTransactionId: uuid(82),
+      adjustmentPayeeId: uuid(83),
+      startingTransactionId: uuid(84),
+      startingPayeeId: uuid(85),
+      pairedCategory: { categoryId: uuid(86), groupId: group, name: "Debt payments" },
+      ...extra,
+    });
+
+  it("zeroes, closes and renames the old account, cancels its schedules, and opens the loan (US4-AS7)", () => {
+    const before = plan();
+    const result = replace(before);
+    if (!result.ok) throw new Error(result.error.message);
+    const after = applyChanges(before, result.changes);
+    const old = after.accounts.find((a) => a.id === debt);
+    expect(old).toMatchObject({ name: "Debt (Original)", closed: true, type: "otherLiability" });
+    expect(after.transactions.find((t) => t.id === uuid(82))).toMatchObject({
+      accountId: debt,
+      amount: 300_000,
+      categoryId: null,
+      memo: "Closed Account",
+      cleared: "cleared",
+    });
+    expect(after.scheduledTransactions).toEqual([]);
+    expect(after.accounts.find((a) => a.id === uuid(80))).toMatchObject({
+      name: "Debt",
+      type: "otherDebt",
+      closed: false,
+    });
+    expect(after.transactions.find((t) => t.id === uuid(84))).toMatchObject({
+      accountId: uuid(80),
+      date: "2026-12-20",
+      amount: -300_000,
+      payeeId: uuid(85),
+      transferAccountId: null,
+    });
+    expect(after.payees.find((p) => p.id === uuid(85))?.kind).toBe("startingBalance");
+    expect(after.categories.find((c) => c.id === uuid(86))).toMatchObject({
+      groupId: group,
+      name: "Debt payments",
+      linkedAccountId: uuid(80),
+    });
+    expect(after.payees.find((p) => p.transferAccountId === debt)?.name).toBe(
+      "Transfer : Debt (Original)",
+    );
+  });
+
+  it("pairs an existing category instead", () => {
+    const state = step(plan(), createCategory, {
+      categoryId: uuid(87),
+      groupId: group,
+      name: "Car",
+    });
+    const result = replace(state, { pairedCategory: { categoryId: uuid(87) } });
+    if (!result.ok) throw new Error(result.error.message);
+    expect(
+      applyChanges(state, result.changes).categories.find((c) => c.id === uuid(87))
+        ?.linkedAccountId,
+    ).toBe(uuid(80));
+  });
+
+  it("gives the loan's starting balance the plan's Starting Balance payee when it has one", () => {
+    const base = plan();
+    const state: PlanState = {
+      ...base,
+      payees: [
+        ...base.payees,
+        {
+          id: uuid(88),
+          planId: base.plan.id,
+          name: "Starting Balance",
+          transferAccountId: null,
+          hidden: false,
+          kind: "startingBalance",
+          renameOnImport: true,
+          categorization: "history",
+          defaultCategoryId: null,
+        },
+      ],
+    };
+    const result = replace(state);
+    if (!result.ok) throw new Error(result.error.message);
+    const after = applyChanges(state, result.changes);
+    expect(after.transactions.find((t) => t.id === uuid(84))?.payeeId).toBe(uuid(88));
+    expect(after.payees.some((p) => p.id === uuid(85))).toBe(false);
+  });
+
+  it("refuses an account other than a liability tracking one, and a category already paired", () => {
+    expect(replace(plan("checking"))).toMatchObject({ ok: false, error: { code: "account.type" } });
+    const state = step(plan(), createCategory, {
+      categoryId: uuid(87),
+      groupId: group,
+      name: "Car",
+    });
+    const paired: PlanState = {
+      ...state,
+      categories: state.categories.map((c) =>
+        c.id === uuid(87) ? { ...c, linkedAccountId: debt } : c,
+      ),
+    };
+    expect(replace(paired, { pairedCategory: { categoryId: uuid(87) } })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
   });
 });
