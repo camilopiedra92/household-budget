@@ -2885,6 +2885,36 @@ export const webRecipes: readonly WebRecipe[] = [
         "an outflow of −4.44 previewed as an inflow of +4.44, as ours reads it (YR-78)",
     },
   },
+  {
+    id: "L-124",
+    question:
+      "R8 and R9 (owner's list of US4 and US5): schedules on and into a closed account, duplicating both sides of one transfer, and whether a person can rename the Starting Balance payee",
+    steps: [
+      "In the Lab plan, through the API, checking accounts L-124 Target and L-124 Own (0.00); a monthly schedule of −1.24 from Lab Checking into L-124 Target and one of −2.24 to a payee in L-124 Own, both next on the 28th; a −3.24 transfer from Lab Checking to L-124 Own dated today",
+      "In the web app, close L-124 Target; Enter Now on Lab Checking's schedule into it",
+      "In All Accounts, select both sides of the −3.24 transfer and Duplicate; then duplicate the Lab Checking side alone",
+      "Close L-124 Own (holding 9.72); Enter Now on its own schedule",
+      "Open Manage Payees from a payee picker and search for Starting Balance, then for Shop as a control",
+    ],
+    readings: [
+      "schedule into a closed account",
+      "closed account's schedule",
+      "both sides",
+      "starting balance payee",
+    ],
+    hypothesis:
+      "[CLOSE]: a closed account's schedules wait and Enter Now still works; our duplicate gives each selected side a transfer of its own (YR-71, kept ours); the Starting Balance payee follows its role (FR-012)",
+    expected: {
+      "schedule into a closed account":
+        "kept after the close; Enter Now entered the transfer today, its other side in the closed account, and moved the schedule to the next month",
+      "closed account's schedule":
+        "kept after the close (with its −9.72 Manual Balance Adjustment); Enter Now entered it today",
+      "both sides":
+        "one new transfer, not two; each copy's other side uncleared in a checking account, as a new entry there",
+      "starting balance payee":
+        "absent from Manage Payees (no row in any group, where Shop found nine): a person cannot rename, hide or combine it",
+    },
+  },
 ];
 
 /**

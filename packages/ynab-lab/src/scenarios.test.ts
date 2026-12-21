@@ -34,9 +34,9 @@ describe("web-app recipes of feature 002 (research R12)", () => {
   const all = [...scenarios.map((s) => s.id), ...webRecipes.map((r) => r.id)];
   const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-  it("hold L-80 to L-123 (features 002 and 003), each once, with ids unique across every lab scenario", () => {
+  it("hold L-80 to L-124 (features 002 and 003), each once, with ids unique across every lab scenario", () => {
     expect(new Set(all).size).toBe(all.length);
-    const expected = Array.from({ length: 44 }, (_, i) => `L-${String(80 + i)}`);
+    const expected = Array.from({ length: 45 }, (_, i) => `L-${String(80 + i)}`);
     expect(webRecipes.map((r) => r.id)).toEqual(expected);
   });
 

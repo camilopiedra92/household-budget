@@ -325,8 +325,13 @@ function entering(state: PlanState, input: EnterInput): Entering | ActionError {
   const account = state.accounts.find((a) => a.id === held.accountId);
   if (account === undefined)
     return { code: "ref.missing", message: `no Account ${held.accountId}` };
-  if (account.closed) {
-    return { code: "schedule.closedAccount", message: "a closed account takes no entry" };
+  // A closed account's occurrences wait for no date, but a person may still enter one now
+  // ([CLOSE], US4-AS3; Lab L-124).
+  if (account.closed && !input.now) {
+    return {
+      code: "schedule.closedAccount",
+      message: "a closed account's occurrence is entered only now",
+    };
   }
   if (!input.now && held.dateNext < addMonthsToDate(state.today, -12)) {
     return { held, transaction: null };

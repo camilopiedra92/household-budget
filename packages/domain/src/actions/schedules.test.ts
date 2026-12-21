@@ -576,13 +576,32 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
     });
   });
 
-  it("refuses an occurrence in a closed account (FR-006)", () => {
-    const closed = plan();
-    const facts = {
-      ...closed,
-      accounts: closed.accounts.map((a) => (a.id === checking ? { ...a, closed: true } : a)),
-    };
+  const closing = (at: PlanState, id: string): PlanState => ({
+    ...at,
+    accounts: at.accounts.map((a) => (a.id === id ? { ...a, closed: true } : a)),
+  });
+
+  it("enters no occurrence of a closed account on its date, but enters it now (US4-AS3, L-124)", () => {
+    const facts = closing(plan(), checking);
     expect(enter(facts)).toMatchObject({ ok: false, error: { code: "schedule.closedAccount" } });
+    const out = enter(facts, { now: true });
+    if (!out.ok) throw new Error(out.error.message);
+    expect(
+      applyChanges(facts, out.changes).transactions.find((t) => t.id === uuid(40)),
+    ).toMatchObject({ accountId: checking, date: "2026-12-12", approved: true });
+  });
+
+  it("enters a transfer into a closed account, on its date or now (L-124)", () => {
+    const toSavings = closing(
+      plan({ ...due, transferAccountId: savings, payeeId: uuid(22), categoryId: null }),
+      savings,
+    );
+    for (const now of [false, true]) {
+      const out = enter(toSavings, { now, transferTransactionId: uuid(41) });
+      if (!out.ok) throw new Error(out.error.message);
+      const after = applyChanges(toSavings, out.changes);
+      expect(after.transactions.find((t) => t.id === uuid(41))?.accountId).toBe(savings);
+    }
   });
 
   it("refuses a date that is not the schedule's next one, as a second entry finds (R6)", () => {
