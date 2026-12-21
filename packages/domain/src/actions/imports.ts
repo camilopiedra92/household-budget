@@ -3,7 +3,7 @@ import { foldText } from "../engine/payees.ts";
 import { assignImportIds } from "../import/importIds.ts";
 import { money } from "../money/money.ts";
 import { f } from "../ontology/fields.ts";
-import { flagColors, type PlanState, type RowOf } from "../ontology/objects.ts";
+import { flagColors, notImported, type PlanState, type RowOf } from "../ontology/objects.ts";
 import { addDays, type IsoDate } from "../time/time.ts";
 import { defineAction, runAction, type FactChange } from "./define.ts";
 import { byId } from "../engine/entryOrder.ts";
@@ -168,18 +168,23 @@ function arrivalRow(
   };
 }
 
+/** The live row's cleared state and approval once matched. */
+interface Settled {
+  readonly cleared: RowOf<"Transaction">["cleared"];
+  readonly approved: boolean;
+}
+
 /**
- * Folds an arriving row into the entered transaction it matches (FR-004; "Approving and Matching
+ * Folds an import into the entered transaction it matches (FR-004, FR-005; "Approving and Matching
  * Transactions", https://support.ynab.com/en_us/approving-and-matching-transactions-a-guide-ByYNZaQ1i):
- * the bank's amount, the entered payee, memo, date and category; cleared unless reconciled, approved
- * for a file row and awaiting approval for an API row (L-106). The row is kept as its MatchedPartner
- * with what the match changed, so unmatching restores both (R4, L-107).
+ * the bank's amount, the import fields, and the entered payee, memo, date and category. The import is
+ * kept as its MatchedPartner with what the match changed, so unmatching restores both (R4, L-107).
  */
 function matchChanges(
   state: PlanState,
-  arrival: Arrival,
   imported: RowOf<"Transaction">,
   entered: RowOf<"Transaction">,
+  settled: Settled,
 ): FactChange[] {
   return [
     {
@@ -187,9 +192,8 @@ function matchChanges(
       type: "Transaction",
       row: {
         ...entered,
+        ...settled,
         amount: imported.amount,
-        cleared: entered.cleared === "reconciled" ? "reconciled" : "cleared",
-        approved: arrival.file,
         importId: imported.importId,
         importPayeeName: imported.importPayeeName,
         importPayeeNameOriginal: imported.importPayeeNameOriginal,
@@ -203,7 +207,19 @@ function matchChanges(
         id: imported.id,
         planId: state.plan.id,
         transactionId: entered.id,
-        fields: { ...imported },
+        fields: {
+          date: imported.date,
+          amount: imported.amount,
+          payeeId: imported.payeeId,
+          categoryId: imported.categoryId,
+          memo: imported.memo,
+          cleared: imported.cleared,
+          approved: imported.approved,
+          flagColor: imported.flagColor,
+          importId: imported.importId,
+          importPayeeName: imported.importPayeeName,
+          importPayeeNameOriginal: imported.importPayeeNameOriginal,
+        },
         enteredBefore: {
           amount: entered.amount,
           cleared: entered.cleared,
@@ -213,6 +229,15 @@ function matchChanges(
     },
   ];
 }
+
+/**
+ * How an arriving row leaves the live row: cleared unless reconciled; approved for a file row and
+ * awaiting approval for an API row, whatever it brings (FR-004, L-106).
+ */
+const onArrival = (arrival: Arrival, entered: RowOf<"Transaction">): Settled => ({
+  cleared: entered.cleared === "reconciled" ? "reconciled" : "cleared",
+  approved: arrival.file,
+});
 
 /**
  * The changes one import makes (FR-002 to FR-006; "File-Based Import: A Guide",
@@ -286,7 +311,14 @@ function planImport(state: PlanState, input: ImportInput): Planned | ActionError
     if (candidate === undefined) {
       take([{ op: "insert", type: "Transaction", row: imported }]);
     } else if (candidate.kind === "transaction") {
-      take(matchChanges(now, arrival, imported, candidate.transaction));
+      take(
+        matchChanges(
+          now,
+          imported,
+          candidate.transaction,
+          onArrival(arrival, candidate.transaction),
+        ),
+      );
     } else {
       if (row.occurrence === undefined) {
         return {
@@ -305,7 +337,7 @@ function planImport(state: PlanState, input: ImportInput): Planned | ActionError
       take(enterScheduledOccurrence.apply(now, entry));
       const entered = now.transactions.find((t) => t.id === row.occurrence?.transactionId);
       if (entered === undefined) throw new Error("the occurrence was not entered");
-      take(matchChanges(now, arrival, imported, entered));
+      take(matchChanges(now, imported, entered, onArrival(arrival, entered)));
     }
   }
   return { changes, outcomes };
@@ -336,3 +368,151 @@ export function importOutcome(
   if ("code" in planned) return { ok: false, error: planned };
   return { ok: true, rows: planned.outcomes };
 }
+
+const matchInput = z.object({
+  importedTransactionId: f.id().schema,
+  enteredTransactionId: f.id().schema,
+});
+type MatchInput = z.infer<typeof matchInput>;
+
+function findTransaction(state: PlanState, id: string): RowOf<"Transaction"> | ActionError {
+  return (
+    state.transactions.find((t) => t.id === id) ?? {
+      code: "ref.missing",
+      message: `no Transaction ${id}`,
+    }
+  );
+}
+
+function matching(
+  state: PlanState,
+  input: MatchInput,
+): { imported: RowOf<"Transaction">; entered: RowOf<"Transaction"> } | ActionError {
+  const imported = findTransaction(state, input.importedTransactionId);
+  if ("code" in imported) return imported;
+  const entered = findTransaction(state, input.enteredTransactionId);
+  if ("code" in entered) return entered;
+  if (imported.importId === null) {
+    return { code: "match.notImported", message: "the first transaction carries no import id" };
+  }
+  if (imported.accountId !== entered.accountId) {
+    return { code: "match.account", message: "a match is between two transactions of one account" };
+  }
+  // One-to-one (FR-004): neither side already matched, and the entered side not itself an import.
+  if (imported.matchedTransactionId !== null || entered.importId !== null) {
+    return { code: "match.taken", message: "a transaction is already matched or imported" };
+  }
+  // The import folds into the partner whole: a split or a transfer has more than one row to keep.
+  if (
+    imported.transferAccountId !== null ||
+    state.subtransactions.some((p) => p.transactionId === imported.id)
+  ) {
+    return {
+      code: "input.invalid",
+      message: "a split or transfer import is matched as it arrived, not by hand",
+    };
+  }
+  return { imported, entered };
+}
+
+/**
+ * Matches an import with an entered transaction by hand, whatever their dates and amounts: the bank's
+ * amount, the entered one's cleared state and approval (FR-005, L-107). The import is deleted before
+ * the live row takes its id, which is unique per account.
+ */
+export const matchTransactions = defineAction<PlanState, MatchInput>({
+  name: "matchTransactions",
+  input: matchInput,
+  preconditions: (state, input) => {
+    const sides = matching(state, input);
+    return "code" in sides ? sides : null;
+  },
+  apply: (state, input) => {
+    const sides = matching(state, input);
+    if ("code" in sides) throw new Error(sides.message);
+    const { imported, entered } = sides;
+    return [
+      { op: "delete", type: "Transaction", key: { id: imported.id } },
+      ...matchChanges(state, imported, entered, {
+        cleared: entered.cleared,
+        approved: entered.approved,
+      }),
+    ];
+  },
+});
+
+const unmatchInput = z.object({ transactionId: f.id().schema });
+type UnmatchInput = z.infer<typeof unmatchInput>;
+
+function unmatching(
+  state: PlanState,
+  input: UnmatchInput,
+): { live: RowOf<"Transaction">; partner: RowOf<"MatchedPartner"> } | ActionError {
+  const live = findTransaction(state, input.transactionId);
+  if ("code" in live) return live;
+  if (live.matchedTransactionId === null) {
+    return { code: "input.invalid", message: "the transaction is not matched" };
+  }
+  const partner = state.matchedPartners.find((p) => p.transactionId === live.id);
+  if (partner === undefined) {
+    // A migrated match whose partner YNAB's API did not return (R13).
+    return {
+      code: "match.partnerUnknown",
+      message: "the matched import was carried without its fields",
+    };
+  }
+  return { live, partner };
+}
+
+/**
+ * Unmatches (FR-005, data-model MatchedPartner): the live row gets back the amount, cleared state and
+ * approval it had before the match, even where edited since, keeps its other edits and drops the
+ * import fields; the import is re-created as it was when matched, under its own id (R4, L-107).
+ */
+export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({
+  name: "unmatchTransaction",
+  input: unmatchInput,
+  preconditions: (state, input) => {
+    const sides = unmatching(state, input);
+    return "code" in sides ? sides : null;
+  },
+  apply: (state, input) => {
+    const sides = unmatching(state, input);
+    if ("code" in sides) throw new Error(sides.message);
+    const { live, partner } = sides;
+    const { fields } = partner;
+    const [recreated] = transactionChanges(state, {
+      transactionId: partner.id,
+      accountId: live.accountId,
+      date: fields.date,
+      amount: fields.amount,
+      payeeId: fields.payeeId,
+      categoryId: fields.categoryId,
+      memo: fields.memo,
+      cleared: fields.cleared,
+      approved: fields.approved,
+      flagColor: fields.flagColor,
+    });
+    if (recreated?.op !== "insert" || recreated.type !== "Transaction") {
+      throw new Error("an import is re-created as one transaction");
+    }
+    return [
+      { op: "delete", type: "MatchedPartner", key: { id: partner.id } },
+      {
+        op: "update",
+        type: "Transaction",
+        row: { ...live, ...partner.enteredBefore, ...notImported },
+      },
+      {
+        op: "insert",
+        type: "Transaction",
+        row: {
+          ...recreated.row,
+          importId: fields.importId,
+          importPayeeName: fields.importPayeeName,
+          importPayeeNameOriginal: fields.importPayeeNameOriginal,
+        },
+      },
+    ];
+  },
+});

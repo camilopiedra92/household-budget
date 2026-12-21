@@ -144,6 +144,33 @@ const loanDetails = z.object({
   escrowAmounts: datedSeries(f.money().schema),
 });
 
+export const clearedStates = ["uncleared", "cleared", "reconciled"] as const;
+
+/** YNAB's `import_id`: at most 36 characters, unique per account (api.ynab.com). */
+const importIdField = optional({ ...f.text(), schema: z.string().min(1).max(36) });
+
+/** An imported row as it was when matched, re-created when unmatched (data-model MatchedPartner). */
+const matchedFields = z.object({
+  date: f.date().schema,
+  amount: f.money().schema,
+  payeeId: optional(f.ref("Payee")).schema,
+  categoryId: optional(f.ref("Category")).schema,
+  memo: optional(f.text()).schema,
+  cleared: f.enum(clearedStates).schema,
+  approved: f.bool().schema,
+  flagColor: optional(f.enum(flagColors)).schema,
+  importId: importIdField.schema,
+  importPayeeName: optional(f.text()).schema,
+  importPayeeNameOriginal: optional(f.text()).schema,
+});
+
+/** What a match changed on the live transaction, restored when unmatched (FR-005, L-107). */
+const enteredBefore = z.object({
+  amount: f.money().schema,
+  cleared: f.enum(clearedStates).schema,
+  approved: f.bool().schema,
+});
+
 export const objectTypes = {
   Person: objectType("Person", { id: f.id(), displayName: f.text() }),
   Plan: objectType("Plan", {
@@ -327,7 +354,7 @@ export const objectTypes = {
       transferAccountId: optional(f.ref("Account")),
       transferTransactionId: optional(f.ref("Transaction")),
       memo: optional(f.text()),
-      cleared: f.enum(["uncleared", "cleared", "reconciled"]),
+      cleared: f.enum(clearedStates),
       approved: f.bool(),
       debtTransactionType: optional(
         f.enum([
@@ -342,8 +369,7 @@ export const objectTypes = {
         ]),
       ),
       flagColor: optional(f.enum(flagColors)),
-      /** YNAB's `import_id`: at most 36 characters, unique per account (api.ynab.com). */
-      importId: optional({ ...f.text(), schema: z.string().min(1).max(36) }),
+      importId: importIdField,
       /** The payee text as imported, before renaming rules (YNAB's `import_payee_name`). */
       importPayeeName: optional(f.text()),
       /** The statement's original text (YNAB's `import_payee_name_original`). */
@@ -371,8 +397,8 @@ export const objectTypes = {
       id: f.id(),
       planId: f.ref("Plan"),
       transactionId: f.ref("Transaction"),
-      fields: f.json(z.record(z.string(), z.unknown())),
-      enteredBefore: f.json(z.record(z.string(), z.unknown())),
+      fields: f.json(matchedFields),
+      enteredBefore: f.json(enteredBefore),
     },
     { unique: [{ fields: ["transactionId"] }] },
   ),
