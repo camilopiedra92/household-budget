@@ -4,7 +4,18 @@ import { stateOf } from "../engine/state.ts";
 import { money } from "../money/money.ts";
 import type { PlanState } from "../ontology/objects.ts";
 import { yearMonth } from "../time/time.ts";
-import { createAccount, deleteAccount, updateAccount } from "./accounts.ts";
+import { monthFigures } from "../engine/monthFigures.ts";
+import { accountBalances } from "../engine/accountBalances.ts";
+import { isoDate } from "../time/time.ts";
+import { applyChanges } from "./apply-changes.ts";
+import { migrationActor } from "./actor.ts";
+import {
+  closeAccount,
+  createAccount,
+  deleteAccount,
+  reopenAccount,
+  updateAccount,
+} from "./accounts.ts";
 import { runAction, type FactChange } from "./define.ts";
 import { deletePayee } from "./payees.ts";
 
@@ -133,12 +144,17 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
     const old = uuid(14);
     const fresh = uuid(15);
     const facts = planFacts().account(old, "savings").account(fresh, "savings").build();
-    const state = stateOf({
-      ...facts,
-      accounts: facts.accounts.map((a) =>
-        a.id === old ? { ...a, name: "Savings", closed: true } : { ...a, name: "Savings" },
-      ),
-    });
+    const state = stateOf(
+      {
+        ...facts,
+        accounts: facts.accounts.map((a) =>
+          a.id === old ? { ...a, name: "Savings", closed: true } : { ...a, name: "Savings" },
+        ),
+      },
+      "2026-03-12",
+      // Only a migration reopens through updateAccount (FR-014); a person uses reopenAccount.
+      migrationActor("person-1"),
+    );
     expect(runAction(updateAccount, state, { accountId: old, closed: false })).toMatchObject({
       ok: false,
       error: { code: "name.taken" },
@@ -151,7 +167,12 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
   it("closes and renames an account, keeping the name rule", () => {
     const a = uuid(12);
     const b = uuid(13);
-    const state = stateOf(planFacts().account(a, "checking").account(b, "savings").build());
+    // Only a migration closes through updateAccount (FR-014); a person uses closeAccount.
+    const state = stateOf(
+      planFacts().account(a, "checking").account(b, "savings").build(),
+      "2026-03-12",
+      migrationActor("person-1"),
+    );
     expect(runAction(updateAccount, state, { accountId: a, closed: true }).ok).toBe(true);
     expect(runAction(updateAccount, state, { accountId: a, name: b })).toMatchObject({
       ok: false,
@@ -319,4 +340,149 @@ describe("feature 002 review regressions: a delete refused while a schedule or t
       ).toMatchObject({ ok: false, error: { code: "delete.reassignmentRequired" } });
     },
   );
+});
+
+describe("closing and reopening an account (US4-AS1, US4-AS2, FR-014, research R8, L-111, L-112)", () => {
+  const checking = uuid(40);
+  const card = uuid(41);
+  const asset = uuid(42);
+  const loan = uuid(43);
+  const today = "2026-12-20";
+  const plan = (extra: (b: ReturnType<typeof planFacts>) => void = () => undefined) => {
+    const builder = planFacts("2026-12")
+      .account(checking, "checking")
+      .account(card, "creditCard")
+      .account(asset, "otherAsset")
+      .account(loan, "autoLoan")
+      .transaction(checking, "2026-12-01", 100_000, "rta")
+      .transaction(card, "2026-12-01", -40_000, "rta")
+      .transaction(asset, "2026-12-01", 70_000, null)
+      .transaction(loan, "2026-12-01", -500_000, null);
+    extra(builder);
+    return stateOf(builder.build(), today);
+  };
+  const close = (state: PlanState, accountId: string) =>
+    runAction(closeAccount, state, {
+      accountId,
+      adjustmentTransactionId: uuid(50),
+      adjustmentPayeeId: uuid(51),
+    });
+  const closed = (state: PlanState, accountId: string) => {
+    const result = close(state, accountId);
+    if (!result.ok) throw new Error(result.error.message);
+    return applyChanges(state, result.changes);
+  };
+  const balanceOf = (state: PlanState, accountId: string) =>
+    accountBalances(state, isoDate(today)).get(accountId)?.total;
+  const rta = (state: PlanState) =>
+    monthFigures(state, state.today).months.find((m) => m.month === "2026-12")?.readyToAssign;
+
+  it("zeroes a checking account by a Ready to Assign adjustment, then closes it (US4-AS1)", () => {
+    const before = plan();
+    const after = closed(before, checking);
+    expect(after.transactions.find((t) => t.id === uuid(50))).toMatchObject({
+      accountId: checking,
+      date: today,
+      amount: -100_000,
+      payeeId: uuid(51),
+      categoryId: "rta",
+      memo: "Closed Account",
+      cleared: "cleared",
+      approved: true,
+    });
+    expect(after.payees.find((p) => p.id === uuid(51))).toMatchObject({
+      name: "Manual Balance Adjustment",
+      kind: "manualBalanceAdjustment",
+    });
+    expect(balanceOf(after, checking)).toBe(0);
+    expect(after.accounts.find((a) => a.id === checking)?.closed).toBe(true);
+    expect((rta(before) ?? 0) - (rta(after) ?? 0)).toBe(100_000);
+  });
+
+  it("categorises a card in debt's adjustment to Ready to Assign too (FR-014, L-112)", () => {
+    const after = closed(plan(), card);
+    expect(after.transactions.find((t) => t.id === uuid(50))).toMatchObject({
+      amount: 40_000,
+      categoryId: "rta",
+    });
+    expect(balanceOf(after, card)).toBe(0);
+  });
+
+  it("leaves a tracking account's adjustment uncategorised, and gives a loan's its debt type", () => {
+    const tracked = closed(plan(), asset);
+    expect(tracked.transactions.find((t) => t.id === uuid(50))).toMatchObject({
+      amount: -70_000,
+      categoryId: null,
+      debtTransactionType: null,
+    });
+    const paid = closed(plan(), loan);
+    expect(paid.transactions.find((t) => t.id === uuid(50))).toMatchObject({
+      amount: 500_000,
+      categoryId: null,
+      debtTransactionType: "balanceAdjustment",
+    });
+  });
+
+  it("reuses the plan's Manual Balance Adjustment payee, and closes a zero balance with no entry", () => {
+    const once = closed(plan(), checking);
+    // Another new-payee id, which the plan's existing payee makes unused.
+    const second = runAction(closeAccount, once, {
+      accountId: asset,
+      adjustmentTransactionId: uuid(52),
+      adjustmentPayeeId: uuid(53),
+    });
+    expect(second.ok && second.changes.filter((c) => c.type === "Payee")).toEqual([]);
+    expect(
+      second.ok && second.changes.find((c) => c.type === "Transaction" && c.op === "insert"),
+    ).toMatchObject({ row: { payeeId: uuid(51) } });
+    const empty = plan((b) => b.transaction(checking, "2026-12-02", -100_000, "rta"));
+    expect(close(empty, checking)).toMatchObject({
+      ok: true,
+      changes: [{ op: "update", type: "Account", row: { id: checking, closed: true } }],
+    });
+  });
+
+  it("counts an entry dated after today, so the account ends at zero", () => {
+    const ahead = plan((b) => b.transaction(checking, "2026-12-28", -30_000, "rta"));
+    const after = closed(ahead, checking);
+    expect(after.transactions.find((t) => t.id === uuid(50))?.amount).toBe(-70_000);
+  });
+
+  it("refuses an account already closed, or another plan's", () => {
+    expect(close(closed(plan(), checking), checking)).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
+    expect(close(plan(), uuid(99))).toMatchObject({ ok: false, error: { code: "ref.missing" } });
+  });
+
+  it("reopens it with its history intact (US4-AS2), unless an open account took its name", () => {
+    const shut = closed(plan(), checking);
+    const result = runAction(reopenAccount, shut, { accountId: checking });
+    if (!result.ok) throw new Error(result.error.message);
+    const reopened = applyChanges(shut, result.changes);
+    expect(reopened.accounts.find((a) => a.id === checking)?.closed).toBe(false);
+    expect(reopened.transactions).toEqual(shut.transactions);
+    const renamed: PlanState = {
+      ...shut,
+      accounts: shut.accounts.map((a) => (a.id === asset ? { ...a, name: checking } : a)),
+    };
+    expect(runAction(reopenAccount, renamed, { accountId: checking })).toMatchObject({
+      ok: false,
+      error: { code: "name.taken" },
+    });
+    expect(runAction(reopenAccount, plan(), { accountId: checking })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
+  });
+
+  it("lets only a migration close or reopen through updateAccount, which skips the adjustment", () => {
+    expect(runAction(updateAccount, plan(), { accountId: checking, closed: true })).toMatchObject({
+      ok: false,
+      error: { code: "actor.migrationOnly" },
+    });
+    const migrated: PlanState = { ...plan(), actor: migrationActor("person-1") };
+    expect(runAction(updateAccount, migrated, { accountId: checking, closed: true }).ok).toBe(true);
+  });
 });

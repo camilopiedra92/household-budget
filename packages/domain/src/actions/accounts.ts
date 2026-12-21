@@ -3,6 +3,7 @@ import { f } from "../ontology/fields.ts";
 import {
   accountTypes,
   creditAccountTypes,
+  isOnBudget,
   loanAccountTypes,
   objectTypes,
   type AccountType,
@@ -12,7 +13,9 @@ import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
-import { checkAmount } from "./transactions.ts";
+import { checkAmount, transactionChanges } from "./transactions.ts";
+import { accountBalances } from "../engine/accountBalances.ts";
+import { neg, ZERO } from "../money/money.ts";
 import { dayIn, monthOf, type IsoDate } from "../time/time.ts";
 
 const loanDetails = objectTypes.Account.fields.loanDetails.schema;
@@ -166,6 +169,7 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
 const updateInput = z.object({
   accountId: f.id().schema,
   name: f.text().schema.optional(),
+  /** YNAB's closed state, which only a migration carries (FR-014). */
   closed: z.boolean().optional(),
   note: z.string().min(1).nullable().optional(),
   loanDetails: loanDetails.optional(),
@@ -190,6 +194,11 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
     }
     if (input.lastReconciledAt !== undefined && !isMigration(state.actor)) {
       return migrationOnly("carries a last reconciliation time from YNAB");
+    }
+    // A person closes through closeAccount, which zeroes the balance first, and reopens through
+    // reopenAccount (FR-014); only the migration carries YNAB's closed state as it is.
+    if (input.closed !== undefined && !isMigration(state.actor)) {
+      return migrationOnly("carries YNAB's closed state; use closeAccount or reopenAccount");
     }
     // An account that is, or becomes, open must not share an open account's name: renaming and
     // reopening both count (review F3, 2026-12-12).
@@ -361,5 +370,110 @@ export const setLoanTerms = defineAction<PlanState, z.infer<typeof setLoanTermsI
       escrowAmounts: withEntry(details.escrowAmounts, input.escrowAmount),
     };
     return [{ op: "update", type: "Account", row: { id: account.id, loanDetails } }];
+  },
+});
+
+const closeInput = z.object({
+  accountId: f.id().schema,
+  adjustmentTransactionId: f.id().schema,
+  adjustmentPayeeId: f.id().schema,
+});
+
+/** The name YNAB gives the payee of its closing adjustments (research R8, Lab L-111). */
+const closingPayeeName = "Manual Balance Adjustment";
+
+/** An account of the plan that is open (`closed` false) or closed (true), or the reason not. */
+function checkClosed(state: PlanState, accountId: string, closed: boolean): ActionError | null {
+  const missing = checkRef(state.accounts, accountId, state.plan.id, "Account");
+  if (missing) return missing;
+  return state.accounts.find((a) => a.id === accountId)?.closed === closed
+    ? null
+    : {
+        code: "input.invalid",
+        message: `account ${accountId} is already ${closed ? "open" : "closed"}`,
+      };
+}
+
+/**
+ * Closes an account, first bringing its balance to zero with a cleared adjustment dated today:
+ * payee Manual Balance Adjustment, memo "Closed Account"; on a budget account, a card in debt
+ * included, categorised to Ready to Assign, so the money leaves the plan; on a tracking or loan
+ * account uncategorised, a loan's with debt type balanceAdjustment (FR-014, research R8, Lab L-111
+ * and L-112, register YR-69; https://support.ynab.com/en_us/how-to-close-or-delete-an-account-in-ynab-ry_409Gko). Kept ours: an
+ * account holding only its starting balance closes too, where YNAB's web app offers Delete (R8).
+ */
+export const closeAccount = defineAction<PlanState, z.infer<typeof closeInput>>({
+  name: "closeAccount",
+  input: closeInput,
+  preconditions: (state, input) => checkClosed(state, input.accountId, false),
+  apply: (state, input): FactChange[] => {
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    if (account === undefined) throw new Error("checked by the preconditions");
+    // Every entry counts, a later-dated one included, so the account ends at zero.
+    const last = state.transactions
+      .filter((t) => t.accountId === account.id)
+      .reduce<IsoDate>((d, t) => (t.date > d ? t.date : d), state.today);
+    const balance = accountBalances(state, last).get(account.id)?.total ?? ZERO;
+    const close: FactChange = { op: "update", type: "Account", row: { ...account, closed: true } };
+    if (balance === 0) return [close];
+    const existing = state.payees.find(
+      (p) => p.planId === state.plan.id && p.kind === "manualBalanceAdjustment",
+    );
+    const payee: FactChange[] =
+      existing === undefined
+        ? [
+            {
+              op: "insert",
+              type: "Payee",
+              row: {
+                id: input.adjustmentPayeeId,
+                planId: state.plan.id,
+                name: closingPayeeName,
+                transferAccountId: null,
+                hidden: false,
+                kind: "manualBalanceAdjustment",
+                renameOnImport: true,
+                categorization: "history",
+                defaultCategoryId: null,
+              },
+            },
+          ]
+        : [];
+    const rta = state.categories.find((c) => c.kind === "readyToAssignInflow");
+    return [
+      ...payee,
+      ...transactionChanges(state, {
+        transactionId: input.adjustmentTransactionId,
+        accountId: account.id,
+        date: state.today,
+        amount: neg(balance),
+        payeeId: existing?.id ?? input.adjustmentPayeeId,
+        categoryId: isOnBudget(account.type) ? (rta?.id ?? null) : null,
+        memo: "Closed Account",
+        cleared: "cleared",
+        approved: true,
+        debtTransactionType: isLoan(account.type) ? "balanceAdjustment" : null,
+      }),
+      close,
+    ];
+  },
+});
+
+const reopenInput = z.object({ accountId: f.id().schema });
+
+/** Reopens a closed account, its history as it was, unless an open account took its name (R8). */
+export const reopenAccount = defineAction<PlanState, z.infer<typeof reopenInput>>({
+  name: "reopenAccount",
+  input: reopenInput,
+  preconditions: (state, input) => {
+    const refused = checkClosed(state, input.accountId, true);
+    if (refused) return refused;
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    return account === undefined ? null : nameTaken(state, account.name, account.id);
+  },
+  apply: (state, input): FactChange[] => {
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    if (account === undefined) throw new Error("checked by the preconditions");
+    return [{ op: "update", type: "Account", row: { ...account, closed: false } }];
   },
 });
