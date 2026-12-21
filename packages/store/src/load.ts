@@ -192,6 +192,14 @@ export function undoStateLoader(clock: () => Date): StateLoader<UndoState> {
 
 type StoredOperation = RecordedOperation & { planId: string | null; sequence: number };
 
+/** Every plan's Operation has its place, written with it or numbered by migration 0015. */
+function sequenceOf(row: Record<string, unknown>): number {
+  const sequence = row["sequence"];
+  if (typeof sequence !== "number")
+    throw new Error(`Operation ${String(row["id"])} has no sequence`);
+  return sequence;
+}
+
 /** A stored Operation as undo reads it, each prior row parsed as its type. */
 function asOperation(row: Record<string, unknown>): StoredOperation {
   const changes = (row["changes"] as RecordedChange[]).map((c): RecordedChange => {
@@ -206,8 +214,7 @@ function asOperation(row: Record<string, unknown>): StoredOperation {
     actor: row["actor"] as string,
     groupId: (row["groupId"] as string | null) ?? null,
     undoes: (row["undoes"] as string | null) ?? null,
-    // Recorded before sequence existed: before every numbered one.
-    sequence: (row["sequence"] as number | null) ?? 0,
+    sequence: sequenceOf(row),
     changes,
   };
 }

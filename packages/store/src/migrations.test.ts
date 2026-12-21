@@ -79,3 +79,35 @@ describe("0011: an existing payee's role (research R10)", () => {
     ]);
   });
 });
+
+describe("0015: an existing operation's place (research R10, T043 F2)", () => {
+  it("numbers each plan's operations in the order they were written, the numbered ones after", async () => {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0015");
+    await client.exec("SET session_replication_role = replica");
+    const op = (n: number, plan: number, at: string, sequence: number | null) =>
+      `('${uuid(n)}', '${uuid(plan)}', 'a${String(n)}', 'p', '{}', '[]', '${at}', ${sequence === null ? "null" : String(sequence)})`;
+    // Written in this order; ops 13 and 11 share one instant, as one batch's did.
+    await client.exec(`
+      insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence) values
+        ${op(12, 1, "2026-12-01T10:00:00Z", null)},
+        ${op(13, 1, "2026-12-01T11:00:00Z", null)},
+        ${op(11, 1, "2026-12-01T11:00:00Z", null)},
+        ${op(14, 1, "2026-12-02T10:00:00Z", 1)},
+        ${op(21, 2, "2026-12-01T09:00:00Z", null)},
+        ('${uuid(31)}', null, 'createPerson', 'p', '{}', '[]', '2026-12-01T08:00:00Z', null);
+    `);
+    await apply(client, (f) => f.startsWith("0015"));
+    const { rows } = await client.query<{ action: string; sequence: number | null }>(
+      "select action, sequence from operations order by plan_id nulls last, sequence",
+    );
+    expect(rows).toEqual([
+      { action: "a12", sequence: 1 },
+      { action: "a13", sequence: 2 },
+      { action: "a11", sequence: 3 },
+      { action: "a14", sequence: 4 },
+      { action: "a21", sequence: 1 },
+      { action: "createPerson", sequence: null },
+    ]);
+  });
+});
