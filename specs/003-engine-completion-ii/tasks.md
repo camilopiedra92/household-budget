@@ -174,7 +174,7 @@ on the Lab plan, SC-003 (L-121).
 
 **Independent Test**: each bulk step on a test plan changes every selected transaction or none.
 
-- [ ] T034 [US5] Add the bulk field edits as a batch with one `groupId` in `packages/domain/src/actions/bulk.ts` (R9)
+- [x] T034 [US5] Add the bulk field edits as a batch with one `groupId` in `packages/domain/src/actions/bulk.ts` (R9)
       Cases (`bulk.test.ts`): US5-AS1 ten approved together in one operation; US5-AS2 a selection with an approved one refuses rejecting, nothing changes; US5-AS3 `bulk.cardPayment` and `bulk.payeeRename`; FR-017 clear, unclear, flag, memo, categorise, delete
 - [ ] T035 [US5] Add `duplicateTransactions` in `packages/domain/src/actions/bulk.ts`
       Cases (`bulk.test.ts`): US5-AS4 copies keep date, amount, payee, category, memo, flag, parts, cleared state (reconciled → cleared) and a loan's debt type, start approved, not imported, not matched; a transfer copied with both sides, the other side cleared in a cash account and uncleared elsewhere (L-114)

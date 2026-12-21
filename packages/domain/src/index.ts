@@ -43,3 +43,4 @@ export * from "./import/importIds.ts";
 export * from "./engine/matching.ts";
 export * from "./engine/reports.ts";
 export * from "./actions/imports.ts";
+export * from "./actions/bulk.ts";

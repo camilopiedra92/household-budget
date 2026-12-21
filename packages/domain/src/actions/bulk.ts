@@ -1,12 +1,19 @@
 import * as z from "zod";
 import { f } from "../ontology/fields.ts";
-import { isOnBudget, loanAccountTypes, type PlanState } from "../ontology/objects.ts";
+import {
+  isOnBudget,
+  loanAccountTypes,
+  type flagColors,
+  type PlanState,
+} from "../ontology/objects.ts";
+
+type FlagColor = (typeof flagColors)[number];
 import { applyChanges } from "./apply-changes.ts";
-import { defineAction, type FactChange } from "./define.ts";
+import { defineAction, type Action, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
-import { importIdsIn } from "./imports.ts";
 import { checkRef } from "./refs.ts";
-import { currentInput, importIdOf, updateTransaction } from "./transactions.ts";
+import { currentInput, deleteTransaction, importIdOf, updateTransaction } from "./transactions.ts";
+import { approveTransactions, importIdsIn, rejectTransactions } from "./imports.ts";
 
 const moveInput = z.object({
   transactionIds: z.array(f.id().schema).min(1),
@@ -135,3 +142,87 @@ export const moveTransactions = defineAction<PlanState, MoveInput>({
     return planned;
   },
 });
+
+/** One edit applied to every selected transaction (FR-017). */
+export type BulkEdit =
+  | { readonly kind: "approve" }
+  | { readonly kind: "reject"; readonly blockedAt: string }
+  | { readonly kind: "cleared"; readonly cleared: "cleared" | "uncleared" }
+  | { readonly kind: "flag"; readonly flagColor: FlagColor | null }
+  | { readonly kind: "memo"; readonly memo: string | null }
+  | { readonly kind: "category"; readonly categoryId: string | null }
+  | { readonly kind: "payee"; readonly payeeId: string | null }
+  | { readonly kind: "delete"; readonly blockedAt: string };
+
+/**
+ * One Action of a bulk edit's batch with its input, handed together to whoever runs it: the store
+ * applies each as an item of one batch, all or nothing, under one group id (R9).
+ */
+export type BulkStep = <R>(run: <I>(action: Action<PlanState, I>, input: I) => R) => R;
+const stepOf =
+  <I>(action: Action<PlanState, I>, input: I): BulkStep =>
+  (run) =>
+    run(action, input);
+
+/**
+ * The batch that applies one edit to a selection (FR-017, research R9; YNAB's [EDIT] and [MATCH]):
+ * approving and rejecting are one Action over the whole selection; every other edit is one
+ * updateTransaction or deleteTransaction per transaction, each with that Action's own rules. A
+ * deletion that already took a selected transaction, a transfer's other side, leaves it out.
+ * Refused: a payee set on several transactions (`bulk.payeeRename`), and several categorised as a
+ * card payment (`bulk.cardPayment`), which YNAB's bulk edit offers neither of.
+ */
+export function planBulkEdit(
+  state: PlanState,
+  transactionIds: readonly string[],
+  edit: BulkEdit,
+): BulkStep[] | ActionError {
+  const ids = [...new Set(transactionIds)];
+  if (edit.kind === "payee" && ids.length > 1) {
+    return { code: "bulk.payeeRename", message: "a payee is set on one transaction at a time" };
+  }
+  if (
+    edit.kind === "category" &&
+    ids.length > 1 &&
+    state.categories.find((c) => c.id === edit.categoryId)?.kind === "creditCardPayment"
+  ) {
+    return { code: "bulk.cardPayment", message: "a card payment is categorised one at a time" };
+  }
+  switch (edit.kind) {
+    case "approve":
+      return [stepOf(approveTransactions, { transactionIds: ids })];
+    case "reject":
+      return [stepOf(rejectTransactions, { transactionIds: ids, blockedAt: edit.blockedAt })];
+    case "delete": {
+      let now = state;
+      const steps: BulkStep[] = [];
+      for (const transactionId of ids) {
+        if (!now.transactions.some((t) => t.id === transactionId)) continue;
+        const input = { transactionId, blockedAt: edit.blockedAt };
+        const refused = deleteTransaction.preconditions(now, input);
+        if (refused) return refused;
+        now = applyChanges(now, deleteTransaction.apply(now, input));
+        steps.push(stepOf(deleteTransaction, input));
+      }
+      return steps;
+    }
+    case "cleared":
+      return ids.map((id) =>
+        stepOf(updateTransaction, { transactionId: id, cleared: edit.cleared }),
+      );
+    case "flag":
+      return ids.map((id) =>
+        stepOf(updateTransaction, { transactionId: id, flagColor: edit.flagColor }),
+      );
+    case "memo":
+      return ids.map((id) => stepOf(updateTransaction, { transactionId: id, memo: edit.memo }));
+    case "category":
+      return ids.map((id) =>
+        stepOf(updateTransaction, { transactionId: id, categoryId: edit.categoryId }),
+      );
+    case "payee":
+      return ids.map((id) =>
+        stepOf(updateTransaction, { transactionId: id, payeeId: edit.payeeId }),
+      );
+  }
+}

@@ -7,7 +7,7 @@ import { isoDate } from "../time/time.ts";
 import type { PlanState } from "../ontology/objects.ts";
 import { closeAccount, createAccount } from "./accounts.ts";
 import { applyChanges } from "./apply-changes.ts";
-import { moveTransactions } from "./bulk.ts";
+import { moveTransactions, planBulkEdit, type BulkStep } from "./bulk.ts";
 import { runAction, type Action } from "./define.ts";
 import { recordTransaction } from "./transactions.ts";
 
@@ -298,5 +298,110 @@ describe("moveTransactions (US4-AS6, FR-015, research R8, L-114)", () => {
       ok: false,
       error: { code: "import.duplicate" },
     });
+  });
+});
+
+/** Runs a bulk edit's steps in order, as the store's batch does: all of them, or none. */
+function edited(state: PlanState, steps: readonly BulkStep[]): PlanState | string {
+  let now = state;
+  for (const s of steps) {
+    const result = s((action, input) => runAction(action, now, input));
+    if (!result.ok) return result.error.code;
+    now = applyChanges(now, result.changes);
+  }
+  return now;
+}
+const ten = () => {
+  let state = plan();
+  for (let n = 0; n < 10; n++) {
+    state = recorded(state, { transactionId: uuid(100 + n), categoryId: food, approved: false });
+  }
+  return state;
+};
+const all = Array.from({ length: 10 }, (_, n) => uuid(100 + n));
+const planned = (
+  state: PlanState,
+  ids: readonly string[],
+  edit: Parameters<typeof planBulkEdit>[2],
+) => {
+  const steps = planBulkEdit(state, ids, edit);
+  if ("code" in steps) throw new Error(steps.message);
+  return steps;
+};
+
+describe("bulk edits, one batch sharing a group id (US5, FR-017, research R9)", () => {
+  it("approves ten together in one operation (US5-AS1)", () => {
+    const steps = planned(ten(), all, { kind: "approve" });
+    expect(steps).toHaveLength(1);
+    const after = edited(ten(), steps);
+    if (typeof after === "string") throw new Error(after);
+    expect(after.transactions.filter((t) => all.includes(t.id)).every((t) => t.approved)).toBe(
+      true,
+    );
+  });
+
+  it("refuses rejecting a selection holding an approved one, changing nothing (US5-AS2)", () => {
+    const state = recorded(ten(), { transactionId: uuid(120), categoryId: food });
+    const steps = planned(state, [...all, uuid(120)], {
+      kind: "reject",
+      blockedAt: "2026-12-20T10:00:00.000Z",
+    });
+    expect(edited(state, steps)).toBe("transaction.approved");
+  });
+
+  it("refuses renaming several payees, or categorising several as a card payment (US5-AS3)", () => {
+    const state = ten();
+    expect(planBulkEdit(state, all, { kind: "payee", payeeId: uuid(20) })).toMatchObject({
+      code: "bulk.payeeRename",
+    });
+    const card = step(state, createAccount, {
+      accountId: uuid(130),
+      name: "Card",
+      type: "creditCard",
+      transferPayeeId: uuid(131),
+      paymentCategoryId: uuid(132),
+      paymentGroupId: uuid(133),
+    });
+    expect(planBulkEdit(card, all, { kind: "category", categoryId: uuid(132) })).toMatchObject({
+      code: "bulk.cardPayment",
+    });
+    // One transaction alone may take either, as a single edit would, even selected twice.
+    expect(
+      planBulkEdit(state, [uuid(100), uuid(100)], { kind: "payee", payeeId: uuid(20) }),
+    ).not.toHaveProperty("code");
+    expect(
+      planBulkEdit(card, [uuid(100)], { kind: "category", categoryId: uuid(132) }),
+    ).not.toHaveProperty("code");
+  });
+
+  it("clears, unclears, flags, sets the memo and categorises each (FR-017)", () => {
+    const check = (edit: Parameters<typeof planBulkEdit>[2], field: string, value: unknown) => {
+      const after = edited(ten(), planned(ten(), all, edit));
+      if (typeof after === "string") throw new Error(after);
+      const picked = after.transactions.filter((t) => all.includes(t.id));
+      expect(picked.map((t) => (t as Record<string, unknown>)[field])).toEqual(
+        all.map(() => value),
+      );
+    };
+    check({ kind: "cleared", cleared: "cleared" }, "cleared", "cleared");
+    check({ kind: "cleared", cleared: "uncleared" }, "cleared", "uncleared");
+    check({ kind: "flag", flagColor: "red" }, "flagColor", "red");
+    check({ kind: "memo", memo: "Groceries" }, "memo", "Groceries");
+    check({ kind: "category", categoryId: null }, "categoryId", null);
+  });
+
+  it("deletes each, a transfer's two sides selected together deleted once (FR-017)", () => {
+    const state = recorded(ten(), {
+      transactionId: uuid(121),
+      transferAccountId: savings,
+      transferTransactionId: uuid(122),
+    });
+    const ids = [...all, uuid(121), uuid(122)];
+    const after = edited(
+      state,
+      planned(state, ids, { kind: "delete", blockedAt: "2026-12-20T10:00:00.000Z" }),
+    );
+    if (typeof after === "string") throw new Error(after);
+    expect(after.transactions.filter((t) => ids.includes(t.id))).toEqual([]);
   });
 });

@@ -23,6 +23,8 @@ export interface Envelope {
   /** Set by the server from the authenticated caller, never taken from a client. */
   readonly actor: string;
   readonly input: unknown;
+  /** Shared by every Action of one bulk step, so they undo as one (research R9, R10). */
+  readonly groupId?: string;
 }
 
 /** A fact change as applied, with the full prior row of anything updated or deleted (FR-021). */
@@ -190,6 +192,7 @@ async function applyOne<S, I>(
     input: envelope.input,
     changes: applied,
     appliedAt: new Date().toISOString(),
+    groupId: envelope.groupId ?? null,
   });
   return { ok: true, operationId: envelope.operationId, changes: applied };
 }
