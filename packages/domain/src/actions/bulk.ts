@@ -228,9 +228,23 @@ export function planBulkEdit(
         }),
       ];
     case "delete": {
+      for (const id of ids) {
+        const missing = checkRef(state.transactions, id, state.plan.id, "Transaction");
+        if (missing) return missing;
+      }
+      // A split's part pair is deleted through its split: splits and whole entries go first, so
+      // a selection holding both gives one result whatever its order (review F1).
+      const partPairs = new Set(
+        state.subtransactions.flatMap((p) => p.transferTransactionId ?? []),
+      );
+      const ordered = [
+        ...ids.filter((id) => !partPairs.has(id)),
+        ...ids.filter((id) => partPairs.has(id)),
+      ];
       let now = state;
       const steps: BulkStep[] = [];
-      for (const transactionId of ids) {
+      for (const transactionId of ordered) {
+        // Taken already by an earlier deletion in this step: a transfer's other side.
         if (!now.transactions.some((t) => t.id === transactionId)) continue;
         const input = { transactionId, blockedAt: edit.blockedAt };
         const refused = deleteTransaction.preconditions(now, input);

@@ -419,6 +419,36 @@ describe("bulk edits, one batch sharing a group id (US5, FR-017, research R9)", 
     expect(edited(state, refused)).toBe("transfer.self");
   });
 
+  it("deletes a split with its part's pair in either order, and refuses an unknown id (review F1, F2)", () => {
+    const state = recorded(ten(), {
+      transactionId: uuid(125),
+      amount: -3_000,
+      subtransactions: [
+        { subtransactionId: uuid(126), amount: -1_000, categoryId: food },
+        {
+          subtransactionId: uuid(127),
+          amount: -2_000,
+          transferAccountId: savings,
+          transferTransactionId: uuid(128),
+        },
+      ],
+    });
+    const blockedAt = "2026-12-20T10:00:00.000Z";
+    for (const ids of [
+      [uuid(125), uuid(128)],
+      [uuid(128), uuid(125)],
+    ]) {
+      const after = edited(state, planned(state, ids, { kind: "delete", blockedAt }));
+      if (typeof after === "string") throw new Error(after);
+      expect(after.transactions.filter((t) => ids.includes(t.id))).toEqual([]);
+    }
+    expect(
+      planBulkEdit(state, [uuid(100), uuid(129)], { kind: "delete", blockedAt }),
+    ).toMatchObject({
+      code: "ref.missing",
+    });
+  });
+
   it("deletes each, a transfer's two sides selected together deleted once (FR-017)", () => {
     const state = recorded(ten(), {
       transactionId: uuid(121),
