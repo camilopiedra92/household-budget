@@ -95,7 +95,7 @@ quickstart.md states.
       Cases (`imports.test.ts`): US1-AS7 hand match whatever dates and amounts, keeping the bank's amount; refusals `match.account`, `match.taken`, `match.notImported`; US1-AS6 unmatch restores both sides as when matched; FR-005 a hand match keeps the entered one's cleared state and approval (L-107); unmatch restores the live row's prior amount, cleared state and approval even where edited since, keeping its memo edit (L-107); `match.partnerUnknown` without a MatchedPartner
 - [x] T014 [US1] Add `approveTransactions` and `rejectTransactions` in `packages/domain/src/actions/imports.ts`
       Cases (`imports.test.ts`): US1-AS8 rejecting removes and blocks the id, a later import of it creates nothing; US1-AS9 approving one side of a transfer approves both; `transaction.approved` when rejecting an approved one; EC:a matched transaction deleted keeps its id blocked
-- [ ] T015 [US1] Store integration for imports in `packages/store/src/actions.integration.test.ts`
+- [x] T015 [US1] Store integration for imports in `packages/store/src/actions.integration.test.ts`
       Cases: an import, match and unmatch round-trip through the store with BlockedImportId and MatchedPartner rows; a batch with a duplicate id inside it applies all-or-nothing
 - [ ] T016 [US1] Compare imports with YNAB in the Lab: the same synthetic bank file and API batch imported in the Lab plan and in a test plan, diffed field by field, in `packages/ynab-lab/src/scenarios.ts` (a recipe) and `packages/ynab-migration/src/reconcile.ts` (the diff)
       Cases (`reconcile.test.ts`): SC-002 date, amount, payee, category, memo, cleared, approved, flag, import id, imported payee names and match equal; a differing field is reported by name
