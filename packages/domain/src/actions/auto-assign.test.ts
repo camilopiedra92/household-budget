@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
+import { monthFigures } from "../engine/monthFigures.ts";
 import { stateOf } from "../engine/state.ts";
 import { money } from "../money/money.ts";
 import type { PlanState } from "../ontology/objects.ts";
 import { yearMonth } from "../time/time.ts";
 import { applyChanges } from "./apply-changes.ts";
-import { applyAutoAssign, undoAutoAssign } from "./auto-assign.ts";
+import { applyAutoAssign, planReset, undoAutoAssign } from "./auto-assign.ts";
 import { assign } from "./assignments.ts";
 import { runAction, type ActionResult } from "./define.ts";
 
@@ -327,5 +328,107 @@ describe("applyAutoAssign and undoAutoAssign (T028, FR-015, research R7)", () =>
         error: { code: "input.invalid" },
       });
     });
+  });
+});
+
+describe("planReset (US7-AS4, FR-020, research R11)", () => {
+  const g = uuid(11);
+  const h = uuid(12);
+  const o = uuid(13);
+  const december = yearMonth("2026-12");
+
+  /**
+   * December, the 12th: G 600 assigned, 200 spent; H 100 carried from November; O overspent by
+   * 40 in cash; the card's payment category holds 30. G has 50 in January, H 70 in February.
+   */
+  function plan(): PlanState {
+    const facts = planFacts("2026-11")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .categoryNamed(g)
+      .categoryNamed(h)
+      .categoryNamed(o)
+      .transaction("checking", "2026-11-01", 2_000_000, "rta")
+      .assign(h, "2026-11", 100_000)
+      .assign(g, "2026-12", 600_000)
+      .assign("pay-card", "2026-12", 30_000)
+      .transaction("checking", "2026-12-05", -200_000, g)
+      .transaction("checking", "2026-12-06", -40_000, o)
+      .assign(g, "2027-01", 50_000)
+      .assign(h, "2027-02", 70_000)
+      .build();
+    return stateOf(facts, "2026-12-12");
+  }
+  const reset = {
+    groupId: uuid(200),
+    movementIds: [201, 202, 203, 204, 205].map(uuid),
+    createdAt,
+  };
+  const assigned = (s: PlanState, month: string) =>
+    Object.fromEntries(
+      s.assignments.filter((x) => x.month === month).map((x) => [x.categoryId, x.amount]),
+    );
+  const figures = (s: PlanState) =>
+    monthFigures(s, s.today).months.find((m) => m.month === december);
+
+  it("empties every future month, then sends this month's available back, the card's kept (US7-AS4)", () => {
+    const after = applied(plan(), runAction(planReset, plan(), reset));
+    expect(assigned(after, "2027-02")).toEqual({});
+    expect(assigned(after, "2027-01")).toEqual({});
+    // G keeps what it spent, H gives back its carry-over, O's overspending is covered.
+    expect(assigned(after, "2026-12")).toEqual({
+      [g]: 200_000,
+      [h]: -100_000,
+      [o]: 40_000,
+      "pay-card": 30_000,
+    });
+    const month = figures(after);
+    for (const id of [g, h, o]) expect(month?.categories.get(id)?.available).toBe(0);
+    expect(month?.categories.get("pay-card")?.available).toBe(30_000);
+    // Ready to Assign holds the cash, less what the card's payment category keeps.
+    expect(month?.readyToAssign).toBe(2_000_000 - 240_000 - 30_000);
+  });
+
+  it("records the reset as one group, each movement in its own month (research R11)", () => {
+    const after = applied(plan(), runAction(planReset, plan(), reset));
+    expect(after.moneyMovementGroups).toEqual([
+      expect.objectContaining({ id: uuid(200), month: december }),
+    ]);
+    expect(
+      after.moneyMovements.map((m) => [m.month, m.toCategoryId ?? m.fromCategoryId, m.source]),
+    ).toEqual([
+      ["2027-02", h, "auto_assign_reset"],
+      ["2027-01", g, "auto_assign_reset"],
+      ["2026-12", g, "auto_assign_set_to_zero"],
+      ["2026-12", h, "auto_assign_set_to_zero"],
+      ["2026-12", o, "auto_assign_set_to_zero"],
+    ]);
+  });
+
+  it("is undone as one step, in every month it touched", () => {
+    const after = applied(plan(), runAction(planReset, plan(), reset));
+    const undone = applied(
+      after,
+      runAction(undoAutoAssign, after, {
+        groupId: uuid(200),
+        newGroupId: uuid(300),
+        movementIds: [301, 302, 303, 304, 305].map(uuid),
+        createdAt,
+      }),
+    );
+    for (const month of ["2026-12", "2027-01", "2027-02"]) {
+      expect(assigned(undone, month)).toEqual(assigned(plan(), month));
+    }
+  });
+
+  it("refuses a plan with nothing to reset, and too few movement ids", () => {
+    const after = applied(plan(), runAction(planReset, plan(), reset));
+    expect(runAction(planReset, after, { ...reset, groupId: uuid(400) })).toMatchObject({
+      ok: false,
+      error: { code: "autoAssign.empty" },
+    });
+    expect(
+      runAction(planReset, plan(), { ...reset, movementIds: reset.movementIds.slice(0, 4) }),
+    ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
   });
 });

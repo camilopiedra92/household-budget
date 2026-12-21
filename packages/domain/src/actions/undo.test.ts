@@ -17,7 +17,7 @@ import {
   setLoanTerms,
   updateAccount,
 } from "./accounts.ts";
-import { applyAutoAssign, undoAutoAssign } from "./auto-assign.ts";
+import { applyAutoAssign, planReset, undoAutoAssign } from "./auto-assign.ts";
 import { moveTransactions, duplicateTransactions } from "./bulk.ts";
 import {
   createCategory,
@@ -649,6 +649,11 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
     movementIds: [id(96), id(97)],
     createdAt: at,
   });
+  step(planReset, {
+    groupId: id(300),
+    movementIds: Array.from({ length: 40 }, (_, n) => id(301 + n)),
+    createdAt: at,
+  });
   step(assign, { categoryId: gone, month, amount: amount(), movementId: id(98), movedAt: at });
   step(deleteCategory, {
     categoryId: gone,
@@ -819,7 +824,7 @@ const asSets = (state: UndoState) =>
   );
 
 /** Auto-assign's undo records reversing movements in a new group (register YR-60, YR-72). */
-const reversedByMovements = new Set(["applyAutoAssign", "undoAutoAssign"]);
+const reversedByMovements = new Set(["applyAutoAssign", "undoAutoAssign", "planReset"]);
 const movementHistory = ["moneyMovements", "moneyMovementGroups"] as const;
 
 /**
@@ -852,8 +857,8 @@ function expectFacts(
 }
 
 let fresh = 900_000;
-/** Ids for what a reversal records anew: an auto-assign's undo, its group then its movements. */
-const freshIds = () => Array.from({ length: 4 }, () => uuid((fresh += 1)));
+/** Ids for what a reversal records anew: an auto-assign's or a reset's undo, its group then its movements. */
+const freshIds = () => Array.from({ length: 41 }, () => uuid((fresh += 1)));
 
 /** Undoes the step, back to the facts before it, then redoes it, to the facts after it (SC-004). */
 function undoThenRedo(step: Step): void {

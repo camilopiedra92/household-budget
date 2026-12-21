@@ -468,8 +468,10 @@ approval state equals YNAB's. Check that re-sending any already imported transac
 - Renaming rules never rename past transactions: they apply only to later imports ([RENAME]).
 - Closing a card that holds debt: the adjustment's effect on the card's payment category is settled in
   the Lab, as [CLOSE] states only a positive balance.
-- A Plan Reset in a month with cash overspending: the overspending stays, as YNAB's web steps treat
-  overspending as a second reset.
+- A Plan Reset in a month with cash overspending: the reset covers it, as YNAB's "Reset Available
+  Amounts" sets every category's available to zero and leaves Ready to Assign holding the cash
+  ([FRESH]; client `SetAvailableAmountToZero`). Corrected during T045: the earlier reading, that the
+  overspending stays, had no source.
 - Undo of a step whose facts another member has since changed: refused (User Story 6).
 - Net Worth with a future-dated transaction, or a closed account: whether they count is settled in the
   Lab, as [NW] is silent.

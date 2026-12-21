@@ -8,7 +8,7 @@ import {
 import { add, neg, ZERO, type Money } from "../money/money.ts";
 import { f } from "../ontology/fields.ts";
 import type { PlanState, RowOf } from "../ontology/objects.ts";
-import type { YearMonth } from "../time/time.ts";
+import { addMonths, monthOf, type YearMonth } from "../time/time.ts";
 import { checkAssignable, movementRow, setAssignment } from "./assignments.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
@@ -80,13 +80,25 @@ function checkScope(state: PlanState, scope: ApplyInput["scope"]): ActionError |
   return null;
 }
 
-/** One group of movements for a set of assignment changes in a month (FR-015). */
+/** One assignment change an auto-assign records as a movement. */
+interface Move {
+  readonly categoryId: string;
+  readonly month: YearMonth;
+  readonly delta: Money;
+  readonly id: string;
+  readonly source: Source;
+}
+
+/**
+ * One group of movements for a set of assignment changes (FR-015), headed by `month`; a Plan
+ * Reset's moves span several months, each recorded in its own.
+ */
 function groupChanges(
   state: PlanState,
   month: YearMonth,
   groupId: string,
   createdAt: string,
-  moves: readonly { categoryId: string; delta: Money; id: string; source: Source }[],
+  moves: readonly Move[],
 ): FactChange[] {
   const changes: FactChange[] = [
     {
@@ -102,24 +114,30 @@ function groupChanges(
       },
     },
   ];
-  const assigned = new Map<string, Money>();
+  // One category's assigned amount in one month, after the moves so far.
+  const assigned = new Map<string, { categoryId: string; month: YearMonth; amount: Money }>();
+  const cell = (move: Move) => `${move.categoryId} ${move.month}`;
   for (const move of moves) {
     const prior =
-      assigned.get(move.categoryId) ??
-      state.assignments.find((x) => x.categoryId === move.categoryId && x.month === month)
+      assigned.get(cell(move))?.amount ??
+      state.assignments.find((x) => x.categoryId === move.categoryId && x.month === move.month)
         ?.amount ??
       ZERO;
-    assigned.set(move.categoryId, add(prior, move.delta, `category ${move.categoryId}`));
+    assigned.set(cell(move), {
+      categoryId: move.categoryId,
+      month: move.month,
+      amount: add(prior, move.delta, `category ${move.categoryId}`),
+    });
   }
-  for (const [categoryId, amount] of assigned) {
-    const change = setAssignment(state, categoryId, month, amount);
+  for (const { categoryId, month: at, amount } of assigned.values()) {
+    const change = setAssignment(state, categoryId, at, amount);
     if (change !== null) changes.push(change);
   }
   for (const move of moves) {
     changes.push(
       movementRow(state, {
         id: move.id,
-        month,
+        month: move.month,
         fromCategoryId: move.delta > 0 ? null : move.categoryId,
         toCategoryId: move.delta > 0 ? move.categoryId : null,
         amount: move.delta > 0 ? move.delta : neg(move.delta),
@@ -127,11 +145,12 @@ function groupChanges(
         source: move.source,
         groupId,
         performedBy: state.actor,
-        assignedAfter: assigned.get(move.categoryId) ?? null,
+        assignedAfter: assigned.get(cell(move))?.amount ?? null,
       }),
     );
   }
-  return [...changes, ...openThrough(state, month)];
+  const furthest = moves.reduce((last, m) => (m.month > last ? m.month : last), month);
+  return [...changes, ...openThrough(state, furthest)];
 }
 
 /**
@@ -164,6 +183,7 @@ export const applyAutoAssign = defineAction<PlanState, ApplyInput>({
       input.createdAt,
       proposalOf(state, input).changes.map((change, index) => ({
         categoryId: change.categoryId,
+        month: input.month,
         delta: change.delta,
         id: idAt(input.movementIds, index),
         source: sourceOf[input.option],
@@ -254,10 +274,74 @@ export const undoAutoAssign = defineAction<PlanState, UndoInput>({
       input.createdAt,
       group.map((m, index) => ({
         categoryId: categoryOf(m),
+        month: m.month,
         delta: neg(deltaOf(m)),
         id: idAt(input.movementIds, index),
         source: m.source,
       })),
     );
   },
+});
+
+const resetInput = z.object({
+  /** Client-generated ids: the group, and one movement per category and month the reset changes. */
+  groupId: f.id().schema,
+  movementIds: z.array(f.id().schema),
+  createdAt: f.timestamp().schema,
+});
+type ResetInput = z.infer<typeof resetInput>;
+
+/**
+ * A Plan Reset's moves, as YNAB's web steps make them ([FRESH], research R11): "Reset Assigned
+ * Amounts" in each future month from the furthest back, then "Reset Available Amounts" in this
+ * month, which sends back what is left, carry-over included, and covers overspending (client
+ * `SetAvailableAmountToZero`, `wrapper.pretty.js:188929`; the article: Ready to Assign then holds
+ * the cash). Card payment categories keep their money, as [FRESH] states for iOS.
+ */
+function resetMoves(state: PlanState): Omit<Move, "id">[] {
+  const now = monthOf(state.today);
+  const steps: [YearMonth, AutoAssignOption][] = [];
+  for (let m = state.plan.lastMonth; m > now; m = addMonths(m, -1))
+    steps.push([m, "resetAssigned"]);
+  steps.push([now, "resetAvailable"]);
+  const cards = new Set(
+    state.categories.filter((c) => c.kind === "creditCardPayment").map((c) => c.id),
+  );
+  return steps.flatMap(([month, option]) =>
+    autoAssignProposal(state, state.today, month, option, { kind: "month" })
+      .changes.filter((change) => !cards.has(change.categoryId))
+      .map((change) => ({
+        categoryId: change.categoryId,
+        month,
+        delta: change.delta,
+        source: sourceOf[option],
+      })),
+  );
+}
+
+/**
+ * Plan Reset (US7-AS4, FR-020): every future month's assignments and this month's available back
+ * to Ready to Assign, as one group that undo takes back whole. Cites
+ * https://support.ynab.com/en_us/plan-resets-and-fresh-starts-HkXYR_c0q and register YR-76.
+ */
+export const planReset = defineAction<PlanState, ResetInput>({
+  name: "planReset",
+  input: resetInput,
+  preconditions: (state, input) => {
+    const moves = resetMoves(state);
+    if (moves.length === 0) {
+      return { code: "autoAssign.empty", message: "the plan has nothing to reset" };
+    }
+    return input.movementIds.length < moves.length
+      ? invalid(`${String(moves.length)} movement ids are needed`)
+      : null;
+  },
+  apply: (state, input) =>
+    groupChanges(
+      state,
+      monthOf(state.today),
+      input.groupId,
+      input.createdAt,
+      resetMoves(state).map((move, index) => ({ ...move, id: idAt(input.movementIds, index) })),
+    ),
 });
