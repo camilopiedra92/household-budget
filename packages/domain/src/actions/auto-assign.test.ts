@@ -421,6 +421,48 @@ describe("planReset (US7-AS4, FR-020, research R11)", () => {
     }
   });
 
+  it("covers credit overspending and sends back what that put in the card's payment, as the second web reset does", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .categoryNamed(g)
+      .transaction("checking", "2026-12-01", 1_000_000, "rta")
+      .assign("pay-card", "2026-12", 30_000)
+      .transaction("card", "2026-12-07", -50_000, g)
+      .build();
+    const before = stateOf(facts, "2026-12-12");
+    const after = applied(before, runAction(planReset, before, reset));
+    const month = figures(after);
+    expect(month?.categories.get(g)?.available).toBe(0);
+    // The card's payment keeps its own 30, and only that ([FRESH]: web step 5, iOS rule).
+    expect(month?.categories.get("pay-card")?.available).toBe(30_000);
+    expect(month?.readyToAssign).toBe(figures(before)?.readyToAssign);
+    expect(assigned(after, "2026-12")).toEqual({ [g]: 50_000, "pay-card": -20_000 });
+  });
+
+  it("leaves a hidden category's money, as the web app's month-wide resets do (spec 002)", () => {
+    const hidden = uuid(14);
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .categoryNamed(g)
+      .categoryNamed(hidden)
+      .transaction("checking", "2026-12-01", 1_000_000, "rta")
+      .assign(g, "2026-12", 10_000)
+      .assign(hidden, "2026-12", 50_000)
+      .assign(hidden, "2027-01", 70_000)
+      .build();
+    const before = stateOf(
+      {
+        ...facts,
+        categories: facts.categories.map((c) => (c.id === hidden ? { ...c, hidden: true } : c)),
+      },
+      "2026-12-12",
+    );
+    const after = applied(before, runAction(planReset, before, reset));
+    expect(assigned(after, "2026-12")).toEqual({ [hidden]: 50_000 });
+    expect(assigned(after, "2027-01")).toEqual({ [hidden]: 70_000 });
+  });
+
   it("refuses a plan with nothing to reset, and too few movement ids", () => {
     const after = applied(plan(), runAction(planReset, plan(), reset));
     expect(runAction(planReset, after, { ...reset, groupId: uuid(400) })).toMatchObject({

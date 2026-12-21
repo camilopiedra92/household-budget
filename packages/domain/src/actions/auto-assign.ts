@@ -5,10 +5,12 @@ import {
   autoAssignProposal,
   type AutoAssignOption,
 } from "../engine/autoAssign.ts";
-import { add, neg, ZERO, type Money } from "../money/money.ts";
+import { add, neg, sub, ZERO, type Money } from "../money/money.ts";
 import { f } from "../ontology/fields.ts";
 import type { PlanState, RowOf } from "../ontology/objects.ts";
 import { addMonths, monthOf, type YearMonth } from "../time/time.ts";
+import { monthFigures } from "../engine/monthFigures.ts";
+import { applyChanges } from "./apply-changes.ts";
 import { checkAssignable, movementRow, setAssignment } from "./assignments.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
@@ -296,18 +298,16 @@ type ResetInput = z.infer<typeof resetInput>;
  * Amounts" in each future month from the furthest back, then "Reset Available Amounts" in this
  * month, which sends back what is left, carry-over included, and covers overspending (client
  * `SetAvailableAmountToZero`, `wrapper.pretty.js:188929`; the article: Ready to Assign then holds
- * the cash). Card payment categories keep their money, as [FRESH] states for iOS.
+ * the cash). Covering credit overspending funds a card's payment category; the article's second
+ * "Reset Available Amounts" sends that back. Card payment categories otherwise keep their money,
+ * as [FRESH] states for iOS. Hidden categories keep theirs, as the month-wide resets skip them.
  */
 function resetMoves(state: PlanState): Omit<Move, "id">[] {
   const now = monthOf(state.today);
-  const steps: [YearMonth, AutoAssignOption][] = [];
-  for (let m = state.plan.lastMonth; m > now; m = addMonths(m, -1))
-    steps.push([m, "resetAssigned"]);
-  steps.push([now, "resetAvailable"]);
   const cards = new Set(
     state.categories.filter((c) => c.kind === "creditCardPayment").map((c) => c.id),
   );
-  return steps.flatMap(([month, option]) =>
+  const proposed = (month: YearMonth, option: AutoAssignOption) =>
     autoAssignProposal(state, state.today, month, option, { kind: "month" })
       .changes.filter((change) => !cards.has(change.categoryId))
       .map((change) => ({
@@ -315,8 +315,39 @@ function resetMoves(state: PlanState): Omit<Move, "id">[] {
         month,
         delta: change.delta,
         source: sourceOf[option],
-      })),
+      }));
+  const moves: Omit<Move, "id">[] = [];
+  for (let m = state.plan.lastMonth; m > now; m = addMonths(m, -1)) {
+    moves.push(...proposed(m, "resetAssigned"));
+  }
+  const thisMonth = proposed(now, "resetAvailable");
+  moves.push(...thisMonth);
+  // What the first pass put in each card's payment category, from the figures it leaves.
+  const available = (s: PlanState) =>
+    monthFigures(s, s.today).months.find((m) => m.month === now)?.categories;
+  const before = available(state);
+  const covered = applyChanges(
+    state,
+    groupChanges(
+      state,
+      now,
+      "reset",
+      "",
+      thisMonth.map((move, index) => ({ ...move, id: String(index) })),
+    ),
   );
+  const after = available(covered);
+  for (const id of cards) {
+    const rise = sub(
+      after?.get(id)?.available ?? ZERO,
+      before?.get(id)?.available ?? ZERO,
+      "card payment",
+    );
+    if (rise > 0) {
+      moves.push({ categoryId: id, month: now, delta: neg(rise), source: sourceOf.resetAvailable });
+    }
+  }
+  return moves;
 }
 
 /**
