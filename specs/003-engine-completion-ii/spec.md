@@ -367,16 +367,18 @@ archived real plan.
 **Acceptance Scenarios**:
 
 1. **Given** a plan with history, **When** a Fresh Start runs, **Then** the new plan holds:
-   - the open accounts, each with a 0.00 Starting Balance dated today;
-   - the categories and groups;
+   - every account, closed ones still closed, and for each open one a 0.00 Starting Balance dated today,
+     cleared (Lab L-116);
+   - the categories and groups, hidden ones hidden;
    - the targets;
    - the schedules;
    - expected income;
-   - the account and category notes ([FRESH] carries notes; which ones: hypothesis L-116);
-   - the payees.
-     It holds no transactions and no assignments. It cannot be backdated ([FRESH]).
-2. **Given** a Fresh Start, **When** it completes, **Then** the old plan is renamed "<name> Archived on
-   YYYY MM DD" (hypothesis L-116), and stays fully usable ([FRESH]).
+   - the account and category notes, loan terms and renaming rules (L-116);
+   - the payees, with no history for auto-categorisation to learn from (L-116).
+     It holds no other transactions and no assignments, under the name the person gives, and every
+     record in it is new. It cannot be backdated ([FRESH]).
+2. **Given** a Fresh Start, **When** it completes, **Then** the old plan keeps its identity, is renamed
+   "<name> (Archived on YYYY-MM-DD)" (L-116), and stays fully usable ([FRESH]).
 3. **Given** a plan, **When** a copy of it is asked for, **Then** there is none: YNAB offers none
    ([FRESH]: "Can I copy or duplicate my entire plan in YNAB? No."), and Fresh Start is the way.
 4. **Given** a current month with 400 of unspent assigned money and assignments in future months, **When**
@@ -655,16 +657,15 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     Undoing a rejection or a deletion restores the transaction and lifts its import id's block. Fresh
     Start, membership changes and the migration's writes are not undoable, as no YNAB undo reaches them
     ([UNDO]; [FRESH] offers no rollback).
-- **FR-019**: Fresh Start MUST:
-  - create a plan with the old plan's settings, flag names and members, its open accounts (each with a
-    0.00 Starting Balance dated today), groups and categories (hidden ones hidden), targets, schedules,
-    expected income from the Fresh Start month on, account and category notes (not month notes),
-    payees (with their hidden and renaming states) and renaming rules; closed accounts, their schedules
-    and a closed card's payment category are not carried (closed accounts, members, rules and which notes:
-    hypotheses L-116);
-  - create no transactions or assignments;
-  - rename the old plan "<name> Archived on YYYY MM DD" (the archived real plan's export name;
-    hypothesis L-116), leaving it usable.
+- **FR-019**: Fresh Start MUST (Lab L-116, observed 2026-12-21, unless marked):
+  - create a plan, under the name the person gives, with new identities for everything in it, holding
+    the old plan's settings, every account (closed ones closed, loan terms kept), a 0.00 Starting Balance
+    dated today and cleared for each open account (to Ready to Assign on a budget account), groups and
+    categories (hidden ones hidden, card payment categories included), targets, schedules (a closed
+    account's too), account and category notes, payees and their renaming rules; flag names, expected
+    income and members are carried too ([FRESH]; the Lab plan had none to observe);
+  - create no other transactions and no assignments;
+  - rename the old plan "<name> (Archived on YYYY-MM-DD)", which keeps its identity and stays usable.
     It MUST NOT be backdated. ([FRESH])
 - **FR-020**: Plan Reset MUST return the current month's unspent assigned money and every future
   assignment to Ready to Assign, leaving card payment categories' money in place ([FRESH]).

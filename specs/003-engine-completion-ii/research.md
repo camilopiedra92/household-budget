@@ -302,12 +302,14 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
 ## R11. Fresh Start and Plan Reset
 
 - **Decision**:
-  - **`freshStart`**: its input carries every new id (constitution V). It creates a plan with the old
-    plan's settings, open accounts (each with a 0.00 Starting Balance dated today, cleared), groups,
-    categories, targets, schedules, expected income, notes and payees, as R15 lists. Renaming rules,
-    members, which notes, and leaving closed accounts out: **hypothesis**, Lab L-116.
-  - It renames the old plan "<name> Archived on YYYY MM DD", the archived real plan's export name. The
-    format is a **hypothesis**: Lab L-116 reads the plan name itself.
+  - **`freshStart`**: its input carries every new id (constitution V) and the name the person gives.
+    It creates a plan with the old plan's settings, every account (closed ones closed, loan terms kept),
+    a 0.00 Starting Balance dated today and cleared for each open account, groups, categories with
+    their hidden state, targets, schedules (a closed account's included), expected income, account and
+    category notes, payees and their renaming rules, as R15 lists. **Settled** by Lab L-116
+    (2026-12-21); members, flag names and expected income rest on [FRESH], the Lab having none.
+  - It renames the old plan "<name> (Archived on YYYY-MM-DD)", which keeps its identity. **Settled**
+    by L-116; YNAB's own archives of the real plans carry the same form.
   - **`planReset`** runs `resetAssigned` from the furthest month back, then `resetAvailable` on the
     current month. Both options already exist in auto-assign (YR-59). It runs as one group, leaving
     card payment categories' money ([FRESH], iOS rule). **Settled** by the article.
@@ -436,8 +438,8 @@ feature's PR opens and linked from `CLAUDE.md`.
 - **Undo scope**: every Action a person takes, except Fresh Start, membership changes and the
   migration's writes. Undoing an import removes what it created and reverses its merges without
   blocking ids: an undo is not a rejection.
-- **Fresh Start carries**: settings, flag names, members, open accounts, groups and categories with
-  their hidden state, targets, schedules, expected income, notes, payees and renaming rules; closed
-  accounts are not carried. Notes are carried ([FRESH]); that they are the account and category notes, not month notes, and
-  members, rules and closed accounts are **hypotheses**, Lab L-116.
-- **Archive name** interim: "<name> Archived on YYYY MM DD", from the archived real plan's export name.
+- **Fresh Start carries**: settings, flag names, members, every account (closed ones closed), groups and
+  categories with their hidden state, targets, schedules, expected income, account and category notes,
+  payees and renaming rules, under new ids (Lab L-116, 2026-12-21; members, flag names and expected
+  income from [FRESH]).
+- **Archive name**: "<name> (Archived on YYYY-MM-DD)" (Lab L-116).

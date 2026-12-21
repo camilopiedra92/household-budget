@@ -67,7 +67,7 @@ built. Writes go only to the Lab plan.
 - [x] T004 Add recipes L-106 to L-121 as typed data in `packages/ynab-lab/src/scenarios.ts`, each with its steps, readings and `pending` verdict; a recipe the public API cannot perform records its web-app steps. L-116 (Fresh Start) is marked as needing the owner's approval at the moment it runs
       Cases (`scenarios.test.ts`): every new recipe has an id, a question naming its research row, and readings; none names a plan other than the Lab's; amounts are synthetic; L-116 carries the approval flag
 - [x] T005 Run the API-performable recipes (L-117's API import, L-106's matches through `import_id`) with the owner's token from `local-data/.env`, never printed
-- [ ] T006 Run the web-app recipes in the Lab plan through the browser, read every reading back, and record each verdict in docs/ynab-reference.md (synthetic numbers only). Where a verdict differs from its hypothesis, correct the spec's scenario, research.md and the data model in the same commit, citing the Lab id. L-116 runs only with the owner's explicit approval at that moment; without it, it is recorded pending with that reason. A case YNAB cannot be made to show is recorded untested, with the reason
+- [x] T006 Run the web-app recipes in the Lab plan through the browser, read every reading back, and record each verdict in docs/ynab-reference.md (synthetic numbers only). Where a verdict differs from its hypothesis, correct the spec's scenario, research.md and the data model in the same commit, citing the Lab id. L-116 runs only with the owner's explicit approval at that moment; without it, it is recorded pending with that reason. A case YNAB cannot be made to show is recorded untested, with the reason
 
 ---
 
@@ -211,7 +211,7 @@ on the Lab plan, SC-003 (L-121).
 **Independent Test**: on a test plan, the new and archived plans hold what FR-019 lists.
 
 - [ ] T044 [US7] Add `freshStart` in `packages/domain/src/actions/plan.ts` (R11)
-      Cases (`plan.test.ts`): US7-AS1 the carried list (open accounts at 0.00 Starting Balance dated today, groups and categories with hidden state, targets, schedules, expected income from that month on, account and category notes, payees with hidden and renaming states, rules, settings, flag names, members); closed accounts, their schedules and payment categories not carried; no transactions or assignments; US7-AS2 old plan renamed "<name> Archived on YYYY MM DD" (L-116); US7-AS3 no plan copy exists
+      Cases (`plan.test.ts`): US7-AS1 the carried list (every account, closed ones closed, a 0.00 cleared Starting Balance dated today for each open one, groups and categories with hidden state, targets, schedules a closed account's included, account and category notes, loan terms, payees and their renaming rules, settings, flag names, expected income, members), all under new ids and the given name; no other transactions and no assignments; US7-AS2 old plan keeps its id, renamed "<name> (Archived on YYYY-MM-DD)" (L-116); US7-AS3 no plan copy exists
 - [ ] T045 [US7] Add `planReset` in `packages/domain/src/actions/plan.ts`
       Cases (`plan.test.ts`): US7-AS4 resetAssigned from the furthest month back, then resetAvailable on the current month, card payment categories kept; EC:cash overspending stays
 - [ ] T046 Close US7 with review

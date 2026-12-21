@@ -2728,7 +2728,18 @@ export const webRecipes: readonly WebRecipe[] = [
     readings: ["archive name", "accounts", "categories", "notes", "rules", "members"],
     hypothesis:
       "FR-019: the old plan renamed '<name> Archived on YYYY MM DD'; the new plan carries open accounts at 0.00, categories with their hidden state, targets, schedules, account and category notes, payees, rules and members; closed accounts not carried",
-    expected: "pending",
+    expected: {
+      "archive name":
+        "the old plan, same id, renamed 'YNAB_V2 Lab (Archived on 2026-12-21)'; the new plan's name is typed by the person",
+      accounts:
+        "all 22 carried with new ids, the 7 closed still closed; 15 Starting Balance entries of 0.00, cleared, approved, dated today, one per open account, budget ones to Ready to Assign; loan terms kept",
+      categories:
+        "141 categories in 7 groups, new ids; L-120 W still hidden; targets and the category note kept; nothing assigned",
+      notes: "Lab Checking's account note and Lab Card A's category note carried",
+      rules:
+        "renaming rules carried (L-108 Alpha IS 'LAB108 SHOP'); payees carried with no transactions behind them; the 4 schedules carried, Lab Closed 100's included",
+      members: "not observed: the Lab plan has no members",
+    },
     ownerApproval:
       "Fresh Start archives the Lab plan and creates a new one: the plan every other recipe uses changes for good",
   },
