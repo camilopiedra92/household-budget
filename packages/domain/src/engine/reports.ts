@@ -1,5 +1,6 @@
 import type { ActionError } from "../actions/errors.ts";
-import { sum, type Money } from "../money/money.ts";
+import { allocate } from "../money/allocate.ts";
+import { money, neg, sum, type Money } from "../money/money.ts";
 import { stepOf } from "../money/precision.ts";
 import { roundHalfAwayToStep } from "../money/rounding.ts";
 import { categoryFlows } from "./activity.ts";
@@ -267,5 +268,113 @@ function groupedLines(
 function monthsOf(range: MonthRange): YearMonth[] {
   return Array.from({ length: monthsBetween(range.from, range.to) + 1 }, (_, i) =>
     addMonths(range.from, i),
+  );
+}
+
+export interface SpendingLine extends ReportLine {
+  readonly groupId: string | null;
+  /** Hundredths of a percent of the spending total; the lines' shares sum to 10,000. */
+  readonly share: number;
+}
+export interface SpendingBreakdown {
+  readonly months: readonly YearMonth[];
+  readonly spending: readonly SpendingLine[];
+  readonly totalSpending: ReportLine;
+  readonly positiveInflow: readonly SpendingLine[];
+}
+export interface SpendingTrends {
+  readonly months: readonly YearMonth[];
+  readonly groups: readonly ReportGroup[];
+  readonly total: ReportLine;
+}
+
+/**
+ * Spending Breakdown ([SB], https://support.ynab.com/en_us/spending-breakdown-H1H7YxmD0; FR-008):
+ * every category with activity in the range, uncategorised amounts included, hidden categories in
+ * their groups. Those whose inflows exceed their outflows are listed apart; the rest are ranked by
+ * their share of spending, ties in plan order with the uncategorised row first.
+ */
+export function spendingBreakdown(
+  facts: PlanFacts,
+  range: MonthRange,
+  filters: ReportFilters = {},
+): SpendingBreakdown {
+  const step = stepOf(facts.plan.currencyDecimals);
+  const monthList = monthsOf(range);
+  const amounts = spent(facts, range, filters);
+  const uncategorized = facts.categories.find((c) => c.kind === "uncategorized")?.id;
+  const ordered = [
+    ...(amounts.some((a) => a.categoryId === uncategorized) && uncategorized !== undefined
+      ? [{ id: uncategorized, groupId: null }]
+      : []),
+    ...groupedLines(
+      facts,
+      monthList,
+      amounts.filter((a) => a.categoryId !== uncategorized),
+      step,
+    ).flatMap((g) => g.categories.map((c) => ({ id: c.id, groupId: g.groupId }))),
+  ];
+  const lines = ordered.map(({ id, groupId }) => ({
+    ...line(
+      id,
+      monthList,
+      amounts.filter((a) => a.categoryId === id),
+      step,
+    ),
+    groupId,
+  }));
+  // A stable sort keeps plan order among equal totals.
+  const spending = lines.filter((l) => l.total <= 0).sort((a, b) => a.total - b.total);
+  // Shares are hundredths of a percent, split by the largest remainder so they sum to exactly
+  // 10,000 (constitution I); allocate's arithmetic is unit-free, its Money type notwithstanding.
+  const shares = allocate(
+    money(spending.some((l) => l.total < 0) ? 10_000 : 0),
+    spending.map((l) => neg(l.total)),
+  );
+  const spentIds = new Set(spending.map((l) => l.id));
+  return {
+    months: monthList,
+    spending: spending.map((l, i) => ({ ...l, share: shares[i] ?? 0 })),
+    totalSpending: line(
+      null,
+      monthList,
+      amounts.filter((a) => spentIds.has(a.categoryId)),
+      step,
+    ),
+    positiveInflow: lines
+      .filter((l) => l.total > 0)
+      .sort((a, b) => b.total - a.total)
+      .map((l) => ({ ...l, share: 0 })),
+  };
+}
+
+/**
+ * Spending Trends ([TRENDS], https://support.ynab.com/en_us/spending-trends-H1inlhzAc; FR-008):
+ * each category with activity, by group and month, a month's inflows netted into it; the
+ * uncategorised amounts left out (L-110: Trends' total equals the categories' alone).
+ */
+export function spendingTrends(
+  facts: PlanFacts,
+  range: MonthRange,
+  filters: ReportFilters = {},
+): SpendingTrends {
+  const step = stepOf(facts.plan.currencyDecimals);
+  const monthList = monthsOf(range);
+  const kindOf = new Map(facts.categories.map((c) => [c.id, c.kind]));
+  const amounts = spent(facts, range, filters).filter(
+    (a) => kindOf.get(a.categoryId) !== "uncategorized",
+  );
+  return {
+    months: monthList,
+    groups: groupedLines(facts, monthList, amounts, step),
+    total: line(null, monthList, amounts, step),
+  };
+}
+
+/** What the spending reports count: every counted amount but income. */
+function spent(facts: PlanFacts, range: MonthRange, filters: ReportFilters): Counted[] {
+  const kindOf = new Map(facts.categories.map((c) => [c.id, c.kind]));
+  return counted(facts, range, filters).filter(
+    (a) => kindOf.get(a.categoryId) !== "readyToAssignInflow",
   );
 }

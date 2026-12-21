@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { isoDate, yearMonth } from "../time/time.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
 import { planFacts } from "./facts-builder.ts";
-import { incomeVsExpense, resolveRange, type RangeChoice } from "./reports.ts";
+import {
+  incomeVsExpense,
+  resolveRange,
+  spendingBreakdown,
+  spendingTrends,
+  type RangeChoice,
+} from "./reports.ts";
 
 const today = isoDate("2026-12-21");
 
@@ -190,5 +196,81 @@ describe("incomeVsExpense (FR-007, [IVE])", () => {
       -6_000,
     );
     expect(incomeVsExpense(facts, range, { categoryIds: ["a"] }).totalExpenses.total).toBe(-3_000);
+  });
+});
+
+describe("spendingBreakdown and spendingTrends (FR-008, [SB], [TRENDS])", () => {
+  /** November and December: a, b and hidden d spend, c is refunded past its spending, e is idle. */
+  const facts = (): PlanFacts => {
+    const built = interest(
+      planFacts("2026-10")
+        .account("checking", "checking")
+        .account("card", "creditCard")
+        .categoryNamed("a")
+        .categoryNamed("b")
+        .categoryNamed("c")
+        .categoryNamed("d")
+        .categoryNamed("e")
+        .transaction("checking", "2026-11-03", -25_000, "a")
+        .transaction("checking", "2026-12-03", -25_000, "a")
+        .transaction("checking", "2026-11-04", -10_000, "b")
+        .transaction("card", "2026-12-04", -10_000, "b")
+        .transaction("checking", "2026-11-05", -5_000, "c")
+        .transaction("checking", "2026-12-05", 15_000, "c")
+        .transaction("checking", "2026-12-06", -1_000, "d")
+        .transaction("card", "2026-12-07", -7_000, null)
+        .transaction("card", "2026-12-08", -3_000, "cci")
+        .transaction("checking", "2026-12-01", 100_000, "rta")
+        .build(),
+    );
+    return {
+      ...built,
+      categories: built.categories.map((c) => (c.id === "d" ? { ...c, hidden: true } : c)),
+    };
+  };
+  const range = months("2026-11", "2026-12");
+
+  it("ranks spending by share, uncategorised included, and lists inflow-exceeding categories apart (US2-AS5)", () => {
+    const report = spendingBreakdown(facts(), range);
+    expect(report.spending.map((l) => [l.id, l.groupId, l.total, l.share])).toEqual([
+      ["a", "group", -50_000, 6410],
+      ["b", "group", -20_000, 2564],
+      ["uncategorized", null, -7_000, 898],
+      ["d", "group", -1_000, 128],
+    ]);
+    expect(report.spending[0]?.months).toEqual([-25_000, -25_000]);
+    expect(report.totalSpending.total).toBe(-78_000);
+    expect(report.positiveInflow.map((l) => [l.id, l.total])).toEqual([["c", 10_000]]);
+  });
+
+  it("gives Trends by group and category per month, inflows netted into the month, uncategorised left out (US2-AS8, L-110)", () => {
+    const report = spendingTrends(facts(), range);
+    expect(report.months).toEqual(["2026-11", "2026-12"]);
+    expect(
+      report.groups.map((g) => [g.groupId, g.categories.map((c) => [c.id, c.months])]),
+    ).toEqual([
+      [
+        "group",
+        [
+          ["a", [-25_000, -25_000]],
+          ["b", [-10_000, -10_000]],
+          ["c", [-5_000, 15_000]],
+          ["d", [0, -1_000]],
+        ],
+      ],
+    ]);
+    expect(report.total).toEqual({
+      id: null,
+      months: [-40_000, -21_000],
+      average: -30_500,
+      total: -61_000,
+    });
+  });
+
+  it("filters both by account and by category (FR-008)", () => {
+    expect(
+      spendingBreakdown(facts(), range, { accountIds: ["card"] }).spending.map((l) => l.id),
+    ).toEqual(["b", "uncategorized"]);
+    expect(spendingTrends(facts(), range, { categoryIds: ["a", "c"] }).total.total).toBe(-40_000);
   });
 });
