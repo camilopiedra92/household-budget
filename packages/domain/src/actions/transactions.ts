@@ -101,7 +101,9 @@ export function checkAmount(state: PlanState, amount: number): ActionError | nul
       message: "the amount is not a safe integer number of milliunits",
     };
   }
-  if (!fitsStep(money(amount), state.plan.currencyDecimals)) {
+  // YNAB's API accepts and keeps amounts off the plan's step, so a migration carries them as YNAB
+  // holds them; a member's write keeps refusing them (docs/ynab-reference.md YR-74).
+  if (!fitsStep(money(amount), state.plan.currencyDecimals) && !isMigration(state.actor)) {
     return { code: "amount.precision", message: "the amount does not fit the plan's precision" };
   }
   return null;
