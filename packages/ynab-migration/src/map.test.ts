@@ -1827,16 +1827,19 @@ describe("YNAB's imports, matches and renaming rules (T047, US9, research R13)",
       category(24, id(10), "Credit Card Interest", { internal: true }),
     ] as NonNullable<PlanDetail["categories"]>;
     const transactions = (p.transactions ?? []).map((t) =>
-      t.id === id(51)
-        ? {
-            ...t,
-            payee_id: id(40),
-            import_id: importId,
-            import_payee_name: "SHOP 77",
-            import_payee_name_original: "SHOP 77 BOGOTA",
-            matched_transaction_id: id(60),
-          }
-        : t,
+      // An imported transfer: its payee follows the other account, so no rule (correctionRule).
+      t.id === id(52)
+        ? { ...t, import_id: "YNAB:-50000:2026-11-05:1", import_payee_name: "PAGO TARJETA" }
+        : t.id === id(51)
+          ? {
+              ...t,
+              payee_id: id(40),
+              import_id: importId,
+              import_payee_name: "SHOP 77",
+              import_payee_name_original: "SHOP 77 BOGOTA",
+              matched_transaction_id: id(60),
+            }
+          : t,
     );
     p.transactions = [
       ...transactions,

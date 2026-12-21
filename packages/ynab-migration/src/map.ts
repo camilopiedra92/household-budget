@@ -307,7 +307,10 @@ export function planToSteps(
       {
         accounts: new Set([...known.accounts.keys(), ...live(accounts).map((a) => a.id)]),
         payees: new Map([
-          ...[...known.payees.values()].map((p) => [p.id, p.kind] as const),
+          // A transfer payee follows its account: a correction to one makes no rule (correctionRule).
+          ...[...known.payees.values()]
+            .filter((p) => p.transferAccountId === null)
+            .map((p) => [p.id, p.kind] as const),
           ...live(payees).map((p) => [p.id, payeeKinds.get(p.id) ?? "standard"] as const),
         ]),
         names: new Map([
