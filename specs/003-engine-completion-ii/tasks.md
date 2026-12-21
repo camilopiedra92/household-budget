@@ -79,7 +79,7 @@ built. Writes go only to the Lab plan.
 import creates nothing; matches, unmatches, approvals and rejections leave the figures as
 quickstart.md states.
 
-- [ ] T007 [US1] Parse OFX 1.x/2.x and QFX from bytes in `packages/domain/src/import/ofx.ts`
+- [x] T007 [US1] Parse OFX 1.x/2.x and QFX from bytes in `packages/domain/src/import/ofx.ts`
       Cases (`ofx.test.ts`): US1-AS1 two identical rows parsed as two; FR-001 importMemos off drops memos, swapPayeeMemo, swapInflowOutflow; R15 `CHARSET` 1252 and an XML-prolog encoding decode; an unsupported charset, invalid bytes and a malformed line refuse the file as `import.format` listing every bad line
 - [ ] T008 [US1] Parse QIF in `packages/domain/src/import/qif.ts`
       Cases (`qif.test.ts`): dateOrder MDY and DMY; the OFX options; a malformed record refuses the file listing its lines
