@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { schemaOf } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
 
 const folder = path.join(import.meta.dirname, "..", "drizzle");
@@ -143,10 +144,18 @@ describe("0017: a Payee recorded before its renaming and categorisation settings
       [
         {
           ...changes[0],
-          prior: { ...old, renameOnImport: true, categorization: "history" },
+          prior: {
+            ...old,
+            renameOnImport: true,
+            categorization: "history",
+            defaultCategoryId: null,
+          },
         },
         // An inserted row is recorded whole too, so it is filled as well (re-check R2).
-        { ...changes[1], row: { ...old, renameOnImport: true, categorization: "history" } },
+        {
+          ...changes[1],
+          row: { ...old, renameOnImport: true, categorization: "history", defaultCategoryId: null },
+        },
         changes[2],
       ],
       [
@@ -154,7 +163,8 @@ describe("0017: a Payee recorded before its renaming and categorisation settings
           op: "update",
           type: "Payee",
           row: {},
-          prior: { renameOnImport: false, categorization: "off" },
+          // Recorded keys are kept; the one 0013 added is filled.
+          prior: { renameOnImport: false, categorization: "off", defaultCategoryId: null },
         },
       ],
     ]);
@@ -185,10 +195,37 @@ describe("0017: a Payee row recorded whole before those settings, and shapes 001
     );
     expect(rows.map((r) => r.changes)).toEqual([
       [
-        { ...changes[0], row: { ...old, renameOnImport: true, categorization: "history" } },
+        {
+          ...changes[0],
+          row: { ...old, renameOnImport: true, categorization: "history", defaultCategoryId: null },
+        },
         changes[1],
       ],
       { not: "a list" },
     ]);
+  });
+
+  it("fills an inserted Payee row into a whole one, as undo compares it with the live row (post-close review F1)", async () => {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0017");
+    await client.exec("SET session_replication_role = replica");
+    const old = { id: uuid(2), planId: uuid(1), name: "Shop", transferAccountId: null };
+    await client.query(
+      `insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence)
+       values ($1, $2, 'a', 'p', '{}', $3, '2026-12-01T10:00:00Z', 1)`,
+      [
+        uuid(1),
+        uuid(1),
+        JSON.stringify([
+          { op: "insert", type: "Payee", row: { ...old, hidden: false, kind: "standard" } },
+        ]),
+      ],
+    );
+    await apply(client, (f) => f.startsWith("0017"));
+    const { rows } = await client.query<{ changes: [{ row: unknown }] }>(
+      "select changes from operations",
+    );
+    const row = rows[0]?.changes[0].row;
+    expect(row).toEqual(schemaOf("Payee").parse(row));
   });
 });
