@@ -117,7 +117,7 @@ quickstart.md states.
 **Independent Test**: each report on a synthetic plan gives the figures quickstart.md states;
 on the Lab plan, SC-003 (L-121).
 
-- [ ] T018 [US2] Add `resolveRange` in `packages/domain/src/engine/reports.ts`
+- [x] T018 [US2] Add `resolveRange` in `packages/domain/src/engine/reports.ts`
       Cases (`reports.test.ts`): FR-010 each preset includes the current month; allDates starts at the plan's first month; `range.invalid` for an inverted range; a range starting earlier starts at the first month, and one wholly before it is the first month alone (L-121)
 - [ ] T019 [US2] Add `incomeVsExpense` in `packages/domain/src/engine/reports.ts`
       Cases (`reports.test.ts`): US2-AS1 income to Ready to Assign counts, a reconciliation adjustment too; US2-AS2 a refund nets; US2-AS3 card payments, starting balances and tracking activity left out; US2-AS4 per-month columns, average (total ÷ months, half away from zero, L-110) and total; US2-AS6 the current month included; FR-007 uncategorised as one row, the Credit Card Interest category left out (L-110); FR-007 filters

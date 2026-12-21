@@ -579,8 +579,9 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   negative to debts, whatever its type. A closed account counts with its balance, which closing brings
   to zero (L-111, observed 2026-12-20: a checking account at −535.17 counted as a debt, a closed one at
   −1.17 too).
-- **FR-010**: Every report MUST offer YNAB's preset ranges, each including the current month: the last 3,
-  6 and 12 months, year to date, the previous year, and all dates (from the plan's first month). It MUST
+- **FR-010**: Every report MUST offer YNAB's preset ranges: this month, the last 3, 6 and 12 months and
+  year to date, each ending at the current month; the previous calendar year; and all dates, from the
+  plan's first month to the current month (L-121, observed 2026-12-21: the seven presets of Reflect). It MUST
   also offer a custom range; a range that ends before it starts MUST be refused. A range never starts
   before the plan's first month: earlier months are left out, not shown empty, and averages divide by the
   months shown; a range wholly before the first month shows the first month alone (Lab L-121, observed
