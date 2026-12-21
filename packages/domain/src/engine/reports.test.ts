@@ -1,8 +1,43 @@
 import { describe, expect, it } from "vitest";
 import { isoDate, yearMonth } from "../time/time.ts";
-import { resolveRange, type RangeChoice } from "./reports.ts";
+import type { PlanFacts, RowOf } from "../ontology/objects.ts";
+import { planFacts } from "./facts-builder.ts";
+import { incomeVsExpense, resolveRange, type RangeChoice } from "./reports.ts";
 
 const today = isoDate("2026-12-21");
+
+const payee = (id: string, kind: RowOf<"Payee">["kind"] = "standard"): RowOf<"Payee"> => ({
+  id,
+  planId: "plan",
+  name: id,
+  transferAccountId: null,
+  hidden: false,
+  kind,
+  renameOnImport: true,
+});
+const withPayees = (facts: PlanFacts, payees: readonly RowOf<"Payee">[]): PlanFacts => ({
+  ...facts,
+  payees: [...facts.payees, ...payees],
+});
+const interest = (facts: PlanFacts): PlanFacts => ({
+  ...facts,
+  categories: [
+    ...facts.categories,
+    {
+      id: "cci",
+      planId: "plan",
+      groupId: "group",
+      name: "Credit Card Interest",
+      hidden: false,
+      sortOrder: 9,
+      kind: "creditCardInterest",
+      linkedAccountId: null,
+      note: null,
+      deleted: false,
+    },
+  ],
+});
+const months = (from: string, to: string) => ({ from: yearMonth(from), to: yearMonth(to) });
 const range = (choice: RangeChoice, first = "2024-05") =>
   resolveRange(choice, yearMonth(first), today);
 
@@ -37,5 +72,123 @@ describe("resolveRange (FR-010, Lab L-121)", () => {
     expect(range({ from: yearMonth("2025-08"), to: yearMonth("2025-03") })).toMatchObject({
       code: "range.invalid",
     });
+  });
+});
+
+describe("incomeVsExpense (FR-007, [IVE])", () => {
+  it("counts every Ready to Assign amount as income by payee, a reconciliation adjustment too (US2-AS1)", () => {
+    const facts = withPayees(
+      planFacts("2026-10")
+        .account("checking", "checking")
+        .transaction("checking", "2026-12-01", 3_000_000, "rta", { payeeId: "employer" })
+        .transaction("checking", "2026-12-05", -40_000, "rta", { payeeId: "adjust" })
+        .build(),
+      [payee("employer"), payee("adjust", "reconciliationAdjustment")],
+    );
+    const report = incomeVsExpense(facts, months("2026-12", "2026-12"));
+    expect(report.income.map((l) => [l.id, l.total])).toEqual([
+      ["adjust", -40_000],
+      ["employer", 3_000_000],
+    ]);
+    expect(report.totalIncome.total).toBe(2_960_000);
+  });
+
+  it("nets a refund into its category, never income (US2-AS2)", () => {
+    const facts = planFacts("2026-10")
+      .account("checking", "checking")
+      .categoryNamed("clothing")
+      .transaction("checking", "2026-12-02", -120_000, "clothing")
+      .transaction("checking", "2026-12-09", 20_000, "clothing")
+      .build();
+    const report = incomeVsExpense(facts, months("2026-12", "2026-12"));
+    expect(
+      report.expenses.map((g) => [
+        g.groupId,
+        g.categories.map((c) => [c.id, c.total]),
+        g.total.total,
+      ]),
+    ).toEqual([["group", [["clothing", -100_000]], -100_000]]);
+    expect(report.income).toEqual([]);
+  });
+
+  it("leaves out card payments, starting balances and tracking activity; a categorised transfer to tracking is an expense (US2-AS3)", () => {
+    const facts = withPayees(
+      planFacts("2026-10")
+        .account("checking", "checking")
+        .account("card", "creditCard")
+        .account("house", "otherAsset")
+        .categoryNamed("home")
+        .transaction("checking", "2026-12-01", 500_000, "rta", { payeeId: "opening" })
+        .transaction("card", "2026-12-01", -80_000, null, { payeeId: "opening" })
+        .transaction("checking", "2026-12-03", -50_000, null, { transferAccountId: "card" })
+        .transaction("card", "2026-12-03", 50_000, null, { transferAccountId: "checking" })
+        .transaction("house", "2026-12-04", 9_000_000, null)
+        .transaction("house", "2026-12-05", -10_000, null, { transferAccountId: "checking" })
+        .transaction("checking", "2026-12-05", 10_000, null, { transferAccountId: "house" })
+        .transaction("checking", "2026-12-06", -30_000, "home", { transferAccountId: "house" })
+        .transaction("house", "2026-12-06", 30_000, null, { transferAccountId: "checking" })
+        .build(),
+      [payee("opening", "startingBalance")],
+    );
+    const report = incomeVsExpense(facts, months("2026-12", "2026-12"));
+    expect(report.income).toEqual([]);
+    expect(report.uncategorized.total).toBe(0);
+    expect(report.totalExpenses.total).toBe(-30_000);
+  });
+
+  it("gives a column per month, the average half away from zero to the cent, and the total; net in each (US2-AS4, US2-AS6, L-110)", () => {
+    const facts = planFacts("2026-10")
+      .account("cash", "cash")
+      .categoryNamed("e")
+      .transaction("cash", "2026-10-10", -10_000, "e")
+      .transaction("cash", "2026-11-10", -20_000, "e")
+      .transaction("cash", "2026-12-21", -5_000, "e")
+      .transaction("cash", "2026-12-01", 100_000, "rta")
+      .build();
+    const report = incomeVsExpense(facts, months("2026-10", "2026-12"));
+    expect(report.months).toEqual(["2026-10", "2026-11", "2026-12"]);
+    expect(report.totalExpenses).toEqual({
+      id: null,
+      months: [-10_000, -20_000, -5_000],
+      average: -11_670,
+      total: -35_000,
+    });
+    expect(report.netIncome).toEqual({
+      id: null,
+      months: [-10_000, -20_000, 95_000],
+      average: 21_670,
+      total: 65_000,
+    });
+  });
+
+  it("puts uncategorised amounts in one row and leaves the Credit Card Interest category out (FR-007, L-110)", () => {
+    const facts = interest(
+      planFacts("2026-10")
+        .account("card", "creditCard")
+        .transaction("card", "2026-12-01", -7_000, null)
+        .transaction("card", "2026-12-02", -1_100, "cci")
+        .build(),
+    );
+    const report = incomeVsExpense(facts, months("2026-12", "2026-12"));
+    expect(report.uncategorized.total).toBe(-7_000);
+    expect(report.expenses).toEqual([]);
+    expect(report.totalExpenses.total).toBe(-7_000);
+  });
+
+  it("filters by account and by category (FR-007)", () => {
+    const facts = planFacts("2026-10")
+      .account("cash", "cash")
+      .account("checking", "checking")
+      .categoryNamed("a")
+      .categoryNamed("b")
+      .transaction("cash", "2026-12-01", -1_000, "a")
+      .transaction("checking", "2026-12-01", -2_000, "a")
+      .transaction("checking", "2026-12-01", -4_000, "b")
+      .build();
+    const range = months("2026-12", "2026-12");
+    expect(incomeVsExpense(facts, range, { accountIds: ["checking"] }).totalExpenses.total).toBe(
+      -6_000,
+    );
+    expect(incomeVsExpense(facts, range, { categoryIds: ["a"] }).totalExpenses.total).toBe(-3_000);
   });
 });
