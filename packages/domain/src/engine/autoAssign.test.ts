@@ -423,31 +423,6 @@ describe("a weekly target's later weeks (T029 review F7b, client qK)", () => {
     expect(proposal.changes).toEqual([{ categoryId: "w", assigned: 130_000, delta: 30_000 }]);
     expect(proposal.underfundedLeft).toBe(0);
   });
-  it("adds no later weeks when the finish date is after the month", () => {
-    const built = planFacts("2026-11")
-      .account("checking", "checking")
-      .categoryNamed("w")
-      .target("w", { amount: 25_000, cadence: 2, day: null, dueDate: isoDate("2027-01-09") })
-      .transaction("checking", "2026-11-01", 1_000_000, "rta")
-      .build();
-    const facts = {
-      ...built,
-      scheduledTransactions: [scheduled("sw", "w", "2026-12-13", -100_000)],
-    };
-    // Due on 9 January: one entry, dated by the 13th's outflow and capped at a week's 25,
-    // though 100 is short; a later week on the 19th would fund 25 more.
-    const proposal = autoAssignProposal(
-      facts,
-      isoDate("2026-12-12"),
-      december,
-      "underfunded",
-      month,
-    );
-    expect(proposal).toEqual({
-      changes: [{ categoryId: "w", assigned: 25_000, delta: 25_000 }],
-      underfundedLeft: 75_000,
-    });
-  });
 });
 
 describe("weeks held count only for a weekly target (T029 re-check R1, client qK)", () => {

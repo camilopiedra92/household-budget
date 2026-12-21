@@ -20,8 +20,7 @@ const nextWeekday = (date: IsoDate, weekday: number): IsoDate =>
  * The last day a target's current period needs its money by (client
  * `calculateCurrentGoalPeriod`'s `goalFinishDate`, `wrapper.pretty.js:140275`), counted from
  * `from`: the month's end for monthly savings; a monthly target's day, else the month's end;
- * an undated weekly target's next weekday; a dated one's due date rolled forward, to its next
- * weekday for a weekly one; an undated one the month's first day. Register YR-19 and
+ * a weekly target's next weekday; a dated one's due date rolled forward; an undated one the month's first day. Register YR-19 and
  * YR-45: auto-assign orders by it, as Lab L-90 observed (A and D before B, by date).
  */
 export function neededBy(target: RowOf<"Target">, month: YearMonth, from: IsoDate): IsoDate {
@@ -31,14 +30,11 @@ export function neededBy(target: RowOf<"Target">, month: YearMonth, from: IsoDat
   if (target.kind === "monthlySavings") return last;
   if (target.kind === "debtPayment" || (target.cadence === MONTHLY && dueDate === null))
     return day !== null && dayIn(month, day) < last ? dayIn(month, day) : last;
-  if (target.cadence === WEEKLY && dueDate === null) {
+  // A weekly target is undated, on a weekday (setTarget refuses a date).
+  if (target.cadence === WEEKLY) {
     const next = nextWeekday(from, day ?? SATURDAY);
     return next < last ? next : last;
   }
   if (dueDate === null) return first;
-  // A weekly target repeats every week: no fact holds one every few (L-119, C-18).
-  if (target.cadence === WEEKLY && (first > dueDate || from > dueDate)) {
-    return nextWeekday(from, weekdayOf(dueDate));
-  }
   return dueDateIn(target, month) ?? dueDate;
 }

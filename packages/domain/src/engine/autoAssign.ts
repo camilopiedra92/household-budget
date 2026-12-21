@@ -7,7 +7,6 @@ import {
   dayIn,
   monthOf,
   weekdayCount,
-  weekdayOf,
   type IsoDate,
   type YearMonth,
 } from "../time/time.ts";
@@ -268,10 +267,8 @@ function underfundedProposal(
         ? reference
         : dayIn(ctx.month, 1);
     let dated: IsoDate | null = null;
-    let finishesInMonth = false;
     if (target !== undefined) {
       const finish = neededBy(target, ctx.month, from);
-      finishesInMonth = monthOf(finish) === ctx.month;
       if (finish >= dayIn(ctx.month, 1)) {
         dated = finish;
         // Weeks already funded move a weekly target's date on; only a weekly target has weeks
@@ -291,12 +288,11 @@ function underfundedProposal(
     };
     const needed = dated === null ? first : first === null || dated < first ? dated : first;
     entries.push({ ...base, neededBy: needed });
-    // Each later week is an entry of its own, dated by its weekday: when the finish date, before
-    // the weeks held move it on, is in the month, one per weekday left in the first entry's
-    // month from its date (client `qK`'s `g` and `daysOfWeekInMonth`).
-    if (weekly && finishesInMonth && dated !== null && needed !== null) {
-      const weekday =
-        target.day ?? (target.dueDate === null ? SATURDAY : weekdayOf(target.dueDate));
+    // Each later week is an entry of its own, dated by its weekday: one per weekday left in the
+    // first entry's month from its date (client `qK`'s `g` and `daysOfWeekInMonth`).
+    // A weekly target is undated, on a weekday (setTarget), so its finish is always in the month.
+    if (weekly && dated !== null && needed !== null) {
+      const weekday = target.day ?? SATURDAY;
       const count = weekdayCount(monthOf(needed), weekday, Number(needed.slice(8, 10)));
       // A weekly target repeats every week: no fact holds one every few (L-119, C-18).
       for (let week = 1; week < count; week++) {
