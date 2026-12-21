@@ -146,7 +146,7 @@ on the Lab plan, SC-003 (L-121).
       Cases (`payees.test.ts`): US3-AS7 every transaction, schedule and rule moves to the kept or new payee; US3-AS8 deleting a payee with transactions needs a replacement; transfer and system payees refused
 - [x] T027 [US3] Declare data-model.md Payee.categorization and Payee.defaultCategoryId in `packages/domain/src/ontology/objects.ts` (with the store's migration), add `setPayeeCategorization` and the default's upkeep in `packages/domain/src/actions/payees.ts` and `transactions.ts`, and `payeeSuggestions` in `packages/domain/src/engine/payees.ts` (R6, L-109)
       Cases (`payees.test.ts`, `transactions.test.ts`): US3-AS9 a transaction entered last but dated earliest sets the default; an edit sets it; Ready to Assign sets it; a split and an uncategorised entry do not; a new transaction without a category takes it, imported or entered; `chosen` holds through edits and stays after returning to `history`; `off` leaves new transactions uncategorised; FR-013 up to five other distinct categories, Ready to Assign included, uncategorised left out, newest by date
-- [ ] T028 Close US3 with review
+- [x] T028 Close US3 with review
 
 ---
 
