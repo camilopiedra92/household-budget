@@ -804,12 +804,16 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
     expect([amountOf(uuid(70)), amountOf(uuid(71))]).toEqual([-50_000, 50_000]);
   });
 
-  it("unmatching or rejecting a split keeps it as it stands, its total, parts and cleared state (Lab L-126)", () => {
+  it("unmatching or rejecting a split whose total was edited keeps it as it stands (Lab L-126)", () => {
     const facts = planFacts("2026-11")
       .account(checking, "checking")
       .categoryNamed(food)
       .categoryNamed(home)
-      .transaction(checking, "2026-12-08", -40_000, null, { id: uuid(70) })
+      .transaction(checking, "2026-12-08", -40_000, null, {
+        id: uuid(70),
+        cleared: "uncleared",
+        approved: true,
+      })
       .split(uuid(70), [
         { amount: -15_000, category: food, id: uuid(71) },
         { amount: -25_000, category: home, id: uuid(72) },
@@ -819,6 +823,10 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
       stateOf(facts, "2026-12-21"),
       input([{ importId: "bank-1", amount: -40_000 }]),
     );
+    expect(matched.transactions.find((t) => t.id === uuid(70))).toMatchObject({
+      cleared: "cleared",
+      approved: false,
+    });
     const edited: PlanState = {
       ...matched,
       transactions: matched.transactions.map((t) =>
@@ -834,7 +842,8 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
     const split = after.transactions.find((t) => t.id === uuid(70));
     expect(split).toMatchObject({
       amount: -50_000,
-      cleared: edited.transactions.find((t) => t.id === uuid(70))?.cleared,
+      cleared: "cleared",
+      approved: false,
       importId: null,
       matchedTransactionId: null,
     });
@@ -848,6 +857,184 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
     const kept = applyChanges(edited, rejected.changes);
     expect(kept.transactions.find((t) => t.id === uuid(70))).toMatchObject({ amount: -50_000 });
     expect(kept.transactions.some((t) => t.id === uuid(100))).toBe(false);
+  });
+
+  it("unmatching a split whose total stands gives back its cleared state and approval, keeping its parts (Lab L-128, L-129)", () => {
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .categoryNamed(food)
+      .categoryNamed(home)
+      .transaction(checking, "2026-12-08", -40_000, null, {
+        id: uuid(70),
+        cleared: "uncleared",
+        approved: true,
+      })
+      .split(uuid(70), [
+        { amount: -15_000, category: food, id: uuid(71) },
+        { amount: -25_000, category: home, id: uuid(72) },
+      ])
+      .build();
+    const matched = imported(
+      stateOf(facts, "2026-12-21"),
+      input([{ importId: "bank-1", amount: -40_000 }]),
+    );
+    const edited: PlanState = {
+      ...matched,
+      subtransactions: matched.subtransactions.map((p) =>
+        p.id === uuid(71) ? { ...p, amount: money(-10_000) } : { ...p, amount: money(-30_000) },
+      ),
+    };
+    const unmatched = runAction(unmatchTransaction, edited, { transactionId: uuid(70) });
+    if (!unmatched.ok) throw new Error(unmatched.error.message);
+    const after = applyChanges(edited, unmatched.changes);
+    expect(after.transactions.find((t) => t.id === uuid(70))).toMatchObject({
+      amount: -40_000,
+      cleared: "uncleared",
+      approved: true,
+      matchedTransactionId: null,
+    });
+    expect(after.subtransactions.map((p) => p.amount)).toEqual([-10_000, -30_000]);
+  });
+
+  it("unmatching or rejecting a split part's other side keeps the amount its split gave it (review F2)", () => {
+    const savings = uuid(9);
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .account(savings, "savings")
+      .categoryNamed(food)
+      .build();
+    const transferPayee = (id: string, account: string) => ({
+      id,
+      planId: facts.plan.id,
+      name: `Transfer : ${account}`,
+      transferAccountId: account,
+      hidden: false,
+      kind: "standard" as const,
+      renameOnImport: true,
+      categorization: "history" as const,
+      defaultCategoryId: null,
+    });
+    const start = stateOf(
+      { ...facts, payees: [transferPayee(uuid(21), checking), transferPayee(uuid(22), savings)] },
+      "2026-12-21",
+    );
+    const applied = (state: PlanState, result: ActionResult) => {
+      if (!result.ok) throw new Error(result.error.message);
+      return applyChanges(state, result.changes);
+    };
+    const split = applied(
+      start,
+      runAction(recordTransaction, start, {
+        transactionId: uuid(40),
+        accountId: checking,
+        date: "2026-12-08",
+        amount: -30_000,
+        cleared: "uncleared",
+        approved: true,
+        subtransactions: [
+          { subtransactionId: uuid(42), amount: -20_000, categoryId: food },
+          {
+            subtransactionId: uuid(43),
+            amount: -10_000,
+            transferAccountId: savings,
+            transferTransactionId: uuid(41),
+          },
+        ],
+      }),
+    );
+    const matched = imported(
+      split,
+      input([{ importId: "bank-1", amount: 10_000 }], { accountId: savings }),
+    );
+    expect(matched.transactions.find((t) => t.id === uuid(41))?.matchedTransactionId).toBe(
+      uuid(100),
+    );
+    const edited = applied(
+      matched,
+      runAction(updateTransaction, matched, {
+        transactionId: uuid(40),
+        amount: -32_000,
+        subtransactions: [
+          { subtransactionId: uuid(42), amount: -20_000, categoryId: food },
+          {
+            subtransactionId: uuid(43),
+            amount: -12_000,
+            transferAccountId: savings,
+            transferTransactionId: uuid(41),
+          },
+        ],
+      }),
+    );
+    const after = applied(
+      edited,
+      runAction(unmatchTransaction, edited, { transactionId: uuid(41) }),
+    );
+    expect(after.transactions.find((t) => t.id === uuid(41))).toMatchObject({
+      amount: 12_000,
+      matchedTransactionId: null,
+    });
+    expect(after.transactions.find((t) => t.id === uuid(100))).toMatchObject({ amount: 10_000 });
+    const rejected = runAction(rejectTransactions, edited, {
+      transactionIds: [uuid(41)],
+      blockedAt,
+    });
+    expect(rejected.ok).toBe(true);
+  });
+
+  it("rejects a match whose import names a since-deleted category, as reject deletes that import (review F6)", () => {
+    const matched = imported(
+      stateOf(
+        planFacts("2026-11")
+          .account(checking, "checking")
+          .categoryNamed(food)
+          .transaction(checking, "2026-12-08", -40_000, null, { id: uuid(70), approved: true })
+          .build(),
+        "2026-12-21",
+      ),
+      input([{ importId: "bank-1", amount: -40_000 }]),
+    );
+    const gone: PlanState = {
+      ...matched,
+      matchedPartners: matched.matchedPartners.map((p) => ({
+        ...p,
+        fields: { ...p.fields, categoryId: uuid(99) },
+      })),
+    };
+    expect(runAction(unmatchTransaction, gone, { transactionId: uuid(70) })).toMatchObject({
+      ok: false,
+      error: { code: "ref.missing" },
+    });
+    const rejected = runAction(rejectTransactions, gone, { transactionIds: [uuid(70)], blockedAt });
+    expect(rejected.ok).toBe(true);
+  });
+
+  it("refuses to reject a match whose entered state cannot be given back, as unmatch refuses it (re-check R1)", () => {
+    const matched = imported(
+      stateOf(
+        planFacts("2026-11")
+          .account(checking, "checking")
+          .transaction(checking, "2026-12-08", -40_000, null, { id: uuid(70), approved: true })
+          .build(),
+        "2026-12-21",
+      ),
+      input([{ importId: "bank-1", amount: -40_000 }]),
+    );
+    // A prior amount finer than the plan's precision, which no edit may write.
+    const unsafe: PlanState = {
+      ...matched,
+      matchedPartners: matched.matchedPartners.map((p) => ({
+        ...p,
+        enteredBefore:
+          p.enteredBefore === null ? null : { ...p.enteredBefore, amount: money(-40_005) },
+      })),
+    };
+    const refusal = { ok: false, error: { code: "amount.precision" } };
+    expect(runAction(unmatchTransaction, unsafe, { transactionId: uuid(70) })).toMatchObject(
+      refusal,
+    );
+    expect(
+      runAction(rejectTransactions, unsafe, { transactionIds: [uuid(70)], blockedAt }),
+    ).toMatchObject(refusal);
   });
 
   it("refuses to reject a match whose partner the migration did not carry, as unmatching does (branch review F6)", () => {

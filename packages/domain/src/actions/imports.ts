@@ -494,26 +494,32 @@ function recreatedInput(
 }
 
 /**
- * The live row's amount and approval restored as an edit of it (L-107): through updateTransaction,
- * so a transfer's other side moves with it (branch review F1). Cleared is each side's own and is
- * written by unmatch itself, as L-107 saw a reconciled state reverted, which an edit refuses. A
- * migrated match and a split restore nothing (priorToRestore).
- */
-/**
- * The prior state unmatch gives back to the live row, or null when it keeps its own: a migrated
- * match carries none (YR-86), and YNAB keeps a split's total, parts and cleared state, edited since
- * or not (Lab L-126, 2026-12-21: a split edited from 40 to 50 kept 50 and its parts and stayed
- * cleared, where a plain transaction got its amount and cleared state back).
+ * The prior state unmatch gives back to the live row, or null when it keeps its own. A migrated
+ * match carries none (YR-86). A row whose amount its split sets, the split itself or a split part's
+ * other side, keeps its own when that amount was edited since the match: giving the old one back
+ * would break the parts (Lab L-126, 2026-12-21: a split edited from 40 to 50 kept 50, its parts and
+ * its cleared state). With its amount as matched, it gets back its cleared state and approval and
+ * keeps its parts as they stand (Lab L-128 and L-129, 2026-12-21). A split part's other side was not
+ * observed; it follows its split.
  */
 function priorToRestore(
   state: PlanState,
   live: RowOf<"Transaction">,
   partner: RowOf<"MatchedPartner">,
 ): NonNullable<RowOf<"MatchedPartner">["enteredBefore"]> | null {
-  const isSplit = state.subtransactions.some((p) => p.transactionId === live.id);
-  return isSplit ? null : (partner.enteredBefore ?? null);
+  const prior = partner.enteredBefore;
+  if (prior == null) return null;
+  const splitSets = state.subtransactions.some(
+    (p) => p.transactionId === live.id || p.transferTransactionId === live.id,
+  );
+  return splitSets && prior.amount !== live.amount ? null : prior;
 }
 
+/**
+ * The live row's amount and approval restored as an edit of it (L-107): through updateTransaction,
+ * so a transfer's other side moves with it (branch review F1). Cleared is each side's own and is
+ * written by unmatch itself, as L-107 saw a reconciled state reverted, which an edit refuses.
+ */
 function restoreChanges(
   state: PlanState,
   live: RowOf<"Transaction">,
@@ -526,19 +532,29 @@ function restoreChanges(
   return result.ok ? [...result.changes] : result.error;
 }
 
+/** The two sides of a match unmatch can part, once the live row's prior state can be given back. */
+function unmatchable(
+  state: PlanState,
+  input: UnmatchInput,
+): { live: RowOf<"Transaction">; partner: RowOf<"MatchedPartner"> } | ActionError {
+  const sides = unmatching(state, input);
+  if ("code" in sides) return sides;
+  const restored = restoreChanges(state, sides.live, sides.partner);
+  return "code" in restored ? restored : sides;
+}
+
 /**
  * Unmatches (FR-005, data-model MatchedPartner): the live row gets back the amount, cleared state and
- * approval it had before the match, even where edited since, keeps its other edits and drops the
- * import fields; the import is re-created as it was when matched, under its own id (R4, L-107).
+ * approval it had before the match, even where edited since, except where its split sets its amount
+ * (priorToRestore), keeps its other edits and drops the import fields; the import is re-created as
+ * it was when matched, under its own id (R4, L-107).
  */
 export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({
   name: "unmatchTransaction",
   input: unmatchInput,
   preconditions: (state, input) => {
-    const sides = unmatching(state, input);
+    const sides = unmatchable(state, input);
     if ("code" in sides) return sides;
-    const restored = restoreChanges(state, sides.live, sides.partner);
-    if ("code" in restored) return restored;
     // The re-created import meets an entry's rules, so no unmatch writes what an entry could not.
     return checkTransaction(state, recreatedInput(sides.live, sides.partner));
   },
@@ -636,13 +652,14 @@ export const rejectTransactions = defineAction<PlanState, RejectInput>({
         message: "an approved transaction is deleted, not rejected",
       };
     }
-    // A pending match is rejected through its unmatch, so a match it cannot unmatch is refused,
-    // as unmatch refuses it, rather than deleting the member's entered transaction or failing
-    // midway (branch review F6, re-check R1).
+    // A pending match is rejected through its unmatch, so a match whose sides it cannot part is
+    // refused, as unmatch refuses it, rather than deleting the member's entered transaction or
+    // failing midway (branch review F6, re-check R1). The import it re-creates is deleted at once,
+    // so that import's own rules are not asked (review F6 of the post-close fixes).
     for (const t of state.transactions) {
       if (!input.transactionIds.includes(t.id) || t.matchedTransactionId === null) continue;
-      const refused = unmatchTransaction.preconditions(state, { transactionId: t.id });
-      if (refused) return refused;
+      const sides = unmatchable(state, { transactionId: t.id });
+      if ("code" in sides) return sides;
     }
     return null;
   },
