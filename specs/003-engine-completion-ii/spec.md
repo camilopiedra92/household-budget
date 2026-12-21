@@ -291,7 +291,7 @@ our plan and in the Lab plan. Compare balances, Ready to Assign and schedules.
    **Then** they lose their category and leave the plan from the earliest moved date on. Moved the other
    way, each needs a category ([CHTYPE]).
 7. **Given** a liability tracking account replaced by a new loan account, **When** the replacement is
-   applied, **Then** the old account is zeroed and closed with " (Original)" added to its name (hypothesis L-113), its schedules
+   applied, **Then** the old account is zeroed and closed with " (Original)" added to its name (L-113, observed 2026-12-20), its schedules
    are cancelled, and its payment category's target is removed ([CHTYPE]).
 
 ---
@@ -621,8 +621,10 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   targets, snoozes or transactions); only its own starting balance no longer refuses it. Its starting
   balance, payment category, transfer payee, blocked import ids and import settings go with it. ([CLOSE]; [CHTYPE])
 - **FR-016**: Replacing a liability tracking account with a new loan account MUST, for the old account:
-  zero it, close it, add " (Original)" to its name (hypothesis L-113), cancel its schedules, and remove its payment category's
-  target ([CHTYPE]).
+  zero it, close it, add " (Original)" to its name, cancel its schedules, and remove its payment category's
+  target ([CHTYPE]). The zeroing is the closing adjustment of FR-014. The new loan account takes the old
+  name, a starting balance of the old balance dated today, and a paired category, existing or new (L-113,
+  observed 2026-12-20).
 
 **Bulk, undo and lifecycle**
 

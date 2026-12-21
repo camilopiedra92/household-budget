@@ -2659,7 +2659,14 @@ export const webRecipes: readonly WebRecipe[] = [
     ],
     readings: ["old name", "old state", "new account"],
     hypothesis: "R8: the old account is zeroed, closed and renamed with ' (Original)' appended",
-    expected: "pending",
+    // Observed 2026-12-20.
+    expected: {
+      "old name": "L-113 Debt (Original)",
+      "old state":
+        "closed, zeroed by a +300.00 Manual Balance Adjustment, memo 'Closed Account', no category",
+      "new account":
+        "L-113 Debt, other debt, starting balance −300.00 dated today, paired with a category the step requires",
+    },
   },
   {
     id: "L-114",

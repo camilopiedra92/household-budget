@@ -238,7 +238,11 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
     each transaction needs one.
   - **`replaceWithLoanAccount`** applies [CHTYPE]'s steps: create the loan account with the old
     balance, then adjust the old account to zero, close it, add " (Original)" to its name, delete its
-    schedules, and remove its payment category's target. The exact suffix: **hypothesis**, Lab L-113.
+    schedules, and remove its payment category's target. **Settled** by Lab L-113 (2026-12-20): the
+    suffix is " (Original)"; the zeroing is FR-014's closing adjustment (Manual Balance Adjustment, memo
+    "Closed Account", no category); the loan takes the old name and starts from the old balance, dated
+    today, with a paired category the member picks or creates. Whether history beyond the starting
+    balance moves, as YNAB's dialog says, was not tested: the old account held none.
 - **Alternatives**: allowing a type change in place. YNAB refuses it, and the figures before and after
   would disagree.
 

@@ -155,7 +155,7 @@ on the Lab plan, SC-003 (L-121).
 - [ ] T031 [US4] Add `moveTransactions` in `packages/domain/src/actions/bulk.ts`
       Cases (`bulk.test.ts`): US4-AS6 into tracking drops categories; into a budget account requires one, except a transfer side whose other side is budget (both carry none, the staying side's category dropped); a budget-to-budget transfer side into tracking takes the other side's category; the other side re-pointed; a matched partner moves along; refusals: reconciled, other side reconciled, `transfer.self`, `import.duplicate`
 - [ ] T032 [US4] Add `replaceWithLoanAccount` in `packages/domain/src/actions/accounts.ts`
-      Cases (`accounts.test.ts`): US4-AS7 the old account zeroed, closed, " (Original)" appended (L-113), schedules cancelled, payment category's target removed; the new loan account created
+      Cases (`accounts.test.ts`): US4-AS7 the old account zeroed by the closing adjustment, closed, " (Original)" appended (L-113), schedules cancelled, payment category's target removed; the new loan account created
 - [ ] T033 Close US4 with review
 
 ---
