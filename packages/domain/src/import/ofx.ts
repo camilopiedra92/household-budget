@@ -61,13 +61,32 @@ const entities: Readonly<Record<string, string>> = {
   apos: "'",
 };
 
-/** XML's five named entities and numeric references, which OFX 1.x files use too. */
-const unescape = (text: string): string =>
-  text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, ref: string) => {
-    if (/^#x/i.test(ref)) return String.fromCodePoint(parseInt(ref.slice(2), 16));
-    if (ref.startsWith("#")) return String.fromCodePoint(Number(ref.slice(1)));
-    return entities[ref.toLowerCase()] ?? whole;
-  });
+/**
+ * XML's five named entities and numeric references, which OFX 1.x files use too; null when a
+ * reference names no character.
+ */
+function unescape(text: string): string | null {
+  const references = /&(#x[0-9a-f]+|#\d+|[a-z]+);/gi;
+  const code = (ref: string): number =>
+    /^#x/i.test(ref) ? parseInt(ref.slice(2), 16) : Number(ref.slice(1));
+  for (const [, ref = ""] of text.matchAll(references)) {
+    if (ref.startsWith("#") && code(ref) > 0x10ffff) return null;
+  }
+  return text.replace(references, (whole, ref: string) =>
+    ref.startsWith("#") ? String.fromCodePoint(code(ref)) : (entities[ref.toLowerCase()] ?? whole),
+  );
+}
+
+/**
+ * OFX 2.x is XML: its comments are dropped and its CDATA sections escaped, newlines kept so that
+ * every offset stays on its line.
+ */
+const plainXml = (text: string): string =>
+  text
+    .replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, ""))
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, data: string) =>
+      data.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
+    );
 
 /** `DTPOSTED` is `YYYYMMDD`, optionally followed by a time and zone that the date ignores. */
 function postedDate(value: string): IsoDate | null {
@@ -95,20 +114,24 @@ export function parseOfx(bytes: Uint8Array, options: FileOptions): StatementPars
   const bad: BadLine[] =
     "bad" in declared ? [declared.bad] : undecodableLines(bytes, declared.label);
   if (bad.length > 0 || "bad" in declared) return refuse(bad);
-  const text = new TextDecoder(declared.label).decode(bytes);
+  const text = plainXml(new TextDecoder(declared.label).decode(bytes));
   const lineAt = lineIndex(text);
   const body = text.search(/<OFX>/i);
+  if (body === -1) return refuse([{ line: 1, reason: "no OFX element" }]);
   // Every "<" in the body opens a tag; one that does not is a line the parser cannot read.
-  for (const broken of text.slice(body).matchAll(/<(?!\/?[A-Za-z0-9.]+>)/g)) {
+  for (const broken of text.slice(body).matchAll(/<(?!\/?[A-Za-z0-9.]+\/?>)/g)) {
     bad.push({ line: lineAt(body + broken.index), reason: "a tag that does not close" });
   }
   const rows: StatementRow[] = [];
   let fields: Map<string, Field> | null = null;
   let opened = 0;
-  for (const tag of text.slice(body).matchAll(/<(\/?)([A-Za-z0-9.]+)>([^<]*)/g)) {
+  const unclosed = (line: number) =>
+    bad.push({ line, reason: "a transaction that does not close" });
+  for (const tag of text.slice(body).matchAll(/<(\/?)([A-Za-z0-9.]+)(\/?)>([^<]*)/g)) {
     const name = (tag[2] ?? "").toUpperCase();
     const line = lineAt(body + tag.index);
     if (name === "STMTTRN" && tag[1] === "") {
+      if (fields !== null) unclosed(opened);
       fields = new Map();
       opened = line;
     } else if (name === "STMTTRN" && fields !== null) {
@@ -116,9 +139,12 @@ export function parseOfx(bytes: Uint8Array, options: FileOptions): StatementPars
       if (row !== null) rows.push(withOptions(row, options));
       fields = null;
     } else if (fields !== null && tag[1] === "") {
-      fields.set(name, { value: unescape((tag[3] ?? "").trim()), line });
+      const value = tag[3] === "/" ? "" : unescape((tag[4] ?? "").trim());
+      if (value === null) bad.push({ line, reason: "a character reference to no character" });
+      else fields.set(name, { value, line });
     }
   }
+  if (fields !== null) unclosed(opened);
   bad.sort((a, b) => a.line - b.line);
   return bad.length > 0 ? refuse(bad) : { ok: true, rows };
 }

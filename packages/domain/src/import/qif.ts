@@ -18,18 +18,18 @@ export interface QifOptions extends FileOptions {
 const withGroups = { currencySymbol: "", decimalSeparator: ".", groupSeparator: "," };
 
 /**
- * A QIF date: two numbers in the given order and a year, of two digits read as 20YY, separated by
- * "/", "-", "." or Quicken's "'" before the year.
+ * A QIF date: two numbers in the given order, either space-padded, and a year, separated by "/",
+ * "-", "." or Quicken's "'". A two-digit year is in the 2000s after "'" and the 1900s otherwise,
+ * as Quicken writes them.
  */
 function qifDate(text: string, order: QifOptions["dateOrder"]): IsoDate | null {
-  const match = /^(\d{1,2})[/.-](\d{1,2})(?:[/.-]|')\s*(\d{2}|\d{4})$/.exec(text.trim());
+  const match = /^\s*(\d{1,2})[/.-]\s*(\d{1,2})([/.-]|')\s*(\d{2}|\d{4})$/.exec(text.trim());
   if (match === null) return null;
-  const [first = "", second = "", year = ""] = match.slice(1);
+  const [first = "", second = "", mark = "", short = ""] = match.slice(1);
+  const year = short.length === 4 ? short : `${mark === "'" ? "20" : "19"}${short}`;
   const [month, day] = order === "MDY" ? [first, second] : [second, first];
   try {
-    return isoDate(
-      `${year.length === 2 ? `20${year}` : year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`,
-    );
+    return isoDate(`${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`);
   } catch (error) {
     if (error instanceof InvalidDate) return null;
     throw error;
@@ -44,7 +44,7 @@ function qifDate(text: string, order: QifOptions["dateOrder"]): IsoDate | null {
 export function parseQif(bytes: Uint8Array, options: QifOptions): StatementParse {
   const bad: BadLine[] = undecodableLines(bytes, "utf-8");
   if (bad.length > 0) return refuse(bad);
-  const lines = new TextDecoder("utf-8").decode(bytes).split(/\r?\n/);
+  const lines = new TextDecoder("utf-8").decode(bytes).split(/\r\n|\r|\n/);
   const rows: StatementRow[] = [];
   let fields = new Map<string, { readonly value: string; readonly line: number }>();
   lines.forEach((text, index) => {

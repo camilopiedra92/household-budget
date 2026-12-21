@@ -1,7 +1,6 @@
 import * as z from "zod";
 import { foldText } from "../engine/payees.ts";
 import { assignImportIds } from "../import/importIds.ts";
-import { money } from "../money/money.ts";
 import { f } from "../ontology/fields.ts";
 import { flagColors, notImported, type PlanState, type RowOf } from "../ontology/objects.ts";
 import { addDays, type IsoDate } from "../time/time.ts";
@@ -24,7 +23,7 @@ const rowInput = z.object({
   /** The id of the payee the row creates, if no payee takes its text (FR-003). */
   payeeId: f.id().schema,
   date: f.date().schema,
-  amount: z.number(),
+  amount: f.money().schema,
   payeeText: z.string(),
   originalText: z.string().min(1).nullish(),
   memo: z.string().min(1).nullish(),
@@ -265,7 +264,7 @@ function planImport(state: PlanState, input: ImportInput): Planned | ActionError
   const fileIds = assignImportIds(
     fileRows.map((row) => ({
       date: row.date,
-      amount: money(row.amount),
+      amount: row.amount,
       payeeText: row.payeeText,
     })),
   );

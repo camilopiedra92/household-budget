@@ -23,6 +23,21 @@ describe("parseQif", () => {
     });
   });
 
+  it("reads Quicken's own dates: a space-padded day, ' for the 2000s and / for the 1900s, and CR line ends (review F8, F9)", () => {
+    const file =
+      `!Type:Bank\r${record("1/ 5'21", "-1.00", "A")}${record("12/31/98", "-2.00", "B")}`.replace(
+        /\n/g,
+        "\r",
+      );
+    expect(parseQif(utf8(file), mdy)).toEqual({
+      ok: true,
+      rows: [
+        { date: "2021-01-05", amount: -1_000, payeeText: "A" },
+        { date: "1998-12-31", amount: -2_000, payeeText: "B" },
+      ],
+    });
+  });
+
   it("reads day-first dates when told to", () => {
     const file = `!Type:Bank\n${record("05/12/2026", "-3.00", "BAKERY")}`;
     expect(parseQif(utf8(file), { ...mdy, dateOrder: "DMY" })).toEqual({

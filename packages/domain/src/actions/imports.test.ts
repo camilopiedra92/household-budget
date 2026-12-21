@@ -342,6 +342,15 @@ describe("importTransactions", () => {
     expect(after.accounts.map((a) => a.closed)).toEqual([true]);
   });
 
+  it("refuses an amount that is not whole milliunits as input, not by throwing (review F9)", () => {
+    for (const amount of [1.5, 2 ** 60]) {
+      expect(runAction(importTransactions, base(), input([{ amount }]))).toMatchObject({
+        ok: false,
+        error: { code: "input.invalid" },
+      });
+    }
+  });
+
   it("keeps an API row's flag, category, cleared and approved, else uncleared and awaiting approval (FR-003, L-117)", () => {
     const after = imported(
       base(),

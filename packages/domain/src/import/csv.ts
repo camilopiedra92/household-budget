@@ -14,14 +14,19 @@ import {
  * Which column holds what, as YNAB's CSV import asks (FR-001; "File-Based Import: A Guide",
  * https://support.ynab.com/en_us/file-based-import-a-guide-Bkj4Sszyo). Columns count from 0. One
  * signed column may be both `outflow` and `inflow`; separate columns hold unsigned amounts.
- * `amountFormat` is the plan's own, so amounts are read, never guessed.
+ * At least one column holds an amount. `amountFormat` is the plan's own, so amounts are read,
+ * never guessed.
  */
-export interface CsvMapping {
+export type CsvMapping = CsvColumns &
+  (
+    | { readonly outflow: number; readonly inflow?: number }
+    | { readonly outflow?: number; readonly inflow: number }
+  );
+
+interface CsvColumns {
   readonly date: number;
   readonly payee?: number;
   readonly memo?: number;
-  readonly outflow?: number;
-  readonly inflow?: number;
   readonly header: boolean;
   readonly swapInflowOutflow: boolean;
   /** `YYYY` or `YY`, `MM` and `DD` in their order, with the file's separators between them. */

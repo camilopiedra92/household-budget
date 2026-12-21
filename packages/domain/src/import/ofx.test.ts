@@ -79,6 +79,19 @@ describe("parseOfx", () => {
     });
   });
 
+  it("reads an OFX 2.x file with a comment, an empty element and CDATA (review F8)", () => {
+    const xml =
+      `<?xml version="1.0" encoding="UTF-8"?>\n<!-- exported by a bank -->\n` +
+      `<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>` +
+      `<STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20261218</DTPOSTED><TRNAMT>-7.00</TRNAMT>` +
+      `<FITID>X2</FITID><SIC/><NAME><![CDATA[A & B <SHOP>]]></NAME></STMTTRN>` +
+      `</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`;
+    expect(parseOfx(utf8(xml), plain)).toEqual({
+      ok: true,
+      rows: [{ date: "2026-12-18", amount: -7_000, payeeText: "A & B <SHOP>" }],
+    });
+  });
+
   describe("a file it cannot read is refused whole (R15)", () => {
     const lineOf = (text: string, marker: string): number =>
       text.split("\n").findIndex((line) => line.includes(marker)) + 1;
@@ -97,6 +110,20 @@ describe("parseOfx", () => {
       const bytes = utf8(text);
       bytes[bytes.indexOf("?".charCodeAt(0))] = 0xff;
       expect(badLines(parseOfx(bytes, plain))).toEqual([lineOf(text, "SHOP?")]);
+    });
+
+    it("refuses a transaction never closed, a file with no OFX element, and a reference to no character (review F6, F8, F9)", () => {
+      const open = sgml(
+        "<STMTTRN>\n<DTPOSTED>20261217\n<TRNAMT>-1.00\n<NAME>A\n" + trn("20261218", "-2.00", "B"),
+      );
+      expect(badLines(parseOfx(utf8(open), plain))).toEqual([lineOf(open, "<STMTTRN>")]);
+      const none = "OFXHEADER:100\nDATA:OFXSGML\n\nnot a statement\n";
+      expect(parseOfx(utf8(none), plain)).toMatchObject({
+        ok: false,
+        error: { code: "import.format" },
+      });
+      const huge = sgml(trn("20261217", "-1.00", "X&#99999999;Y"));
+      expect(badLines(parseOfx(utf8(huge), plain))).toEqual([lineOf(huge, "X&#")]);
     });
 
     it("lists every bad line: a broken tag, an amount and a date it cannot read, a row with no amount", () => {
