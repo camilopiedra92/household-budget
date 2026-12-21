@@ -287,9 +287,11 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
     - writes the inverse changes as a new Operation that names what it undoes.
   - `redoOperation` undoes that undo, under the same check.
   - An Action may declare its own inverse when YNAB records the reversal as facts. `applyAutoAssign`'s
-    inverse is `undoAutoAssign`, which records movements (YR-60). A manual assignment's undo records a
-    `manual_assign` movement of the opposite amount: **hypothesis**, Lab L-115, which reads Recent Moves
-    after an undo.
+    inverse is `undoAutoAssign`, which records movements (YR-60, kept ours in feature 002). A manual
+    assignment has no such inverse: its undo is the general one, which deletes the `manual_assign`
+    movement it inserted and restores the assignment. **Settled** by Lab L-115 (2026-12-21), against the
+    hypothesis of an opposite movement: after an undo YNAB's Recent Moves no longer lists the
+    assignment, and redo lists it again.
   - Refusal: `undo.changed` when another Operation has since changed a touched row.
 - **Standing**:
   - What can be undone: **settled** by [UNDO] (every action in the plan and the registers).

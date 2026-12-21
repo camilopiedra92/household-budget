@@ -2711,7 +2711,11 @@ export const webRecipes: readonly WebRecipe[] = [
     ],
     readings: ["recent moves", "assigned"],
     hypothesis: "R10: the undo records a reversing move, so Recent Moves shows both",
-    expected: "pending",
+    expected: {
+      "recent moves":
+        "the assignment's entry is gone after the undo, no reversing entry; redo lists it again",
+      assigned: "back to its amount before, Ready to Assign with it",
+    },
   },
   {
     id: "L-116",

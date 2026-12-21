@@ -197,7 +197,7 @@ on the Lab plan, SC-003 (L-121).
 **Independent Test**: SC-004 as a property over every Action.
 
 - [ ] T041 [US6] Add `undoOperation` and `redoOperation` in `packages/domain/src/actions/undo.ts` (R10)
-      Cases (`undo.test.ts`): US6-AS1 facts and figures as before, redo brings them back; US6-AS2 a bulk step and an auto-assign as one step (auto-assign through `undoAutoAssign`); US6-AS3 `undo.changed` when another member changed the facts; `undo.done` twice; `undo.unsupported` for Fresh Start, membership and migration writes; FR-018 undoing an import does not block ids; undoing a rejection lifts the block; US6-AS4 a manual assignment's undo records a manual_assign movement (L-115)
+      Cases (`undo.test.ts`): US6-AS1 facts and figures as before, redo brings them back; US6-AS2 a bulk step and an auto-assign as one step (auto-assign through `undoAutoAssign`); US6-AS3 `undo.changed` when another member changed the facts; `undo.done` twice; `undo.unsupported` for Fresh Start, membership and migration writes; FR-018 undoing an import does not block ids; undoing a rejection lifts the block; US6-AS4 a manual assignment's undo deletes the manual_assign movement it recorded and restores the assigned amount, redo brings both back (L-115)
 - [ ] T042 [US6] Property: every Action, undone then redone, in `packages/domain/src/actions/undo.test.ts`
       Cases: SC-004 over generated plans and every undoable Action
 - [ ] T043 Close US6 with review

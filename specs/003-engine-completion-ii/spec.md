@@ -345,7 +345,9 @@ check they equal those after it.
 3. **Given** a step undone, **When** another member has since changed the same facts, **Then** the undo
    is refused with a reason rather than overwrite their change (constitution V).
 4. **Given** an undo, **When** it is applied, **Then** it is recorded like any Action, so it syncs and
-   can be audited (constitution V; YR-14: YNAB records each assignment change as a movement).
+   can be audited (constitution V), and it reverts the facts rather than offsetting them: undoing a
+   manual assignment removes the movement it recorded, so Recent Moves no longer lists it, and redo
+   brings it back (L-115, observed 2026-12-21).
 
 ---
 
