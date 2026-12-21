@@ -246,7 +246,7 @@ on the Lab plan, SC-003 (L-121).
 
 ## Phase 12: Polish & Cross-Cutting Concerns
 
-- [ ] T051 Add timing tests (tag `bench`) in `packages/domain/src/engine/engine.bench.test.ts`: a 1,000-row import under 1 s, each report over 12 months of a 6,000-transaction plan under 1 s, undo under 100 ms
+- [x] T051 Add timing tests (tag `bench`) in `packages/domain/src/engine/engine.bench.test.ts`: a 1,000-row import under 1 s, each report over 12 months of a 6,000-transaction plan under 1 s, undo under 100 ms
 - [ ] T052 Validate quickstart.md end to end and correct anything a run contradicts, in `specs/003-engine-completion-ii/quickstart.md`
 - [ ] T053 Write `docs/decisions/0009-*.md` (MADR) superseding 0006's feature table (R14), and move any other decision later features must not reopen out of research.md; link it from `CLAUDE.md`
 - [ ] T054 Close the feature

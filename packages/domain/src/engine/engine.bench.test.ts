@@ -13,6 +13,13 @@ import { monthFigures } from "./monthFigures.ts";
 import { reconciliationAdjustment } from "./reconciliation.ts";
 import { dueOccurrences, upcoming } from "./schedules.ts";
 import { targetFigures } from "./targets.ts";
+import { incomeVsExpense, netWorth, spendingBreakdown, spendingTrends } from "./reports.ts";
+import { stateOf } from "./state.ts";
+import { applyChanges } from "../actions/apply-changes.ts";
+import { runAction } from "../actions/define.ts";
+import { importTransactions } from "../actions/imports.ts";
+import { recordTransaction } from "../actions/transactions.ts";
+import { undoOperation, type UndoState } from "../actions/undo.ts";
 
 /**
  * Plan's performance goal (plan.md, after SC-007 of feature 001): every Function this feature
@@ -163,3 +170,80 @@ describe("engine speed for feature 002 (plan.md performance goals)", { tags: ["b
     expect(medianMs(run)).toBeLessThan(1000);
   });
 });
+
+/** A UUID for the Actions, which take no other id (test helper, as in the Action tests). */
+const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+
+/**
+ * Plan's performance goals for feature 003 (plan.md): a 1,000-row import in under 1 s, each
+ * report over 12 months of the large plan in under 1 s, and an undo in under 100 ms.
+ */
+// medianMs runs a step 21 times: at the 1 s goal that is 21 s, past vitest's 5 s default.
+describe(
+  "engine speed for feature 003 (plan.md performance goals)",
+  { tags: ["bench"], timeout: 30_000 },
+  () => {
+    const account = uuid(1);
+    const base = largePlan();
+    const facts = {
+      ...base,
+      accounts: [...base.accounts, { ...base.accounts[0], id: account }],
+    } as PlanFacts;
+    const today = isoDate("2026-12-20");
+    const range = { from: yearMonth("2026-01"), to: yearMonth("2026-12") };
+    const state = stateOf(facts, today, "person-1");
+    const rows = Array.from({ length: 1000 }, (_, i) => ({
+      transactionId: uuid(1000 + i),
+      payeeId: uuid(3000 + i),
+      date: `2026-${String(1 + (i % 12)).padStart(2, "0")}-${String(1 + (i % 20)).padStart(2, "0")}`,
+      amount: -1_000 - i * 10,
+      payeeText: `SHOP ${String(i % 50)}`,
+    }));
+    const importing = { accountId: account, rows, includeBeforeReconciled: true };
+    const entered = runAction(recordTransaction, state, {
+      transactionId: uuid(9000),
+      accountId: account,
+      date: "2026-12-01",
+      amount: -5_000,
+      cleared: "cleared",
+      approved: true,
+    });
+    if (!entered.ok) throw new Error(entered.error.message);
+    const undoState: UndoState = {
+      ...applyChanges(state, entered.changes),
+      history: [
+        {
+          id: uuid(9001),
+          action: "recordTransaction",
+          actor: "person-1",
+          groupId: null,
+          undoes: null,
+          changes: entered.changes,
+        },
+      ],
+    };
+    const undoing = { target: uuid(9001), at: "2026-12-20T12:00:00.000Z" };
+
+    it("gives each step real work on this plan", () => {
+      const imported = runAction(importTransactions, state, importing);
+      if (!imported.ok) throw new Error(`${imported.error.code}: ${imported.error.message}`);
+      expect(imported.changes.filter((c) => c.type === "Transaction")).toHaveLength(1000);
+      expect(spendingBreakdown(facts, range).spending.length).toBeGreaterThan(0);
+      expect(runAction(undoOperation, undoState, undoing).ok).toBe(true);
+    });
+
+    it.each([
+      ["importTransactions (1,000 rows)", () => runAction(importTransactions, state, importing)],
+      ["incomeVsExpense (12 months)", () => incomeVsExpense(facts, range)],
+      ["spendingBreakdown (12 months)", () => spendingBreakdown(facts, range)],
+      ["spendingTrends (12 months)", () => spendingTrends(facts, range)],
+      ["netWorth (12 months)", () => netWorth(facts, range, today)],
+    ] as const)("%s in under one second", (_name, run) => {
+      expect(medianMs(run)).toBeLessThan(1000);
+    });
+
+    it("undoes a step in under 100 ms", () => {
+      expect(medianMs(() => runAction(undoOperation, undoState, undoing))).toBeLessThan(100);
+    });
+  },
+);
