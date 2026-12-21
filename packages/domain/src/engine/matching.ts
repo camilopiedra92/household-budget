@@ -25,9 +25,7 @@ export function matchCandidates(
   accountId: string,
   today: IsoDate,
 ): readonly MatchCandidate[] {
-  const startingBalances = new Set(
-    facts.payees.filter((p) => p.kind === "startingBalance").map((p) => p.id),
-  );
+  const ownPayees = new Set(facts.payees.filter((p) => p.kind !== "standard").map((p) => p.id));
   const near = (date: IsoDate): boolean => Math.abs(daysBetween(row.date, date)) <= window;
   const entered: {
     readonly candidate: MatchCandidate;
@@ -36,9 +34,10 @@ export function matchCandidates(
   }[] = facts.transactions
     // An import, or what an import already matched, is never matched again (R4).
     .filter((t) => t.importId === null && t.matchedTransactionId === null)
-    // Nor is a starting balance: an API import of its amount on its date stays apart (Lab L-125,
-    // 2026-12-21).
-    .filter((t) => t.payeeId === null || !startingBalances.has(t.payeeId))
+    // Nor is a transaction of YNAB's own payees: an API import of a starting balance's or a
+    // reconciliation adjustment's amount on its date stays apart (Lab L-125, L-127, 2026-12-21);
+    // a manual balance adjustment, the third, was not tried (YR-78).
+    .filter((t) => t.payeeId === null || !ownPayees.has(t.payeeId))
     // A split matches by its total, which is the transaction's amount (L-106).
     .filter((t) => t.accountId === accountId && t.amount === row.amount && near(t.date))
     .map((transaction) => ({
