@@ -486,3 +486,84 @@ describe("closing and reopening an account (US4-AS1, US4-AS2, FR-014, research R
     expect(runAction(updateAccount, migrated, { accountId: checking, closed: true }).ok).toBe(true);
   });
 });
+
+describe("deleting an account with only its starting balance (US4-AS4, US4-AS5, FR-015, research R8)", () => {
+  const checking = uuid(60);
+  const card = uuid(61);
+  const starting = uuid(62);
+  const plan = (extra: (b: ReturnType<typeof planFacts>) => void = () => undefined) => {
+    const builder = planFacts("2026-12")
+      .account(checking, "checking")
+      .account(card, "creditCard")
+      .transaction(checking, "2026-12-01", 100_000, "rta", { id: uuid(63), payeeId: starting })
+      .transaction(card, "2026-12-01", -40_000, "rta", { id: uuid(64), payeeId: starting });
+    extra(builder);
+    const facts = builder.build();
+    return stateOf(
+      {
+        ...facts,
+        payees: [
+          {
+            id: starting,
+            planId: "plan",
+            name: "Starting Balance",
+            transferAccountId: null,
+            hidden: false,
+            kind: "startingBalance",
+            renameOnImport: true,
+            categorization: "history",
+            defaultCategoryId: null,
+          },
+        ],
+      },
+      "2026-12-20",
+    );
+  };
+
+  it("deletes it with its starting balance and blocked import ids (US4-AS4)", () => {
+    const state: PlanState = {
+      ...plan(),
+      blockedImportIds: [
+        {
+          planId: "plan",
+          accountId: checking,
+          importId: "YNAB:-1000:2026-12-02:1",
+          blockedAt: "2026-12-03T00:00:00.000Z",
+        },
+      ],
+    };
+    const result = runAction(deleteAccount, state, { accountId: checking });
+    if (!result.ok) throw new Error(result.error.message);
+    const after = applyChanges(state, result.changes);
+    expect(after.accounts.map((a) => a.id)).toEqual([card]);
+    expect(after.transactions.map((t) => t.id)).toEqual([uuid(64)]);
+    expect(after.blockedImportIds).toEqual([]);
+  });
+
+  it("deletes a card with its starting debt and its payment category", () => {
+    const result = runAction(deleteAccount, plan(), { accountId: card });
+    if (!result.ok) throw new Error(result.error.message);
+    const after = applyChanges(plan(), result.changes);
+    expect(after.transactions.map((t) => t.id)).toEqual([uuid(63)]);
+    expect(after.categories.some((c) => c.linkedAccountId === card)).toBe(false);
+  });
+
+  it("refuses one with any other transaction, a second starting balance included (US4-AS4)", () => {
+    for (const extra of [
+      (b: ReturnType<typeof planFacts>) => b.transaction(checking, "2026-12-05", -1_000, "rta"),
+      (b: ReturnType<typeof planFacts>) =>
+        b.transaction(checking, "2026-12-05", 1_000, "rta", { payeeId: starting }),
+    ]) {
+      expect(runAction(deleteAccount, plan(extra), { accountId: checking })).toMatchObject({
+        ok: false,
+        error: { code: "delete.referenced" },
+      });
+    }
+  });
+
+  it("refuses a change of type, which YNAB keeps for life (US4-AS5)", () => {
+    expect(
+      runAction(updateAccount, plan(), { accountId: checking, type: "savings" }),
+    ).toMatchObject({ ok: false, error: { code: "account.type" } });
+  });
+});

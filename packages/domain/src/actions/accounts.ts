@@ -171,6 +171,8 @@ const updateInput = z.object({
   name: f.text().schema.optional(),
   /** YNAB's closed state, which only a migration carries (FR-014). */
   closed: z.boolean().optional(),
+  /** Accepted only to be refused when it differs: an account keeps its type for life (FR-015). */
+  type: z.enum(accountTypes).optional(),
   note: z.string().min(1).nullable().optional(),
   loanDetails: loanDetails.optional(),
   /** Set by reconciling, a later feature; today only a migration carries it (FR-017a). */
@@ -184,6 +186,10 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
     const account = state.accounts.find((a) => a.id === input.accountId);
     if (account === undefined)
       return { code: "ref.missing", message: `no account ${input.accountId}` };
+    // YNAB keeps an account's type for life; replaceWithLoanAccount stands in (US4-AS5, [CHTYPE]).
+    if (input.type !== undefined && input.type !== account.type) {
+      return { code: "account.type", message: "an account's type never changes" };
+    }
     if (input.loanDetails != null && !isLoan(account.type)) {
       return { code: "input.invalid", message: "only loan accounts have loan details (FR-005)" };
     }
@@ -242,11 +248,24 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
 const deleteInput = z.object({ accountId: f.id().schema });
 
 /**
- * Deletes an account with its own transfer payee and, for credit, its payment category and
- * that category's money movements (contracts/actions.md). Refused while another fact refers
- * to any of them: a transaction, a schedule or its part, or the payment category's target or
- * snooze (feature 002 review).
+ * Deletes an account with its own transfer payee, its starting balance when that is its only
+ * transaction, its blocked import ids and, for credit, its payment category and that category's
+ * money movements (contracts/actions.md; US4-AS4, FR-015, research R8, YNAB's [CLOSE]:
+ * https://support.ynab.com/en_us/how-to-close-or-delete-an-account-in-ynab-ry_409Gko). Refused
+ * while another fact refers to any of them: another transaction, a schedule or its part, or the
+ * payment category's target or snooze (feature 002 review).
  */
+/**
+ * The account's starting balance, deleted with it: any other transaction still refuses the delete,
+ * as YNAB offers Delete only before an account holds more (US4-AS4, FR-015, research R8, L-111).
+ */
+const startingBalanceOf = (state: PlanState, accountId: string) =>
+  state.transactions.find(
+    (t) =>
+      t.accountId === accountId &&
+      state.payees.find((p) => p.id === t.payeeId)?.kind === "startingBalance",
+  );
+
 export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>>({
   name: "deleteAccount",
   input: deleteInput,
@@ -257,8 +276,11 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
     const payment = state.categories.find(
       (c) => c.kind === "creditCardPayment" && c.linkedAccountId === id,
     );
+    const starting = startingBalanceOf(state, id);
     const referenced =
-      state.transactions.some((t) => t.accountId === id || t.transferAccountId === id) ||
+      state.transactions.some(
+        (t) => t !== starting && (t.accountId === id || t.transferAccountId === id),
+      ) ||
       state.subtransactions.some((s) => s.transferAccountId === id) ||
       state.scheduledTransactions.some((t) => t.accountId === id || t.transferAccountId === id) ||
       state.scheduledSubtransactions.some((s) => s.transferAccountId === id) ||
@@ -284,6 +306,20 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
       (c) => c.kind === "creditCardPayment" && c.linkedAccountId === id,
     );
     const changes: FactChange[] = [];
+    const starting = startingBalanceOf(state, id);
+    if (starting !== undefined) {
+      changes.push({ op: "delete", type: "Transaction", key: { id: starting.id } });
+    }
+    // Its blocked import ids go with it; its import settings are its own row's (R8).
+    for (const b of state.blockedImportIds) {
+      if (b.accountId === id) {
+        changes.push({
+          op: "delete",
+          type: "BlockedImportId",
+          key: { accountId: id, importId: b.importId },
+        });
+      }
+    }
     if (payment !== undefined) {
       for (const m of state.moneyMovements) {
         if (m.fromCategoryId === payment.id || m.toCategoryId === payment.id) {

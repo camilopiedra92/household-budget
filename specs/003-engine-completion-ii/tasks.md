@@ -158,7 +158,7 @@ on the Lab plan, SC-003 (L-121).
 
 - [x] T029 [US4] Add `closeAccount` and `reopenAccount` in `packages/domain/src/actions/accounts.ts` (R8)
       Cases (`accounts.test.ts`): US4-AS1 −100 adjustment dated today, cleared, Manual Balance Adjustment payee, memo "Closed Account", Ready to Assign, then closed; FR-014 a card in debt categorised to Ready to Assign (L-112), a loan's adjustment with debt type balanceAdjustment and no category, a tracking account's with none; US4-AS2 reopened with history intact; US4-AS3 a closed account's schedules are not entered
-- [ ] T030 [US4] Change `deleteAccount` in `packages/domain/src/actions/accounts.ts`
+- [x] T030 [US4] Change `deleteAccount` in `packages/domain/src/actions/accounts.ts`
       Cases (`accounts.test.ts`): US4-AS4 any transaction other than the starting balance refuses; only the starting balance → deleted with it, its payment category, transfer payee, BlockedImportIds and importSettings; every feature 001/002 refusal still holds (schedule, incoming transfer, paired loan category, payment category's uses); US4-AS5 a type change refused (`account.type`)
 - [ ] T031 [US4] Add `moveTransactions` in `packages/domain/src/actions/bulk.ts`
       Cases (`bulk.test.ts`): US4-AS6 into tracking drops categories; into a budget account requires one, except a transfer side whose other side is budget (both carry none, the staying side's category dropped); a budget-to-budget transfer side into tracking leaves the other side uncategorised; the other side re-pointed with its account's new-transaction cleared state; a reconciled one moves and stays reconciled; a matched partner moves along; refusals: `move.target` for a loan or closed account, `transfer.self`, `import.duplicate` (L-114)
