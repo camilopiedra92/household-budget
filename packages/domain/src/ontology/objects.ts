@@ -206,8 +206,8 @@ export const objectTypes = {
       hidden: f.bool(),
       sortOrder: f.int(),
       /**
-       * `creditCardInterest`: YNAB's hidden, undeletable Credit Card Interest category (research
-       * R15). One per plan or one per card is Lab L-110, so no uniqueness is declared.
+       * `creditCardInterest`: YNAB's undeletable Credit Card Interest category, one per plan, created
+       * the first time a card transaction uses it (research R15; Lab L-110).
        */
       kind: f.enum([
         "standard",
@@ -226,8 +226,12 @@ export const objectTypes = {
     },
     {
       unique: [
-        // data-model Category.kind: one Ready to Assign inflow and one Uncategorized per plan.
-        { fields: ["planId", "kind"], when: { kind: ["readyToAssignInflow", "uncategorized"] } },
+        // data-model Category.kind: one Ready to Assign inflow, one Uncategorized and at most one
+        // Credit Card Interest per plan (L-110).
+        {
+          fields: ["planId", "kind"],
+          when: { kind: ["readyToAssignInflow", "uncategorized", "creditCardInterest"] },
+        },
         // FR-006: exactly one payment category per credit card or line of credit.
         { fields: ["linkedAccountId"], when: { kind: ["creditCardPayment"] } },
       ],

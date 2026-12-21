@@ -39,8 +39,8 @@ Approval rules:
 
 ### Category (kind changed)
 
-`kind` gains `creditCardInterest`, YNAB's undeletable system category (R15). Whether a plan has one or one per card is
-hypothesis L-110, so no per-plan limit is declared.
+`kind` gains `creditCardInterest`, YNAB's undeletable system category (R15): at most one per plan, in the internal
+group, created the first time a card transaction uses it (L-110).
 
 ### Payee (new fields)
 

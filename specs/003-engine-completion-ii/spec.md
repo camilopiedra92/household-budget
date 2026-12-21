@@ -530,19 +530,26 @@ approval state equals YNAB's. Check that re-sending any already imported transac
 
 - **FR-007**: Income v Expense MUST, for a range of months and over cash and credit accounts:
   - count as income every amount categorised to Ready to Assign, by payee;
-  - count as expenses every other categorised amount, by group and category, refunds netted;
+  - count as expenses every other amount, by group and category, refunds netted, an inflow left in a
+    category netting it below zero; uncategorised amounts as one row of their own; the Credit Card
+    Interest category left out (L-110, observed 2026-12-20);
   - leave out transfers, card payments, starting balances (a transaction whose payee is the plan's Starting Balance payee and whose category
     is Ready to Assign or none), and
     tracking activity other than categorised transfers to tracking accounts;
-  - give monthly columns, an average and a total, with net income = income − expenses in each.
+  - give monthly columns, an average and a total, with net income = income − expenses in each; the
+    average is the total divided by the months in the range, the current month included, rounded to
+    the cent (L-110: 35.00 over 3 months gives 11.67).
     ([IVE])
 - **FR-008**: Spending Breakdown and Spending Trends MUST, for a range:
   - give each category's spending, grouped by category group, from cash and credit accounts;
   - in the Spending Breakdown, list apart the categories whose inflows exceed their outflows ([SB]);
-    whether Spending Trends does too is hypothesis L-110, and until then it does not;
+    Spending Trends does not: a month whose inflows exceed its outflows shows negative spending (L-110,
+    observed 2026-12-20: −5.00);
+  - leave uncategorised amounts out of Spending Trends (L-110: its total equals the categories' alone);
   - include hidden categories;
   - exclude the plan's Credit Card Interest category, a system category YNAB creates and never deletes
-    ([CATS]; whether YNAB's API lists it: hypothesis L-110), and categories with no activity;
+    ([CATS]; L-110: one per plan, created on first use, listed by the API from then on, left out of
+    every report and its filters), and categories with no activity;
   - give Spending Trends a per-month column, an average and a total, as Income v Expense;
   - filter by category and account.
     ([SB]; [TRENDS])

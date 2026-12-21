@@ -73,6 +73,17 @@ describe("tables derived from the ontology (constitution II and III)", () => {
          values ('0195c5a0-0000-7000-8000-000000000005', '${plan}', '${group}', 'Again', false, 1, 'readyToAssignInflow', false)`,
       ),
     ).rejects.toThrow(/unique/i);
+    // A second Credit Card Interest category in the same plan (one per plan, L-110).
+    await client.query(
+      `insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, deleted)
+       values ('0195c5a0-0000-7000-8000-000000000007', '${plan}', '${group}', 'Credit Card Interest', false, 2, 'creditCardInterest', false)`,
+    );
+    await expect(
+      client.query(
+        `insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, deleted)
+         values ('0195c5a0-0000-7000-8000-000000000008', '${plan}', '${group}', 'Interest 2', false, 3, 'creditCardInterest', false)`,
+      ),
+    ).rejects.toThrow(/unique/i);
     // A value outside an enumeration.
     await expect(
       client.query(

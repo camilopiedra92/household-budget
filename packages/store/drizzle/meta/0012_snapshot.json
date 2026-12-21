@@ -353,7 +353,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"kind\" in ('readyToAssignInflow', 'uncategorized')",
+          "where": "\"kind\" in ('readyToAssignInflow', 'uncategorized', 'creditCardInterest')",
           "concurrently": false,
           "method": "btree",
           "with": {}

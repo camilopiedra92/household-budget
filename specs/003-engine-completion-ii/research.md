@@ -192,18 +192,20 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
     - transfers between budget accounts, card payments and starting balances (Starting Balance payee, category Ready to Assign
       or none) are left out; categorised transfers to tracking accounts are included;
     - monthly columns and a total;
-    - the average is the total divided by the months in the range, half away from zero to the plan's
-      step.
+    - the average is the total divided by the months in the range, the current month included, half away
+      from zero to the plan's step (L-110 confirmed the divisor; the half rule is ours, as no observed
+      total fell on a half);
+    - uncategorised amounts as one row; the Credit Card Interest category left out (L-110).
   - **`spendingBreakdown`** and **`spendingTrends`** ([SB], [TRENDS]): each category's net in the range,
     the Spending Breakdown listing apart the categories whose inflows exceed their outflows ([SB],
-    settled; for Trends, hypothesis L-110, not listed apart meanwhile); hidden categories included;
-    credit card interest and inactive categories excluded.
+    settled; Trends nets them into the month, settled by L-110); hidden categories included; credit card
+    interest and inactive categories excluded; Trends also leaves uncategorised amounts out (L-110).
   - **`netWorth`** ([NW]): per month end (today for the current month), each account's working balance
     from transactions dated on or before that day; assets, debts, net.
   - **Ranges**: presets resolved against today, each including the current month ([SB]).
 - **Standing**:
   - The inclusions and exclusions: **settled** by the articles.
-  - The average's divisor: **hypothesis**, Lab L-110.
+  - The average's divisor: **settled** by Lab L-110 (2026-12-20).
   - Future-dated transactions and closed accounts in Net Worth: **hypothesis**, Lab L-111. Ours: dated
     on or before the day counts, and a closed account counts with its balance (0 once closed).
 - **Rationale**: every figure is a sum of facts already in the engine (`categoryFlows`,
@@ -392,13 +394,16 @@ feature's PR opens and linked from `CLAUDE.md`.
   in decoding would break renaming rules). Encoding: OFX 1.x's `CHARSET` header, OFX 2.x's XML prolog, else UTF-8
   with a BOM tolerated. **Kept ours**: YNAB's behaviour on a malformed file is not documented, and a
   partial import would leave a statement half in and invite duplicates.
-- **Credit card interest**: YNAB creates a hidden system category, Credit Card Interest, that cannot be
-  deleted ([CATS]). **Conflict** with the independent analysis (docs/03 §5.3, client
-  `isCreditCardInterestCategory()`), which reads as one per card; [CATS] names one. `Category.kind` gains
-  `creditCardInterest`, with no per-plan limit so either reading fits. A new plan gets one, hidden, in
-  the internal group ([CATS]). The migration recognises YNAB's by its hidden system group and name,
-  checked on the first run. One per plan or per card, and whether the API lists it: **hypotheses**, Lab
-  L-110. A credit account carries no debt type (YR-38), so the category is the only marker.
+- **Credit card interest**: YNAB keeps a system category, Credit Card Interest, that cannot be deleted
+  ([CATS]). Lab L-110 (2026-12-20) settled the rest: **one per plan**, in the internal group beside
+  Ready to Assign and Uncategorized, created the first time a member picks it on a card (the web app
+  offers it under "Credit Cards" before it exists), shared by every card, listed by the API from then
+  on, absent from the plan screen and from every report. Its spending is not covered by a card payment
+  category: it goes negative, like an uncategorised card outflow. The independent analysis's reading
+  of one per card (docs/03 §5.3, client `isCreditCardInterestCategory()`) is wrong. `Category.kind`
+  gains `creditCardInterest`, unique per plan, created on first use. The migration recognises YNAB's by
+  its internal group and name. A credit account carries no debt type (YR-38), so the category is the
+  only marker.
 - **Case folding**: `String.prototype.toLowerCase()` (Unicode default, locale-independent), no
   normalisation, accents significant: "CAFÉ" matches "café", "café" does not match "CAFE", and a
   decomposed "é" does not match a composed one. **Settled** by Lab L-108 (YR-64); the NFC hypothesis

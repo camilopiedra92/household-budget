@@ -28,6 +28,7 @@ CREATE TABLE "payee_rename_rules" (
 --> statement-breakpoint
 ALTER TABLE "categories" DROP CONSTRAINT "categories_kind_check";--> statement-breakpoint
 ALTER TABLE "payees" DROP CONSTRAINT "payees_kind_check";--> statement-breakpoint
+DROP INDEX "categories_plan_id_kind_unique";--> statement-breakpoint
 DROP INDEX "payees_plan_id_kind_unique";--> statement-breakpoint
 ALTER TABLE "accounts" ADD COLUMN "import_settings" jsonb;--> statement-breakpoint
 ALTER TABLE "operations" ADD COLUMN "group_id" uuid;--> statement-breakpoint
@@ -51,4 +52,5 @@ CREATE UNIQUE INDEX "payee_rename_rules_payee_id_operator_operand_key_unique" ON
 CREATE UNIQUE INDEX "transactions_account_id_import_id_unique" ON "transactions" USING btree ("account_id","import_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "payees_plan_id_kind_unique" ON "payees" USING btree ("plan_id","kind") WHERE "kind" in ('startingBalance', 'reconciliationAdjustment', 'manualBalanceAdjustment');--> statement-breakpoint
 ALTER TABLE "categories" ADD CONSTRAINT "categories_kind_check" CHECK ("kind" in ('standard', 'readyToAssignInflow', 'uncategorized', 'creditCardPayment', 'creditCardInterest'));--> statement-breakpoint
-ALTER TABLE "payees" ADD CONSTRAINT "payees_kind_check" CHECK ("kind" in ('standard', 'startingBalance', 'reconciliationAdjustment', 'manualBalanceAdjustment'));
+ALTER TABLE "payees" ADD CONSTRAINT "payees_kind_check" CHECK ("kind" in ('standard', 'startingBalance', 'reconciliationAdjustment', 'manualBalanceAdjustment'));--> statement-breakpoint
+CREATE UNIQUE INDEX "categories_plan_id_kind_unique" ON "categories" USING btree ("plan_id","kind") WHERE "kind" in ('readyToAssignInflow', 'uncategorized', 'creditCardInterest');

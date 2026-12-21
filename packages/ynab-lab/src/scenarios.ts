@@ -2600,7 +2600,15 @@ export const webRecipes: readonly WebRecipe[] = [
     ],
     hypothesis:
       "R7: average = total ÷ months in the range, the current month included, half away from zero; Trends lists no inflow categories apart; one hidden Credit Card Interest category per plan",
-    expected: "pending",
+    expected: {
+      "IvE average":
+        "total ÷ the 3 months, the unfinished one included, to the cent (−35.00 → −11.67); uncategorised is a row of its own",
+      "Trends average": "total ÷ 3 (250.62 → 83.54); uncategorised left out",
+      "Trends inflows": "not listed apart: a month nets to −5.00",
+      "interest categories":
+        "one per plan, in the internal group, created on first use and shared by both cards; balance −2.20, not covered by the payment categories; left out of every report and the plan screen",
+      "API lists": "nothing before the first charge; the category afterwards",
+    },
   },
   {
     id: "L-111",
