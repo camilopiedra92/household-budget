@@ -796,6 +796,35 @@ function correctionRule(
   return { changes: [{ op: "insert", type: "PayeeRenameRule", row }], needsId: false };
 }
 
+/**
+ * The text's other unapproved imports still under the corrected row's old payee, given the new one
+ * when the correction writes a new IS rule; a moved rule renames none (Lab L-134, observed
+ * 2026-12-21). Not observed: an approved sibling, which is left as it is. The renames leave the
+ * payees' default categories as they are: after L-134, the new payee showed none though a renamed
+ * row carried one.
+ */
+function siblingRenames(
+  state: PlanState,
+  tx: TransactionRow,
+  payeeId: string | null | undefined,
+  rule: readonly FactChange[],
+): FactChange[] {
+  const created = rule.some((c) => c.op === "insert" && c.type === "PayeeRenameRule");
+  if (!created || tx.importPayeeName === null) return [];
+  const key = foldText(tx.importPayeeName);
+  return state.transactions
+    .filter(
+      (t) =>
+        t.id !== tx.id &&
+        !t.approved &&
+        t.transferAccountId === null &&
+        t.payeeId === tx.payeeId &&
+        t.importPayeeName !== null &&
+        foldText(t.importPayeeName) === key,
+    )
+    .map((t): FactChange => ({ op: "update", type: "Transaction", row: { id: t.id, payeeId } }));
+}
+
 export const updateTransaction = defineAction<PlanState, z.infer<typeof transactionPatch>>({
   name: "updateTransaction",
   input: transactionPatch,
@@ -903,13 +932,17 @@ export const updateTransaction = defineAction<PlanState, z.infer<typeof transact
     }
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) throw new Error(tx.message);
-    return withDefaultUpkeep(state, [
-      ...diff(state, tx, transactionChanges(state, merged(state, tx, patch)), {
-        sideOnly: patch.sideOnly === true,
-        debtTypeGiven: patch.debtTransactionType !== undefined,
-      }),
-      ...correctionRule(state, tx, patch, renameRuleId).changes,
-    ]);
+    const rule = correctionRule(state, tx, patch, renameRuleId).changes;
+    return [
+      ...withDefaultUpkeep(state, [
+        ...diff(state, tx, transactionChanges(state, merged(state, tx, patch)), {
+          sideOnly: patch.sideOnly === true,
+          debtTypeGiven: patch.debtTransactionType !== undefined,
+        }),
+        ...rule,
+      ]),
+      ...siblingRenames(state, tx, patch.payeeId, rule),
+    ];
   },
 });
 

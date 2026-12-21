@@ -606,7 +606,9 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     first in folded order, then, among identical rules on different payees, the one on the payee created
     most recently (L-108, YR-65).
     Correcting an imported transaction's payee MUST create or update an IS rule. Rules MUST apply only to
-    later imports. ([RENAME])
+    later imports, but for one a correction creates: it also gives its payee to the text's other
+    unapproved imports still under the corrected one's old payee; moving the rule renames none (L-134).
+    ([RENAME])
 - **FR-012**: A household member MUST be able to:
   - turn renaming off for an imported text, which makes it a payee of its own whose renaming is off;
   - combine payees, moving every transaction, schedule and renaming rule to the kept name; a rule identical to one the kept payee holds is kept once, where YNAB lists it twice (L-108; kept ours, YR-82);

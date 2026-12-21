@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
-import type { PlanState } from "../ontology/objects.ts";
+import type { PlanState, RowOf } from "../ontology/objects.ts";
 import { money } from "../money/money.ts";
 import { isoDate } from "../time/time.ts";
 import { createAccount } from "./accounts.ts";
@@ -323,6 +323,43 @@ describe("correcting an imported payee writes its IS rule (US3-AS1, FR-011, rese
     const once = corrected(imported(), { payeeId: payee, renameRuleId: uuid(50) });
     const twice = corrected(once, { payeeId: shop, renameRuleId: uuid(51) });
     expect(twice.payeeRenameRules).toMatchObject([{ id: uuid(50), payeeId: shop, operator: "is" }]);
+  });
+
+  it("gives a new rule's payee to the text's other unapproved imports still under the old payee, and a moved rule to none (Lab L-134)", () => {
+    const state = imported();
+    const text = {
+      importPayeeName: "Amzn Mktp Us*2k4",
+      importPayeeNameOriginal: "AMZN MKTP US*2K4",
+    };
+    const first = state.transactions.find((t) => t.id === tx);
+    if (first === undefined) throw new Error("no imported transaction");
+    const sibling = (id: string, extra: Partial<RowOf<"Transaction">>) => ({
+      ...first,
+      id,
+      approved: false,
+      importId: `YNAB:-1:2026-12-1${id.slice(-1)}:1`,
+      ...text,
+      ...extra,
+    });
+    const withSiblings: PlanState = {
+      ...state,
+      transactions: [
+        ...state.transactions.map((t) => (t.id === tx ? { ...t, approved: false } : t)),
+        sibling(uuid(42), {}),
+        sibling(uuid(43), { approved: true }),
+        sibling(uuid(44), { payeeId: shop }),
+      ],
+    };
+    const payeeOf = (s: PlanState, id: string) => s.transactions.find((t) => t.id === id)?.payeeId;
+    const once = corrected(withSiblings, { payeeId: payee, renameRuleId: uuid(50) });
+    expect([uuid(42), uuid(43), uuid(44), uuid(41)].map((id) => payeeOf(once, id))).toEqual([
+      payee,
+      bank,
+      shop,
+      bank,
+    ]);
+    const twice = corrected(once, { payeeId: shop, renameRuleId: uuid(51) });
+    expect(payeeOf(twice, uuid(42))).toBe(payee);
   });
 
   it("writes none for a manual transaction or no payee", () => {
