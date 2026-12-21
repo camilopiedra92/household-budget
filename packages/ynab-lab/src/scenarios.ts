@@ -2762,12 +2762,16 @@ export const webRecipes: readonly WebRecipe[] = [
     steps: [
       "In the Lab plan, through the API, enter +1.18 to Ready to Assign on Lab Card C (in debt) and on Lab Loan, memos 'lab: L-118'",
       "Read the month's Ready to Assign breakdown in the web app; delete both",
+      "Then, one at a time, a cash advance Lab Card C → Lab Checking, an overpayment of Lab Card B, and a draw from Lab Loan into Lab Checking filed to Ready to Assign; read the breakdown after each",
+      "Pay Lab Card C from Lab Tracking, then from Lab Card A, then from Lab Checking; read its payment category's inspector after each; delete all",
     ],
-    readings: ["card", "loan"],
+    readings: ["card", "loan", "funded spending"],
     hypothesis: "C-16: income onto a debt account is shown on its own line",
     expected: {
       card: "income to Ready to Assign onto a card in debt changes no line and not Ready to Assign; a cash advance and a payment beyond what the card owes fill the Inflow from Debt Account line",
       loan: "income onto a loan is uncategorised and changes nothing; a draw from the loan into checking filed to Ready to Assign is on the inflows line",
+      "funded spending":
+        "activity less payments from non-card budget accounts; Payments Made counts every budget-account transfer in, another card's included; a tracking account's payment is in neither",
     },
   },
   {

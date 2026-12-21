@@ -183,7 +183,7 @@ on the Lab plan, SC-003 (L-121).
 **Independent Test**: the register shows each conflict closed with its Lab verdict.
 
 - [ ] T038 [US8] Apply the L-118 verdict to the inflow-from-debt line in `packages/domain/src/engine/breakdowns.ts` and `packages/domain/src/engine/creditCards.ts`
-      Cases (`breakdowns.test.ts`, `creditCards.test.ts`): US8-AS1 a cash advance and a payment beyond a card's debt on the debt line; a loan draw to Ready to Assign and a card's income beyond its debt on the inflows line; income onto a card in debt on neither; the lines still sum to Ready to Assign (L-118)
+      Cases (`breakdowns.test.ts`, `creditCards.test.ts`): US8-AS1 a cash advance and a payment beyond a card's debt on the debt line; a loan draw to Ready to Assign and a card's income beyond its debt on the inflows line; income onto a card in debt on neither; the lines still sum to Ready to Assign; a payment category's Funded Spending is its activity less the payments from non-card budget accounts, while Payments Made counts every budget-account transfer in, cards included, so a card-to-card payment shows in Payments Made and leaves Funded Spending (the lines need not sum); a payment from a tracking account is not in Payments Made (L-118)
 - [ ] T039 [US8] Apply the L-119 and L-120 verdicts in `packages/domain/src/engine/targets.ts`
       Cases (`targets.test.ts`): US8-AS2 a 50.00 target every 2 weeks; US8-AS3 a partial week's rounding on the currency's step
 - [ ] T040 Close US8 with review
@@ -225,7 +225,7 @@ on the Lab plan, SC-003 (L-121).
 **Independent Test**: `reconcile` on both real plans reports 0 differences, with the counts R13 lists.
 
 - [ ] T047 [US9] Carry import fields, matched partners (from the API delta), implied IS rules and the Credit Card Interest category in `packages/ynab-migration/src/map.ts` and `ynab-client.ts` (R13)
-      Cases (`map.test.ts`, synthetic fixtures): import id, imported payee names, match and approval carried; a match whose partner the delta lacks → matchedTransactionId kept, no MatchedPartner; implied IS rules, the latest correction winning; YNAB's interest category mapped to `creditCardInterest`
+      Cases (`map.test.ts`, synthetic fixtures): import id, imported payee names, match and approval carried; a match whose partner the delta lacks → matchedTransactionId kept, no MatchedPartner; implied IS rules, the latest correction winning; YNAB's interest category mapped to `creditCardInterest`; an amount off the plan's step, which YNAB's API accepts and keeps, carried as YNAB holds it, the migration actor exempt from `amount.precision` (YR-74)
 - [ ] T048 [US9] Reconcile the new fields and add `reconcile --resend-imports` in `packages/ynab-migration/src/reconcile.ts` and `cli.ts` (contracts/migration-cli.md)
       Cases (`reconcile.test.ts`, `cli.test.ts`): US9-AS2 a resent import id creates nothing; US9-AS3 an imported payee differing from its name yields an implied rule; the rules limitation message; the unread-partner count
 - [ ] T049 [US9] Run the migration and reconciliation on both real plans with the owner's token (local only, nothing copied into the repo)
