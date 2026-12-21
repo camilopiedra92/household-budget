@@ -1,14 +1,59 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
+import * as domain from "../index.ts";
+import { flagColors } from "../ontology/objects.ts";
 import { migrationActor } from "./actor.ts";
 import { applyChanges, rowAt } from "./apply-changes.ts";
-import { assign } from "./assignments.ts";
-import { createAccount, deleteAccount, updateAccount } from "./accounts.ts";
-import { applyAutoAssign } from "./auto-assign.ts";
+import { assign, moveMoney, recordMoneyMovement, recordMoneyMovementGroup } from "./assignments.ts";
+import {
+  closeAccount,
+  createAccount,
+  deleteAccount,
+  pairLoanCategory,
+  reopenAccount,
+  replaceWithLoanAccount,
+  setLoanTerms,
+  updateAccount,
+} from "./accounts.ts";
+import { applyAutoAssign, undoAutoAssign } from "./auto-assign.ts";
+import { moveTransactions, duplicateTransactions } from "./bulk.ts";
+import {
+  createCategory,
+  createCategoryGroup,
+  deleteCategory,
+  deleteCategoryGroup,
+  updateCategory,
+  updateCategoryGroup,
+} from "./categories.ts";
 import { runAction, type Action, type FactChange } from "./define.ts";
-import { importTransactions, rejectTransactions } from "./imports.ts";
-import { addMember } from "./plan.ts";
+import {
+  approveTransactions,
+  importTransactions,
+  matchTransactions,
+  rejectTransactions,
+  unmatchTransaction,
+} from "./imports.ts";
+import { recordMigrationRun } from "./migration.ts";
+import {
+  combinePayees,
+  deletePayee,
+  removePayeeRenameRule,
+  setPayeeCategorization,
+  setPayeeRenameRule,
+  setRenameOnImport,
+  upsertPayee,
+} from "./payees.ts";
+import { addMember, openMonth, setMonthNote, updatePlanSettings } from "./plan.ts";
+import { reconcileAccount, updateLoanBalance } from "./reconciliation.ts";
+import {
+  createScheduledTransaction,
+  deleteScheduledTransaction,
+  enterScheduledOccurrence,
+  updateScheduledTransaction,
+} from "./schedules.ts";
+import { removeTarget, setExpectedIncome, setTarget, snoozeTarget } from "./targets.ts";
 import { deleteTransaction, recordTransaction, updateTransaction } from "./transactions.ts";
 import { redoOperation, undoOperation, type RecordedChange, type UndoState } from "./undo.ts";
 
@@ -264,5 +309,570 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
     });
     expect(rejected.blockedImportIds).toHaveLength(1);
     expect(factsOf(undo(rejected))).toEqual(factsOf(imported));
+  });
+});
+
+/** What a scenario draws from: values that change no step's validity. Synthetic. */
+interface Values {
+  readonly amounts: readonly number[];
+  readonly days: readonly number[];
+  readonly words: readonly string[];
+  readonly memos: readonly string[];
+  readonly flags: readonly (typeof flagColors)[number][];
+}
+
+const values: fc.Arbitrary<Values> = fc.record({
+  // Whole cents up to 100.00, so every amount fits the plan's two decimals and Ready to Assign
+  // stays ahead of what the scenario assigns.
+  amounts: fc.array(
+    fc.integer({ min: 1, max: 10_000 }).map((n) => n * 10),
+    { minLength: 8, maxLength: 8 },
+  ),
+  // Days of December up to today, 2026-12-21: a person enters nothing later.
+  days: fc.array(fc.integer({ min: 1, max: 21 }), { minLength: 4, maxLength: 4 }),
+  words: fc.array(fc.stringMatching(/^[A-Z][a-z]{2,8}$/), { minLength: 4, maxLength: 4 }),
+  memos: fc.array(fc.stringMatching(/^[a-z]{1,10}$/), { minLength: 4, maxLength: 4 }),
+  flags: fc.array(fc.constantFrom(...flagColors), { minLength: 2, maxLength: 2 }),
+});
+
+/** Draws from a list in turn, round and round. */
+function drawing<T>(list: readonly T[]): () => T {
+  let index = 0;
+  return () => {
+    const value = list[index % list.length];
+    index += 1;
+    if (value === undefined) throw new Error("an empty list of values");
+    return value;
+  };
+}
+
+interface Step {
+  readonly name: string;
+  readonly before: UndoState;
+  readonly after: UndoState;
+}
+
+/** Steps a migration alone may take (actor.migrationOnly), which undo refuses (FR-018). */
+const migrationOnlyActions = [
+  "recordMigrationRun",
+  "recordMoneyMovementGroup",
+  "recordMoneyMovement",
+  "openMonth",
+];
+
+/**
+ * Drives one plan through every Action a person can undo, each in a state where it is valid, and
+ * hands each step to `onStep`; then takes the migration's own steps and checks undo refuses them.
+ */
+function runScenario(given: Values, onStep: (step: Step) => void): void {
+  const amount = drawing(given.amounts);
+  const word = drawing(given.words);
+  const memo = drawing(given.memos);
+  const flag = drawing(given.flags);
+  const dayOf = drawing(given.days);
+  const date = () => `2026-12-${String(dayOf()).padStart(2, "0")}`;
+  const id = (n: number) => uuid(100_000 + n);
+
+  let state = plan();
+  const step = <I>(action: Action<UndoState, I>, input: unknown) => {
+    const before = state;
+    state = did(before, action, input);
+    onStep({ name: action.name, before, after: state });
+  };
+
+  const [bills, spare] = [id(1), id(2)];
+  const [rent, fun, gone, loanPay, saving, home] = [id(10), id(11), id(12), id(13), id(14), id(15)];
+  const [savings, cash, card, mortgage, liability, unused, inbox, replacement] = [
+    id(20),
+    id(21),
+    id(22),
+    id(23),
+    id(24),
+    id(25),
+    id(26),
+    id(27),
+  ];
+  const [grocer, market, florist] = [id(40), id(41), id(42)];
+  const month = "2026-12";
+
+  // Categories and groups.
+  step(createCategoryGroup, { groupId: bills, name: `${word()} Bills` });
+  step(updateCategoryGroup, { groupId: bills, name: `${word()} Costs`, sortOrder: 5 });
+  for (const [categoryId, suffix] of [
+    [rent, "Rent"],
+    [fun, "Fun"],
+    [gone, "Gone"],
+    [loanPay, "Loan"],
+    [saving, "Saving"],
+  ] as const) {
+    step(createCategory, { categoryId, groupId: bills, name: `${word()} ${suffix}` });
+  }
+  step(updateCategory, { categoryId: rent, note: memo(), sortOrder: 3 });
+  step(createCategoryGroup, { groupId: spare, name: `${word()} Spare` });
+  step(deleteCategoryGroup, { groupId: spare });
+
+  // Accounts of each kind: budget with a starting balance, a card, a loan, a liability.
+  step(createAccount, {
+    accountId: savings,
+    name: `${word()} Savings`,
+    type: "savings",
+    transferPayeeId: id(50),
+    startingBalance: { transactionId: id(60), payeeId: id(51), amount: amount() },
+  });
+  step(createAccount, {
+    accountId: cash,
+    name: `${word()} Cash`,
+    type: "cash",
+    transferPayeeId: id(52),
+    startingBalance: { transactionId: id(61), payeeId: id(53), amount: amount() },
+  });
+  step(createAccount, {
+    accountId: card,
+    name: `${word()} Card`,
+    type: "creditCard",
+    transferPayeeId: id(54),
+    paymentCategoryId: id(16),
+    paymentGroupId: id(3),
+  });
+  step(createAccount, {
+    accountId: mortgage,
+    name: `${word()} Mortgage`,
+    type: "mortgage",
+    transferPayeeId: id(55),
+    loanDetails: {
+      interestRates: { "2026-12-01": amount() },
+      minimumPayments: {},
+      escrowAmounts: {},
+    },
+    startingBalance: { transactionId: id(62), payeeId: id(51), amount: -amount() },
+  });
+  step(createAccount, {
+    accountId: liability,
+    name: `${word()} Liability`,
+    type: "otherLiability",
+    transferPayeeId: id(56),
+    startingBalance: { transactionId: id(63), payeeId: id(51), amount: -amount() },
+  });
+  step(createAccount, {
+    accountId: inbox,
+    name: `${word()} Inbox`,
+    type: "savings",
+    transferPayeeId: id(57),
+  });
+  step(createAccount, {
+    accountId: unused,
+    name: `${word()} Unused`,
+    type: "checking",
+    transferPayeeId: id(58),
+  });
+  step(deleteAccount, { accountId: unused });
+  step(updateAccount, { accountId: savings, name: `${word()} Reserve`, note: memo() });
+  step(setLoanTerms, {
+    accountId: mortgage,
+    month,
+    interestRate: amount(),
+    minimumPayment: amount(),
+    escrowAmount: amount(),
+  });
+  step(pairLoanCategory, {
+    accountId: mortgage,
+    pairedCategory: { categoryId: home, groupId: bills, name: `${word()} Home` },
+  });
+  step(replaceWithLoanAccount, {
+    accountId: liability,
+    loanAccountId: replacement,
+    loanType: "personalLoan",
+    transferPayeeId: id(59),
+    adjustmentTransactionId: id(64),
+    adjustmentPayeeId: id(65),
+    startingTransactionId: id(66),
+    startingPayeeId: id(51),
+    pairedCategory: { categoryId: loanPay },
+  });
+
+  // Payees and their rules.
+  step(upsertPayee, { payeeId: grocer, name: `${word()} Grocer` });
+  step(upsertPayee, { payeeId: grocer, name: `${word()} Greengrocer`, hidden: true });
+  step(upsertPayee, { payeeId: market, name: `${word()} Market` });
+  step(upsertPayee, { payeeId: florist, name: `${word()} Florist` });
+  step(setPayeeRenameRule, {
+    id: id(70),
+    payeeId: grocer,
+    operator: "contains",
+    operand: word(),
+  });
+  step(setPayeeRenameRule, { id: id(71), payeeId: grocer, operator: "is", operand: memo() });
+  step(removePayeeRenameRule, { id: id(71) });
+  step(setRenameOnImport, { payeeId: grocer, enabled: false });
+  step(setPayeeCategorization, { payeeId: grocer, categorization: "chosen", categoryId: rent });
+
+  // Transactions: whole, split, a transfer, a card purchase, an edit and a deletion.
+  step(recordTransaction, {
+    transactionId: id(80),
+    accountId: checking,
+    date: date(),
+    amount: -amount(),
+    payeeId: grocer,
+    categoryId: rent,
+    memo: memo(),
+    flagColor: flag(),
+    cleared: "cleared",
+    approved: true,
+  });
+  const [left, right] = [amount(), amount()];
+  step(recordTransaction, {
+    transactionId: id(81),
+    accountId: checking,
+    date: date(),
+    amount: -(left + right),
+    payeeId: florist,
+    cleared: "uncleared",
+    approved: true,
+    subtransactions: [
+      { subtransactionId: id(82), amount: -left, categoryId: rent, memo: memo() },
+      { subtransactionId: id(83), amount: -right, categoryId: fun },
+    ],
+  });
+  step(recordTransaction, {
+    transactionId: id(84),
+    accountId: savings,
+    date: date(),
+    amount: -amount(),
+    transferAccountId: cash,
+    transferTransactionId: id(85),
+    memo: memo(),
+    cleared: "cleared",
+    approved: true,
+  });
+  step(recordTransaction, {
+    transactionId: id(86),
+    accountId: card,
+    date: date(),
+    amount: -amount(),
+    payeeId: market,
+    categoryId: fun,
+    cleared: "uncleared",
+    approved: true,
+  });
+  step(updateTransaction, { transactionId: id(80), memo: `${memo()} edited`, flagColor: null });
+  step(recordTransaction, {
+    transactionId: id(87),
+    accountId: checking,
+    date: date(),
+    amount: -amount(),
+    payeeId: market,
+    categoryId: fun,
+    cleared: "uncleared",
+    approved: false,
+  });
+  step(deleteTransaction, { transactionId: id(87) });
+  step(combinePayees, { payeeIds: [market, florist], keptPayeeId: market });
+  step(deletePayee, { payeeId: market, replacementPayeeId: grocer });
+
+  // Assigning, moving, targets and expected income.
+  step(assign, {
+    categoryId: rent,
+    month,
+    amount: amount(),
+    movementId: id(90),
+    movedAt: at,
+  });
+  step(moveMoney, {
+    month,
+    fromCategoryId: rent,
+    toCategoryId: fun,
+    amount: amount(),
+    movementId: id(91),
+    movedAt: at,
+  });
+  step(setTarget, { categoryId: fun, kind: "monthlySavings", amount: amount(), month });
+  step(snoozeTarget, { categoryId: fun, month, snoozed: true, snoozedAt: at });
+  step(snoozeTarget, { categoryId: fun, month, snoozed: false });
+  step(removeTarget, { categoryId: fun });
+  step(setExpectedIncome, { month, amount: amount() });
+  step(setTarget, { categoryId: saving, kind: "monthlySavings", amount: amount(), month });
+  step(applyAutoAssign, {
+    month,
+    option: "underfunded",
+    scope: { kind: "categories", categoryIds: [saving] },
+    groupId: id(92),
+    movementIds: [id(93), id(94)],
+    createdAt: at,
+  });
+  step(undoAutoAssign, {
+    groupId: id(92),
+    newGroupId: id(95),
+    movementIds: [id(96), id(97)],
+    createdAt: at,
+  });
+  step(assign, { categoryId: gone, month, amount: amount(), movementId: id(98), movedAt: at });
+  step(deleteCategory, {
+    categoryId: gone,
+    reassignTo: fun,
+    movementIds: [id(99)],
+    movedAt: at,
+  });
+
+  // The month and the plan.
+  step(setMonthNote, { month, note: memo() });
+  step(updatePlanSettings, { dateFormat: "DD/MM/YYYY", flagNames: { [flag()]: word() } });
+
+  // Schedules: one entered now, one split and deleted.
+  step(createScheduledTransaction, {
+    scheduledTransactionId: id(100),
+    accountId: checking,
+    frequency: "monthly",
+    date: "2027-01-05",
+    amount: -amount(),
+    payeeId: grocer,
+    categoryId: rent,
+    memo: memo(),
+  });
+  step(updateScheduledTransaction, {
+    scheduledTransactionId: id(100),
+    memo: `${memo()} edited`,
+    flagColor: flag(),
+  });
+  step(enterScheduledOccurrence, {
+    scheduledTransactionId: id(100),
+    occurrenceDate: "2027-01-05",
+    now: true,
+    transactionId: id(101),
+  });
+  const [first, second] = [amount(), amount()];
+  step(createScheduledTransaction, {
+    scheduledTransactionId: id(102),
+    accountId: checking,
+    frequency: "weekly",
+    date: "2027-01-10",
+    amount: -(first + second),
+    subtransactions: [
+      { subtransactionId: id(103), amount: -first, categoryId: rent },
+      { subtransactionId: id(104), amount: -second, categoryId: fun },
+    ],
+  });
+  step(deleteScheduledTransaction, { scheduledTransactionId: id(102) });
+
+  // Imports into an account with nothing entered, so nothing matches on arrival.
+  const [bank, other] = [amount(), amount()];
+  step(importTransactions, {
+    accountId: inbox,
+    includeBeforeReconciled: false,
+    rows: [
+      {
+        transactionId: id(110),
+        payeeId: id(111),
+        date: date(),
+        amount: -bank,
+        payeeText: `${word()} SHOP`,
+      },
+      {
+        transactionId: id(112),
+        payeeId: id(113),
+        date: date(),
+        amount: -other,
+        payeeText: `${word()} STORE`,
+      },
+    ],
+  });
+  step(recordTransaction, {
+    transactionId: id(114),
+    accountId: inbox,
+    date: date(),
+    amount: -bank - 10,
+    payeeId: grocer,
+    categoryId: rent,
+    cleared: "uncleared",
+    approved: true,
+  });
+  step(matchTransactions, { importedTransactionId: id(110), enteredTransactionId: id(114) });
+  step(unmatchTransaction, { transactionId: id(114) });
+  step(approveTransactions, { transactionIds: [id(110)] });
+  step(rejectTransactions, { transactionIds: [id(112)], blockedAt: at });
+
+  // Bulk steps.
+  step(moveTransactions, { transactionIds: [id(80)], toAccountId: savings });
+  step(duplicateTransactions, {
+    copies: [
+      {
+        transactionId: id(81),
+        copyId: id(120),
+        parts: [{ subtransactionId: id(121) }, { subtransactionId: id(122) }],
+      },
+    ],
+  });
+
+  // Reconciling, a loan's balance, closing and reopening.
+  step(reconcileAccount, {
+    accountId: checking,
+    adjustmentTransactionId: id(130),
+    adjustmentPayeeId: id(131),
+    reconciledAt: at,
+    bankBalance: amount(),
+  });
+  step(updateLoanBalance, {
+    accountId: mortgage,
+    adjustmentTransactionId: id(132),
+    adjustmentPayeeId: id(131),
+    reconciledAt: at,
+    balance: -amount(),
+    estimateTransactionIds: [id(133), id(134), id(135)],
+  });
+  step(closeAccount, {
+    accountId: cash,
+    adjustmentTransactionId: id(136),
+    adjustmentPayeeId: id(137),
+  });
+  step(reopenAccount, { accountId: cash });
+
+  // A migration's own steps: refused to a person, and not undone once a migration took them.
+  const person = state.actor;
+  let migrating: UndoState = { ...state, actor: migrationActor(person) };
+  const migrationStep = <I>(action: Action<UndoState, I>, input: unknown) => {
+    expect(runAction(action, state, input)).toMatchObject({
+      ok: false,
+      error: { code: "actor.migrationOnly" },
+    });
+    migrating = did(migrating, action, input);
+    expect(
+      refusal({ ...migrating, actor: person }, undoOperation, lastId(migrating)),
+    ).toMatchObject({ ok: false, error: { code: "undo.unsupported" } });
+  };
+  migrationStep(recordMigrationRun, { ynabPlanId: id(140), serverKnowledge: 7, ranAt: at });
+  migrationStep(recordMoneyMovementGroup, { groupId: id(141), month, createdAt: at });
+  migrationStep(recordMoneyMovement, {
+    movementId: id(142),
+    month,
+    fromCategoryId: null,
+    toCategoryId: rent,
+    amount: amount(),
+    movedAt: at,
+    source: "manual_assign",
+    groupId: id(141),
+  });
+  migrationStep(openMonth, { month: "2027-01" });
+}
+
+/** JSON with sorted keys, so two rows compare equal whatever the order of their fields. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      : v,
+  );
+}
+
+/**
+ * The facts as the store holds them: each collection a set of rows. A row an undo puts back
+ * lands at the end of its list, where the store has no order to keep.
+ */
+const asSets = (state: UndoState) =>
+  Object.fromEntries(
+    Object.entries(factsOf(state)).map(([key, value]) => [
+      key,
+      Array.isArray(value) ? value.map(canonical).sort() : canonical(value),
+    ]),
+  );
+
+/** Auto-assign's undo records reversing movements in a new group (register YR-60, YR-72). */
+const reversedByMovements = new Set(["applyAutoAssign", "undoAutoAssign"]);
+const movementHistory = ["moneyMovements", "moneyMovementGroups"] as const;
+
+/**
+ * Whether `actual` holds the facts `expected` does. After an auto-assign's undo or redo, the
+ * movement history is the step's own, plus rows with the reversal's new ids and nothing else.
+ */
+function expectFacts(
+  actual: UndoState,
+  expected: UndoState,
+  step: Step,
+  newIds: string[],
+  phase: string,
+) {
+  const label = `${step.name}, ${phase}`;
+  if (!reversedByMovements.has(step.name)) {
+    expect(asSets(actual), label).toEqual(asSets(expected));
+    return;
+  }
+  const rest = (state: UndoState) =>
+    Object.fromEntries(
+      Object.entries(asSets(state)).filter(([key]) => !movementHistory.some((k) => k === key)),
+    );
+  expect(rest(actual), label).toEqual(rest(expected));
+  for (const key of movementHistory) {
+    const kept = actual[key].filter((row) => !newIds.includes(row.id));
+    expect(kept.map(canonical).sort(), `${label}: ${key}`).toEqual(
+      step.after[key].map(canonical).sort(),
+    );
+  }
+}
+
+let fresh = 900_000;
+/** Ids for what a reversal records anew: an auto-assign's undo, its group then its movements. */
+const freshIds = () => Array.from({ length: 4 }, () => uuid((fresh += 1)));
+
+/** Undoes the step, back to the facts before it, then redoes it, to the facts after it (SC-004). */
+function undoThenRedo(step: Step): void {
+  const undoIds = freshIds();
+  const undone = undo(step.after, lastId(step.after), undoIds);
+  expectFacts(undone, step.before, step, undoIds, "undone");
+  const redoIds = freshIds();
+  const redone = redo(undone, lastId(undone), redoIds);
+  expectFacts(redone, step.after, step, [...undoIds, ...redoIds], "redone");
+}
+
+/**
+ * Actions no person's undo takes, each with why. Every other Action the domain exports runs in
+ * the scenario.
+ */
+const notUndone = [
+  // Run on no plan's state: a person, and a plan's creation (FR-018).
+  "createPerson",
+  "createPlan",
+  // Membership: who may see the plan is not undone (FR-018, undo.unsupported).
+  "addMember",
+  "removeMember",
+  // The reversals themselves: an undo is taken back by redo, a redo by undo.
+  "undoOperation",
+  "redoOperation",
+  // A migration's alone (actor.migrationOnly): re-running the migration settles them; the
+  // scenario checks undo refuses each.
+  ...migrationOnlyActions,
+];
+
+const isAction = (value: unknown): value is { readonly name: string } =>
+  typeof value === "object" &&
+  value !== null &&
+  "name" in value &&
+  "input" in value &&
+  "preconditions" in value &&
+  "apply" in value;
+
+describe("every Action, undone then redone (SC-004, US6, FR-018)", () => {
+  it("leaves the facts before a step when undone, and those after it when redone", () => {
+    fc.assert(
+      fc.property(values, (given) => {
+        runScenario(given, undoThenRedo);
+      }),
+      { numRuns: 20 },
+    );
+  });
+
+  it("runs every Action the domain exports, but those listed as not undone", () => {
+    const [given] = fc.sample(values, { numRuns: 1, seed: 42 });
+    if (given === undefined) throw new Error("no sample");
+    const ran: string[] = [];
+    const unchanged: string[] = [];
+    runScenario(given, (step) => {
+      ran.push(step.name);
+      // A step that changes nothing would make its undo prove nothing.
+      if (canonical(asSets(step.before)) === canonical(asSets(step.after)))
+        unchanged.push(step.name);
+    });
+    expect(unchanged).toEqual([]);
+    const everything: unknown[] = Object.values(domain);
+    const exported = everything.filter(isAction).map((action) => action.name);
+    expect([...new Set([...ran, ...notUndone])].sort()).toEqual([...new Set(exported)].sort());
+    expect(ran.filter((name) => notUndone.includes(name))).toEqual([]);
   });
 });
