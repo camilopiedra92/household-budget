@@ -38,6 +38,7 @@ export const errorCodes = [
   "payee.system",
   "account.type",
   "transfer.self",
+  "move.target",
   "bulk.payeeRename",
   "bulk.cardPayment",
   "range.invalid",

@@ -235,7 +235,15 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
     steps do ([CLOSE]); any other history still refuses it.
   - **Types never change**: `updateAccount` refuses `type` ([CHTYPE]).
   - **`moveTransactions`** (R9): into a tracking account, it drops categories; into a budget account,
-    each transaction needs one.
+    each transaction needs one. **Settled** by Lab L-114 (2026-12-20), against the hypothesis:
+    - a reconciled transaction moves and stays reconciled (we had it refused);
+    - a budget-to-budget transfer side moved into tracking leaves the other side uncategorised (we had
+      the move take its category as input);
+    - the other side of a moved transfer is re-pointed and takes its account's new-transaction cleared
+      state: cleared in a cash account, which is the web app's default there, uncleared elsewhere;
+    - a matched transaction moves with its partner;
+    - YNAB's menu offers no loan and no closed account as a target, so the Action refuses them
+      (`move.target`).
   - **`replaceWithLoanAccount`** applies [CHTYPE]'s steps: create the loan account with the old
     balance, then adjust the old account to zero, close it, add " (Original)" to its name, delete its
     schedules, and remove its payment category's target. **Settled** by Lab L-113 (2026-12-20): the
@@ -253,9 +261,11 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
     (feature 001, `BatchResult`), with one `groupId` written on each Operation.
   - New Actions where no single Action exists:
     - `moveTransactions`;
-    - `duplicateTransactions` (copies keep date, amount, payee, category, memo, flag and parts, and
-      start uncleared, approved, not imported, not matched; a transfer is copied with both sides —
-      **hypothesis**, Lab L-114);
+    - `duplicateTransactions`: copies keep date, amount, payee, category, memo, flag, parts and cleared
+      state, a reconciled one becoming cleared, and start approved, not imported, not matched; a
+      transfer is copied with both sides, the other side taking its account's new-transaction cleared
+      state; a loan side keeps its debt type. **Settled** by Lab L-114 (2026-12-20); the hypothesis
+      "start uncleared" was wrong;
     - `approveTransactions`;
     - `rejectTransactions`.
   - Other bulk edits are batches of `updateTransaction` and `deleteTransaction`.

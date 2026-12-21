@@ -2673,8 +2673,8 @@ export const webRecipes: readonly WebRecipe[] = [
     question: "R9, R8: duplicating and moving transactions",
     steps: [
       "In the Lab plan, import 'lab-L114-1' -1.14 into Lab Checking, approve it, flag it red, reconcile it; duplicate it in the web app; read the copy",
-      "Duplicate a transfer Lab Checking → Lab Savings of 2.14, and a Lab Loan payment with its debt type; read the copies",
-      "Move a reconciled transaction to Lab Savings; move one side of a transfer Lab Checking → Lab Savings to Lab Cash, and another into a tracking account; move a matched transaction; read each result or refusal",
+      "Duplicate a transfer Lab Checking → Lab Cash 100 of 2.14, and a Lab Loan payment with its debt type; read the copies",
+      "Move a reconciled transaction to Lab Cash 100; move the Lab Checking side of one transfer Lab Checking → Lab Cash 100 to Lab Card B, and of another into Lab Tracking; move a matched transaction; read each result or refusal",
     ],
     readings: [
       "imported copy",
@@ -2687,7 +2687,20 @@ export const webRecipes: readonly WebRecipe[] = [
     ],
     hypothesis:
       "FR-015, FR-017: copies keep date, amount, payee, category, memo, flag, parts and debt type, start uncleared, approved, not imported; a reconciled move is refused; the other side is re-pointed; into tracking the other side needs a category; a matched one moves with its partner",
-    expected: "pending",
+    expected: {
+      "imported copy":
+        "same date, amount, payee, category, memo and red flag; cleared (the original was reconciled), approved, no import id",
+      "transfer copy":
+        "a new transfer with both sides; the copied side keeps its cleared state, the other side in the cash account starts cleared",
+      "loan copy": "a new transfer; the loan side keeps debt type payment, uncleared",
+      "reconciled move": "moved, no refusal; still reconciled, import id kept",
+      "transfer to third":
+        "moved to the card; the other side re-pointed to it, cleared in the cash account",
+      "transfer into tracking":
+        "moved; the other side re-pointed, cleared, left uncategorised; nothing asked",
+      "matched move":
+        "moved with its partner, still matched; the menu offers no loan or closed account",
+    },
   },
   {
     id: "L-115",

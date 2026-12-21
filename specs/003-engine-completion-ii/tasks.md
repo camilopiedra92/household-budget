@@ -153,7 +153,7 @@ on the Lab plan, SC-003 (L-121).
 - [ ] T030 [US4] Change `deleteAccount` in `packages/domain/src/actions/accounts.ts`
       Cases (`accounts.test.ts`): US4-AS4 any transaction other than the starting balance refuses; only the starting balance → deleted with it, its payment category, transfer payee, BlockedImportIds and importSettings; every feature 001/002 refusal still holds (schedule, incoming transfer, paired loan category, payment category's uses); US4-AS5 a type change refused (`account.type`)
 - [ ] T031 [US4] Add `moveTransactions` in `packages/domain/src/actions/bulk.ts`
-      Cases (`bulk.test.ts`): US4-AS6 into tracking drops categories; into a budget account requires one, except a transfer side whose other side is budget (both carry none, the staying side's category dropped); a budget-to-budget transfer side into tracking takes the other side's category; the other side re-pointed; a matched partner moves along; refusals: reconciled, other side reconciled, `transfer.self`, `import.duplicate`
+      Cases (`bulk.test.ts`): US4-AS6 into tracking drops categories; into a budget account requires one, except a transfer side whose other side is budget (both carry none, the staying side's category dropped); a budget-to-budget transfer side into tracking leaves the other side uncategorised; the other side re-pointed with its account's new-transaction cleared state; a reconciled one moves and stays reconciled; a matched partner moves along; refusals: `move.target` for a loan or closed account, `transfer.self`, `import.duplicate` (L-114)
 - [ ] T032 [US4] Add `replaceWithLoanAccount` in `packages/domain/src/actions/accounts.ts`
       Cases (`accounts.test.ts`): US4-AS7 the old account zeroed by the closing adjustment, closed, " (Original)" appended (L-113), schedules cancelled, payment category's target removed; the new loan account created
 - [ ] T033 Close US4 with review
@@ -169,7 +169,7 @@ on the Lab plan, SC-003 (L-121).
 - [ ] T034 [US5] Add the bulk field edits as a batch with one `groupId` in `packages/domain/src/actions/bulk.ts` (R9)
       Cases (`bulk.test.ts`): US5-AS1 ten approved together in one operation; US5-AS2 a selection with an approved one refuses rejecting, nothing changes; US5-AS3 `bulk.cardPayment` and `bulk.payeeRename`; FR-017 clear, unclear, flag, memo, categorise, delete
 - [ ] T035 [US5] Add `duplicateTransactions` in `packages/domain/src/actions/bulk.ts`
-      Cases (`bulk.test.ts`): US5-AS4 copies keep date, amount, payee, category, memo, flag, parts and a loan's debt type, start uncleared, approved, not imported, not matched; a transfer copied with both sides (L-114)
+      Cases (`bulk.test.ts`): US5-AS4 copies keep date, amount, payee, category, memo, flag, parts, cleared state (reconciled → cleared) and a loan's debt type, start approved, not imported, not matched; a transfer copied with both sides, the other side cleared in a cash account and uncleared elsewhere (L-114)
 - [ ] T036 [US5] Wire bulk moves through `moveTransactions` in `packages/domain/src/actions/bulk.ts`
       Cases (`bulk.test.ts`): US5-AS5 US4's rules for each transaction; one refused refuses the whole step
 - [ ] T037 Close US5 with review

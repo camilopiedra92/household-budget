@@ -318,8 +318,8 @@ or none do, and compare with the Lab plan.
 3. **Given** a selection, **When** it is categorised as a credit card payment, or its payee is renamed,
    **Then** it is refused, because YNAB allows neither in bulk ([EDIT]).
 4. **Given** a selection, **When** it is duplicated, **Then** each copy keeps the original's date,
-   amount, payee, category, memo, flag and split parts, and starts uncleared, approved, not imported and
-   not matched ([EDIT]: duplicate; field states hypothesis L-114).
+   amount, payee, category, memo, flag, split parts and cleared state, a reconciled one becoming cleared,
+   and starts approved, not imported and not matched ([EDIT]: duplicate; L-114, observed 2026-12-20).
 5. **Given** a selection moved to another account, **When** it is moved, **Then** User Story 4's rules
    for the target account apply to each transaction ([EDIT]: move to account; [CHTYPE]).
 
@@ -610,13 +610,14 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   balance, which is deleted with it. Its type MUST never change. Moving transactions into a tracking
   account MUST drop their categories, and moving them into a budget account MUST require one, except a transfer side whose other side is
   also in a budget account: then neither side carries a category, and the staying side's category is
-  dropped (feature 001's `transfer.category`). A move
-  MUST refuse: a reconciled transaction, a transfer whose other side is reconciled, a transfer onto its
-  own other side, and an import id already
-  present or blocked in the target account; a moved transfer's other side is re-pointed to the target account, and a matched
-  transaction moves with its partner. A transfer between two budget accounts whose side moves into a
-  tracking account leaves the other side needing a category, which the move takes as input (hypotheses
-  L-114). Deleting an account MUST keep every refusal features 001 and 002 give (a schedule or part,
+  dropped (feature 001's `transfer.category`). A move MUST refuse: a loan or closed target account,
+  which YNAB's move menu does not offer; a transfer onto its own other side; and an import id already
+  present or blocked in the target account. A reconciled transaction MUST move, keeping its cleared
+  state. A moved transfer's other side is re-pointed to the target account and takes that account's
+  new-transaction cleared state (cleared in a cash account, else uncleared), and a matched transaction
+  moves with its partner. A transfer between two budget accounts whose side moves into a tracking
+  account leaves the other side uncategorised (L-114, observed 2026-12-20; the refusals of a transfer
+  onto itself and of an import id were not exercised). Deleting an account MUST keep every refusal features 001 and 002 give (a schedule or part,
   another account's transfer, a live paired loan category, and its payment category's assignments,
   targets, snoozes or transactions); only its own starting balance no longer refuses it. Its starting
   balance, payment category, transfer payee, blocked import ids and import settings go with it. ([CLOSE]; [CHTYPE])
@@ -630,10 +631,10 @@ approval state equals YNAB's. Check that re-sending any already imported transac
 
 - **FR-017**: Approving, rejecting, clearing, unclearing, flagging, setting the memo, categorising,
   moving, duplicating and deleting MUST each apply to a selection as one all-or-nothing operation. A
-  duplicate MUST copy date, amount, payee, category, memo, flag and split parts, and start uncleared,
-  approved, with no import fields and no match; a loan transaction's debt type is copied; a duplicated
-  transfer creates a new transfer with both
-  sides (hypothesis L-114). Bulk
+  duplicate MUST copy date, amount, payee, category, memo, flag, split parts and cleared state, a
+  reconciled one becoming cleared, and start approved, with no import fields and no match; a loan
+  transaction's debt type is copied; a duplicated transfer creates a new transfer with both sides, the
+  other side taking its account's new-transaction cleared state (L-114, observed 2026-12-20). Bulk
   renaming of payees and bulk categorising as a card payment MUST be refused. ([EDIT]; [MATCH])
 - **FR-018**: Every Action a household member takes MUST be undoable and redoable as one step:
   - an undo MUST restore the facts it changed;
