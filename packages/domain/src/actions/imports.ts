@@ -13,7 +13,9 @@ import { enterInput, enterScheduledOccurrence } from "./schedules.ts";
 import {
   checkTransaction,
   deleteTransaction,
+  oneUpdatePerRow,
   transactionChanges,
+  updateTransaction,
   type TransactionInput,
 } from "./transactions.ts";
 
@@ -472,6 +474,24 @@ function unmatching(
 }
 
 /**
+ * The live row's amount and approval restored as an edit of it (L-107): through updateTransaction,
+ * so a transfer's other side moves with it and a split whose parts no longer add up is refused
+ * (branch review F1). Cleared is each side's own and is written by unmatch itself, as L-107 saw a
+ * reconciled state reverted, which an edit refuses. A migrated match carries no prior state and
+ * restores nothing (YR-86).
+ */
+function restoreChanges(
+  state: PlanState,
+  live: RowOf<"Transaction">,
+  partner: RowOf<"MatchedPartner">,
+): FactChange[] | ActionError {
+  if (partner.enteredBefore == null) return [];
+  const { amount, approved } = partner.enteredBefore;
+  const result = runAction(updateTransaction, state, { transactionId: live.id, amount, approved });
+  return result.ok ? [...result.changes] : result.error;
+}
+
+/**
  * Unmatches (FR-005, data-model MatchedPartner): the live row gets back the amount, cleared state and
  * approval it had before the match, even where edited since, keeps its other edits and drops the
  * import fields; the import is re-created as it was when matched, under its own id (R4, L-107).
@@ -481,12 +501,16 @@ export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({
   input: unmatchInput,
   preconditions: (state, input) => {
     const sides = unmatching(state, input);
-    return "code" in sides ? sides : null;
+    if ("code" in sides) return sides;
+    const restored = restoreChanges(state, sides.live, sides.partner);
+    return "code" in restored ? restored : null;
   },
   apply: (state, input) => {
     const sides = unmatching(state, input);
     if ("code" in sides) throw new Error(sides.message);
     const { live, partner } = sides;
+    const restored = restoreChanges(state, live, partner);
+    if ("code" in restored) throw new Error(restored.message);
     const { fields } = partner;
     const [recreated] = transactionChanges(state, {
       transactionId: partner.id,
@@ -503,13 +527,17 @@ export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({
     if (recreated?.op !== "insert" || recreated.type !== "Transaction") {
       throw new Error("an import is re-created as one transaction");
     }
-    return [
+    return oneUpdatePerRow([
       { op: "delete", type: "MatchedPartner", key: { id: partner.id } },
+      ...restored,
       {
         op: "update",
         type: "Transaction",
-        // A migrated match keeps the live row's state: YNAB does not publish its prior one (YR-86).
-        row: { ...live, ...(partner.enteredBefore ?? {}), ...notImported },
+        row: {
+          id: live.id,
+          ...(partner.enteredBefore == null ? {} : { cleared: partner.enteredBefore.cleared }),
+          ...notImported,
+        },
       },
       {
         op: "insert",
@@ -521,7 +549,7 @@ export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({
           importPayeeNameOriginal: fields.importPayeeNameOriginal,
         },
       },
-    ];
+    ]);
   },
 });
 

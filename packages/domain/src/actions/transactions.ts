@@ -692,7 +692,7 @@ function partPairEdit(state: PlanState, patch: TransactionPatch): FactChange[] {
 }
 
 /** Folds later updates of a row into its first, so an Action writes each row once. */
-function oneUpdatePerRow(changes: readonly FactChange[]): FactChange[] {
+export function oneUpdatePerRow(changes: readonly FactChange[]): FactChange[] {
   const out: FactChange[] = [];
   const first = new Map<string, number>();
   for (const change of changes) {

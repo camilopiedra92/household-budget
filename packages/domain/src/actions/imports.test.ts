@@ -15,7 +15,7 @@ import {
   rejectTransactions,
   unmatchTransaction,
 } from "./imports.ts";
-import { deleteTransaction, updateTransaction } from "./transactions.ts";
+import { deleteTransaction, recordTransaction, updateTransaction } from "./transactions.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const checking = uuid(1);
@@ -746,6 +746,60 @@ describe("approveTransactions and rejectTransactions (FR-005)", () => {
     expect(twice.transactions).toEqual(before.transactions);
     expect(after.matchedPartners).toEqual([]);
     expect(after.blockedImportIds.map((b) => b.importId)).toEqual(["bank-1"]);
+  });
+
+  it("unmatching a transfer side edited since the match restores both sides (branch review F1)", () => {
+    const savings = uuid(9);
+    const facts = planFacts("2026-11")
+      .account(checking, "checking")
+      .account(savings, "savings")
+      .build();
+    const transferPayee = (id: string, account: string) => ({
+      id,
+      planId: facts.plan.id,
+      name: `Transfer : ${account}`,
+      transferAccountId: account,
+      hidden: false,
+      kind: "standard" as const,
+      renameOnImport: true,
+      categorization: "history" as const,
+      defaultCategoryId: null,
+    });
+    const start = stateOf(
+      { ...facts, payees: [transferPayee(uuid(21), checking), transferPayee(uuid(22), savings)] },
+      "2026-12-21",
+    );
+    const applied = (state: PlanState, result: ActionResult) => {
+      if (!result.ok) throw new Error(result.error.message);
+      return applyChanges(state, result.changes);
+    };
+    const moved = applied(
+      start,
+      runAction(recordTransaction, start, {
+        transactionId: uuid(70),
+        accountId: checking,
+        date: "2026-12-08",
+        amount: -50_000,
+        transferAccountId: savings,
+        transferTransactionId: uuid(71),
+        cleared: "uncleared",
+        approved: true,
+      }),
+    );
+    const matched = imported(moved, input([{ importId: "bank-1", amount: -50_000 }]));
+    expect(matched.transactions.find((t) => t.id === uuid(70))?.matchedTransactionId).toBe(
+      uuid(100),
+    );
+    const edited = applied(
+      matched,
+      runAction(updateTransaction, matched, { transactionId: uuid(70), amount: -60_000 }),
+    );
+    const after = applied(
+      edited,
+      runAction(unmatchTransaction, edited, { transactionId: uuid(70) }),
+    );
+    const amountOf = (id: string) => after.transactions.find((t) => t.id === id)?.amount;
+    expect([amountOf(uuid(70)), amountOf(uuid(71))]).toEqual([-50_000, 50_000]);
   });
 
   it("refuses to reject a match whose partner the migration did not carry, as unmatching does (branch review F6)", () => {
