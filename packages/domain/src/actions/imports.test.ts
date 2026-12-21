@@ -50,6 +50,53 @@ const imported = (state: PlanState, raw: unknown): PlanState => {
 };
 
 describe("importTransactions", () => {
+  it("files a row under the payee a renaming rule names, and leaves earlier imports as they were (US3-AS2, FR-011)", () => {
+    const first = imported(base(), input([{ payeeText: "PAYPAL *NETFLIX.COM 1" }]));
+    const own = first.payees.find((p) => p.kind === "standard");
+    const netflix = uuid(5);
+    const withRule: PlanState = {
+      ...first,
+      payees: [
+        ...first.payees,
+        {
+          id: netflix,
+          planId: first.plan.id,
+          name: "Netflix",
+          transferAccountId: null,
+          hidden: false,
+          kind: "standard",
+          renameOnImport: true,
+        },
+      ],
+      payeeRenameRules: [
+        {
+          id: uuid(6),
+          planId: first.plan.id,
+          payeeId: netflix,
+          operator: "contains",
+          operand: "netflix",
+          operandKey: "netflix",
+        },
+      ],
+    };
+    const after = imported(
+      withRule,
+      input([
+        {
+          transactionId: uuid(110),
+          payeeId: uuid(210),
+          amount: -15_990,
+          payeeText: "PAYPAL *NETFLIX.COM 2",
+        },
+      ]),
+    );
+    expect(after.transactions.map((t) => [t.id, t.payeeId, t.importPayeeName])).toEqual([
+      [uuid(100), own?.id, "Paypal *netflix.com 1"],
+      [uuid(110), netflix, "Paypal *netflix.com 2"],
+    ]);
+    expect(after.payees).toHaveLength(withRule.payees.length);
+  });
+
   it("creates a file's rows with YNAB ids, cleared and awaiting approval, under one new payee (US1-AS1, L-117)", () => {
     const after = imported(base(), input([{}, {}]));
     const payee = after.payees.find((p) => p.name === "Corner Shop");

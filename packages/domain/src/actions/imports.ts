@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { foldText } from "../engine/payees.ts";
+import { resolvePayee } from "../engine/payees.ts";
 import { assignImportIds } from "../import/importIds.ts";
 import { f } from "../ontology/fields.ts";
 import { flagColors, notImported, type PlanState, type RowOf } from "../ontology/objects.ts";
@@ -56,14 +56,6 @@ const titleCase = (text: string): string =>
     .toLowerCase()
     .replace(/(^|\s)(\S)/g, (_, space: string, letter: string) => space + letter.toUpperCase());
 
-/** The payee whose name is the text, compared as renaming rules compare (L-108); US3 adds the rules. */
-function payeeFor(payees: readonly RowOf<"Payee">[], text: string): RowOf<"Payee"> | undefined {
-  const key = foldText(text);
-  return payees.find(
-    (p) => p.kind === "standard" && p.transferAccountId === null && foldText(p.name) === key,
-  );
-}
-
 /**
  * A payee's default category under "history", YNAB's default: the category of its transaction last
  * entered with one, whatever its date; a split does not count (FR-013, L-109). Entry order is id
@@ -110,10 +102,10 @@ interface Arrival {
   readonly text: string;
 }
 
-/** The payee a row takes, and the insert when it is new (FR-003; US3 adds renaming rules). */
+/** The payee a row takes, by renaming rule or name, and the insert when it is new (FR-003, FR-011). */
 function payeeOf(state: PlanState, arrival: Arrival): { id: string; changes: FactChange[] } {
-  const found = payeeFor(state.payees, arrival.text);
-  if (found !== undefined) return { id: found.id, changes: [] };
+  const found = resolvePayee(state.payees, state.payeeRenameRules, arrival.text);
+  if (found !== null) return { id: found, changes: [] };
   const row: RowOf<"Payee"> = {
     id: arrival.row.payeeId,
     planId: state.plan.id,
