@@ -2033,6 +2033,22 @@ describe("YNAB's imports, matches and renaming rules (T047, US9, research R13)",
     },
   );
 
+  it("refuses a match whose partner YNAB's history does not return, rather than count the import twice", () => {
+    const { state } = withImport();
+    const entered = tx(63, 31, -4_000, {
+      category_id: id(24),
+      import_id: laterImport,
+      matched_transaction_id: id(70),
+    });
+    const delta = read({ id: id(2), transactions: [entered] } as unknown as PlanDetail, {
+      serverKnowledge: 9,
+      transactionHistory: imported().history,
+    });
+    expect(() =>
+      applySteps(planToSteps(delta, options, state), actor, "2026-12-12", state),
+    ).toThrow(/recordImportFields refused: import.duplicate/);
+  });
+
   it.each([
     ["the import first", true],
     ["the live row first", false],

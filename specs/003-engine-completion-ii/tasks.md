@@ -240,7 +240,7 @@ on the Lab plan, SC-003 (L-121).
 - [x] T049 [US9] Run the migration and reconciliation on both real plans with the owner's token (local only, nothing copied into the repo)
       Cases: US9-AS1 / SC-001 the active plan's 292 import ids, 280 imported payee names, 34 matches and 7 unapproved carried exactly; `--resend-imports` creates 0; the archived plan 0 differences; reports internally consistent (SC-003)
       Done 2026-12-21: the active plan, freshly exported at server knowledge 11496, carried 292 import ids, 280 imported payee names, 34 matches with all 34 partners, 159 blocked import ids and 77 implied rules; 1 unapproved, as YNAB now holds (7 on 2026-12-20, approved since); `reconcile --resend-imports`: 451 resent, 0 created, 0 partners unread, 0 differences. The archived plan, which holds no import: 0 differences. The run found that the history read needs a start date (dc8f315) and that a transfer payee implied a rule on a re-run (fixed beside this note)
-- [ ] T050 Close US9 with review
+- [x] T050 Close US9 with review
 
 ---
 

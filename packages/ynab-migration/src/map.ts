@@ -978,7 +978,13 @@ function importSteps(
   // An import matched in YNAB since the last run is no longer live: its match holds it. Its own
   // fields are cleared first, as the store keeps one import id per account at every step; its
   // partner, recorded below, keeps them.
+  // Only an import history returns as the partner folds: without one the run is refused
+  // (import.duplicate) rather than count the import twice.
+  const returned = new Set(
+    history.flatMap((h) => (h.matched_transaction_id == null ? [] : [h.id])),
+  );
   for (const folded of foldedImports(transactions)) {
+    if (!returned.has(folded)) continue;
     const k = known.transactions.get(folded);
     if (k !== undefined && changed(notImported, k) !== null)
       fieldWrites.push(step(recordImportFields, { transactionId: folded, ...notImported }));
