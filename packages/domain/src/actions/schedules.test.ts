@@ -448,6 +448,13 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
       ...input,
     });
 
+  it("makes its category its payee's default, as an entry does (FR-013, US3 review F5)", () => {
+    const result = enter(plan());
+    if (!result.ok) throw new Error(result.error.message);
+    const after = applyChanges(plan(), result.changes);
+    expect(after.payees.find((p) => p.id === grocer)?.defaultCategoryId).toBe(due.categoryId);
+  });
+
   it("enters it on its date, uncleared and awaiting approval, and moves the schedule on (US2-AS4)", () => {
     expect(enter(plan())).toMatchObject({
       ok: true,
@@ -469,6 +476,8 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
           },
         },
         { op: "update", type: "ScheduledTransaction", row: { ...due, dateNext: "2027-01-10" } },
+        // Its category becomes its payee's default (FR-013).
+        { op: "update", type: "Payee", row: { id: grocer, defaultCategoryId: food } },
       ],
     });
   });
@@ -484,7 +493,11 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
   it("enters it cleared in a cash account, and approved in a loan account (R6)", () => {
     expect(enter(plan({ ...due, accountId: wallet }))).toMatchObject({
       ok: true,
-      changes: [{ row: { cleared: "cleared", approved: false } }, { type: "ScheduledTransaction" }],
+      changes: [
+        { row: { cleared: "cleared", approved: false } },
+        { type: "ScheduledTransaction" },
+        { op: "update", type: "Payee", row: { id: grocer, defaultCategoryId: food } },
+      ],
     });
     expect(
       enter(plan({ ...due, accountId: mortgage, categoryId: null, amount: money(50_000) })),
@@ -508,6 +521,7 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
       changes: [
         { row: { date: "2026-12-12", approved: true, cleared: "uncleared" } },
         { row: { dateNext: "2027-01-20" } },
+        { op: "update", type: "Payee", row: { id: grocer, defaultCategoryId: food } },
       ],
     });
   });

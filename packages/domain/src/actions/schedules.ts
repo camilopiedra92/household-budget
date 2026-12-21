@@ -13,6 +13,7 @@ import { addMonthsToDate, isoDate, type IsoDate } from "../time/time.ts";
 import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
+import { withDefaultUpkeep } from "./payee-defaults.ts";
 import { checkRef } from "./refs.ts";
 import {
   checkAmount,
@@ -394,7 +395,8 @@ export const enterScheduledOccurrence = defineAction<PlanState, EnterInput>({
     if ("code" in entry) throw new Error(entry.message);
     const { held, transaction } = entry;
     const next = nextDate(held, held.dateNext);
-    return [
+    // An entered occurrence is a transaction entered with its category (FR-013; US3 review F5).
+    return withDefaultUpkeep(state, [
       ...(transaction === null ? [] : transactionChanges(state, transaction)),
       ...(next === null
         ? [
@@ -412,6 +414,6 @@ export const enterScheduledOccurrence = defineAction<PlanState, EnterInput>({
               row: { ...held, dateNext: next },
             } as const,
           ]),
-    ];
+    ]);
   },
 });
