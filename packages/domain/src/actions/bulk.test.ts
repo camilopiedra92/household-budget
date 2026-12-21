@@ -637,6 +637,31 @@ describe("duplicating transactions (US5-AS4, FR-017, L-114, YR-71)", () => {
     expect(after.payees.find((p) => p.id === uuid(139))?.defaultCategoryId).toBe(food);
   });
 
+  it("copies a split part's tracking-side pair with the part's category (review F3)", () => {
+    const state = recorded(plan(), {
+      transactionId: uuid(178),
+      amount: -3_000,
+      subtransactions: [
+        { subtransactionId: uuid(179), amount: -1_000, categoryId: food },
+        {
+          subtransactionId: uuid(180),
+          amount: -2_000,
+          categoryId: food,
+          transferAccountId: asset,
+          transferTransactionId: uuid(181),
+        },
+      ],
+    });
+    const after = duplicated(state, [
+      { transactionId: uuid(181), copyId: uuid(182), transferCopyId: uuid(183) },
+    ]);
+    expect(tx(after, uuid(183))).toMatchObject({
+      accountId: checking,
+      amount: -2_000,
+      categoryId: food,
+    });
+  });
+
   it("keeps a loan entry's debt type", () => {
     const base = recorded(plan(), { transactionId: uuid(160), accountId: loan, amount: 5_000 });
     const state: PlanState = {

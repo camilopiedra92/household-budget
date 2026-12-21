@@ -470,8 +470,11 @@ function ownedRows(state: PlanState, tx: TransactionRow) {
 export function currentInput(state: PlanState, tx: TransactionRow): TransactionInput {
   const { parts, pairs } = ownedRows(state, tx);
   const pairOf = (id: string | null) => pairs.find((p) => p.id === id);
+  // A split part's pair names the split, whose part pointing back at it holds the budget side's
+  // category (review F3).
+  const partOfSplit = state.subtransactions.find((p) => p.transferTransactionId === tx.id);
   const budgetSideCategory = (own: string | null, pairId: string | null) =>
-    onBudget(state, tx.accountId) ? own : (pairOf(pairId)?.categoryId ?? null);
+    onBudget(state, tx.accountId) ? own : ((partOfSplit ?? pairOf(pairId))?.categoryId ?? null);
   const isTransfer = tx.transferAccountId !== null;
   return {
     transactionId: tx.id,
