@@ -435,7 +435,7 @@ approval state equals YNAB's. Check that re-sending any already imported transac
 - An import whose amount and date match two entered transactions: it matches the one with the closest
   date (L-106, observed 2026-12-20), then the earliest entered (Clarifications; hypothesis).
 - A zero-amount row in a file: imported. [FBI] states the recent change, while its own error text still
-  says the opposite. Hypothesis L-117.
+  says the opposite. Settled by L-117 (2026-12-20).
 - A split cannot match several imports: matching is one-to-one ([MATCH]).
 - Matching across accounts never happens. Manual matching needs one account register ([MATCH]).
 - A split transaction is a match candidate by its total, for one import only (L-106, observed 2026-12-20).
@@ -474,11 +474,13 @@ approval state equals YNAB's. Check that re-sending any already imported transac
   MUST never be created again, and the import MUST report which ids it skipped (api.ynab.com; [FBI];
   [MATCH]).
 - **FR-003**: An imported transaction MUST:
-  - as a file row, await approval and arrive cleared (hypothesis L-117); as an API row, keep the
+  - as a file row, await approval and arrive cleared (L-117, observed 2026-12-20); as an API row, keep the
     approved and cleared values it brings (api.ynab.com accepts both on create), awaiting approval and
     uncleared when it brings none (L-117, observed 2026-12-20);
   - count in every figure;
-  - keep the payee text as imported and the original statement text;
+  - keep the payee text as imported and the original statement text. A file row's payee text is the
+    statement text with each word's first letter upper-case and the rest lower-case ("LAB117 NEW" →
+    "Lab117 New"); an API row's is kept as sent (L-117, L-106, observed 2026-12-20);
   - take its payee as research R5 orders it: the payee whose name is the text, if renaming is off for
     it; else the most recent matching renaming rule; else the payee with that name, compared as rules
     are (hypothesis L-108); else a new

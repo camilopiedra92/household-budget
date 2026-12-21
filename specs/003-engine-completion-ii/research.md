@@ -351,6 +351,11 @@ feature's PR opens and linked from `CLAUDE.md`.
   options per account, as [FBI]'s "Remember setting for this account". **Settled.**
 - **OFX/QFX/QIF options**: `parseOfx` and `parseQif` take `importMemos`, `swapPayeeMemo` and
   `swapInflowOutflow` ([FBI]). **Settled.**
+- **A file row's payee text**: the statement text, each word with its first letter upper-case and the
+  rest lower-case; the original text is kept apart. The file's own transaction id (OFX `FITID`) is not
+  used: the import id follows FR-002. An API row's payee text is kept as sent. **Settled** by Lab L-117
+  (2026-12-20: "LAB117 NEW" became "Lab117 New", original "LAB117 NEW"); words that are not all
+  upper-case were not tried.
 - **Flag, category, cleared and approved of an import**: an API row's `flag_color`, `category_id`,
   `cleared` and `approved` are kept when given, as the API
   accepts both on create (**settled** by api.ynab.com), and without them arrives uncleared and awaiting

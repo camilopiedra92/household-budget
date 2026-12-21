@@ -2680,7 +2680,15 @@ export const webRecipes: readonly WebRecipe[] = [
     readings: ["arrival", "zero row", "closed account", "before reconciled", "before start"],
     hypothesis:
       "FR-003, FR-006: cleared and awaiting approval; a zero row imported; a closed account refused; the API path applies neither cut-off",
-    expected: "pending",
+    // Observed 2026-12-20: the API steps through the API, the file through the web app's File Import.
+    expected: {
+      arrival:
+        "a file row: cleared, awaiting approval, title-cased payee; an API row without values: uncleared, awaiting approval",
+      "zero row": "imported",
+      "closed account": "created; the account stays closed",
+      "before reconciled": "created (API path)",
+      "before start": "created (API path)",
+    },
   },
   {
     id: "L-118",

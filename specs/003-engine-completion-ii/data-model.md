@@ -12,7 +12,7 @@ declaration (constitution III).
 | Field                     | Type                | Rule                                                                               |
 | ------------------------- | ------------------- | ---------------------------------------------------------------------------------- |
 | `importId`                | text ≤ 36, optional | Unique per account among live transactions. Never changed once set (api.ynab.com). |
-| `importPayeeName`         | text, optional      | The payee text as imported, before renaming rules.                                 |
+| `importPayeeName`         | text, optional      | The payee text as imported, before renaming rules: a file row's title-cased (R15). |
 | `importPayeeNameOriginal` | text, optional      | The statement's original text.                                                     |
 | `matchedTransactionId`    | id, optional        | The MatchedPartner folded into this transaction (R4).                              |
 
