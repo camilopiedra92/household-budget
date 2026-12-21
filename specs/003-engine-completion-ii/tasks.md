@@ -194,7 +194,7 @@ on the Lab plan, SC-003 (L-121).
       Cases (`breakdowns.test.ts`, `creditCards.test.ts`): US8-AS1 a cash advance and a payment beyond a card's debt on the debt line; a loan draw to Ready to Assign and a card's income beyond its debt on the inflows line; income onto a card in debt on neither; the lines still sum to Ready to Assign; a payment category's Funded Spending is its activity less the payments from non-card budget accounts, while Payments Made counts every budget-account transfer in, cards included, so a card-to-card payment shows in Payments Made and leaves Funded Spending (the lines need not sum); a payment from a tracking account is not in Payments Made (L-118)
 - [x] T039 [US8] Remove the weekly-every-N-weeks handling from auto-assign (partial-week entries and their rounding) in `packages/domain/src/engine/autoAssign.ts`, as no fact can hold such a target (L-119, L-120)
       Cases (`autoAssign.test.ts`): US8-AS2 `setTarget` refuses a weekly target with a frequency other than 1, as a migration too (a new test in `actions/targets.test.ts`, seen red with the check removed); the engine tests that build a weekly target every 2 weeks (`autoAssign.test.ts`, `neededBy.test.ts`) go with the code, each named in the commit; a weekly target's later weeks are one entry each, by its weekday; US8-AS3 no case: the partial week cannot arise
-- [ ] T040 Close US8 with review
+- [x] T040 Close US8 with review
 
 ---
 
