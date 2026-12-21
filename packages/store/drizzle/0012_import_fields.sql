@@ -22,7 +22,6 @@ CREATE TABLE "payee_rename_rules" (
 	"operator" text NOT NULL,
 	"operand" text NOT NULL,
 	"operand_key" text NOT NULL,
-	"created_seq" integer NOT NULL,
 	CONSTRAINT "payee_rename_rules_pkey" PRIMARY KEY("id"),
 	CONSTRAINT "payee_rename_rules_operator_check" CHECK ("operator" in ('is', 'contains'))
 );

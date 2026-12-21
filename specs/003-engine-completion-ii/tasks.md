@@ -48,10 +48,10 @@ No new workspace dependency: `csv-parse` moves into `packages/domain` (plan, Tec
 **Purpose**: the ontology types and storage every story uses.
 
 - [x] T001 Declare the import fields on Transaction, PayeeRenameRule, BlockedImportId, MatchedPartner, Payee.renameOnImport, payee kind `manualBalanceAdjustment`, Category kind `creditCardInterest`, Account.importSettings and Operation.groupId/undoes in `packages/domain/src/ontology/objects.ts`, and regenerate the store's migration in `packages/store/drizzle/`
-      Fields and rules: data-model.md Transaction.importId, Transaction.importPayeeName, Transaction.importPayeeNameOriginal, Transaction.matchedTransactionId; PayeeRenameRule.payeeId, .operator, .operand, .createdSeq, .operandKey; BlockedImportId.accountId, .importId, .blockedAt; MatchedPartner.transactionId, .fields, .enteredBefore; Payee.renameOnImport; Category.kind; Account.importSettings; Operation.groupId, Operation.undoes
+      Fields and rules: data-model.md Transaction.importId, Transaction.importPayeeName, Transaction.importPayeeNameOriginal, Transaction.matchedTransactionId; PayeeRenameRule.payeeId, .operator, .operand, .operandKey (`.createdSeq` dropped by L-108: YNAB ranks by payee, not by rule); BlockedImportId.accountId, .importId, .blockedAt; MatchedPartner.transactionId, .fields, .enteredBefore; Payee.renameOnImport; Category.kind; Account.importSettings; Operation.groupId, Operation.undoes
       Cases (`objects.test.ts`, `schema.test.ts`): an import id over 36 characters is rejected; a second transaction with the same (accountId, importId) is refused by the store; two rules with the same (payeeId, operator, operandKey) are refused; an empty operand is rejected; `pnpm check`'s `db:verify` passes with the committed migration
-- [x] T002 [P] Add the text key in `packages/domain/src/engine/payees.ts`: `foldText` = NFC, then `toLowerCase()` (R15, L-108)
-      Cases (`payees.test.ts`): "AMZN" equals "amzn"; composed "é" equals decomposed "é"; "café" differs from "cafe"; Turkish dotted I folds locale-independently
+- [x] T002 [P] Add the text key in `packages/domain/src/engine/payees.ts`: `foldText` = `toLowerCase()`, no normalisation (R15; L-108 dropped the NFC step)
+      Cases (`payees.test.ts`): "AMZN" equals "amzn"; "CAFÉ" equals "café"; decomposed "é" differs from composed "é"; "café" differs from "cafe"; Turkish dotted I folds locale-independently
 - [x] T003 [P] Add the new error codes to `packages/domain/src/actions/errors.ts` (contracts/actions.md, New error codes)
       Cases: none (a list).
 
@@ -131,7 +131,7 @@ on the Lab plan, SC-003 (L-121).
 **Independent Test**: imports in a test plan resolve to the payees the rules and names say.
 
 - [ ] T024 [US3] Add `resolvePayee` in `packages/domain/src/engine/payees.ts` (R5) and wire it into `importTransactions`
-      Cases (`payees.test.ts`, `imports.test.ts`): US3-AS2 CONTAINS on a substring; US3-AS3 any of several rules; US3-AS4 the most recent rule across payees wins; US3-AS5 "don't rename" first; US3-AS6 the same name (folded) else a new payee; EC:rules never rename past transactions
+      Cases (`payees.test.ts`, `imports.test.ts`): US3-AS2 CONTAINS on a substring; US3-AS3 any of several rules; US3-AS4 IS before CONTAINS, then the folded operand ascending, then among identical rules the payee with the highest id (YR-65); US3-AS5 "don't rename" first; US3-AS6 the same name (folded) else a new payee; EC:rules never rename past transactions
 - [ ] T025 [US3] Add `setPayeeRenameRule`, `removePayeeRenameRule` and `setRenameOnImport` in `packages/domain/src/actions/payees.ts`, and the IS rule written when an imported payee is corrected (R5)
       Cases (`payees.test.ts`): US3-AS1 correcting "AMZN MKTP US*2K4" to Amazon creates an IS rule a later import follows; a manual transaction creates none; transfer and system payees take no rule (`payee.system`); a duplicate rule by operandKey is refused
 - [ ] T026 [US3] Add `combinePayees` and change `deletePayee` in `packages/domain/src/actions/payees.ts`

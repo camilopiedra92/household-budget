@@ -2551,7 +2551,17 @@ export const webRecipes: readonly WebRecipe[] = [
     readings: ["IS vs CONTAINS", "after combine", "case", "accents", "decomposed", "name match"],
     hypothesis:
       "R5: the most recent matching rule wins; combining moves rules; matching folds case (NFC, lower-case) with accents significant; a payee's own name matches the same way",
-    expected: "pending",
+    expected: {
+      "IS vs CONTAINS":
+        "an IS rule wins over any CONTAINS rule; of different CONTAINS operands, the first in folded order; of identical ones, the rule of the payee created most recently",
+      "after combine":
+        "the kept payee holds its own rules and the combined payee's, duplicates included",
+      case: "case-insensitive, accented capitals included: 'CAFÉ108' matches 'café108'",
+      accents: "significant: 'cafe108' does not match 'café108'",
+      decomposed:
+        "no normalisation: a decomposed 'café108' does not match, and its new payee keeps the decomposed name",
+      "name match": "'L-108 ALPHA' resolves to the payee L-108 Alpha",
+    },
   },
   {
     id: "L-109",

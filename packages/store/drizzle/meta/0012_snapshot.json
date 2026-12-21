@@ -1138,12 +1138,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "created_seq": {
-          "name": "created_seq",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
         }
       },
       "indexes": {

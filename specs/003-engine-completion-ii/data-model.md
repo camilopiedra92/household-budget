@@ -26,15 +26,14 @@ Approval rules:
 
 ### PayeeRenameRule (new)
 
-| Field        | Type               | Rule                                                                                                               |
-| ------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `id`         | id                 |                                                                                                                    |
-| `planId`     | ref Plan           |                                                                                                                    |
-| `payeeId`    | ref Payee          | A standard payee only. Transfer and system payees take none.                                                       |
-| `operator`   | `is` \| `contains` |                                                                                                                    |
-| `operand`    | text, non-empty    | Compared case-insensitively.                                                                                       |
-| `createdSeq` | int                | The creating operation's position, so the most recent wins (R5).                                                   |
-| `operandKey` | text               | The operand NFC-normalised and lower-cased by the Action, so the database compares what the engine compares (R15). |
+| Field        | Type               | Rule                                                                                                                |
+| ------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `id`         | id                 |                                                                                                                     |
+| `planId`     | ref Plan           |                                                                                                                     |
+| `payeeId`    | ref Payee          | A standard payee only. Transfer and system payees take none.                                                        |
+| `operator`   | `is` \| `contains` |                                                                                                                     |
+| `operand`    | text, non-empty    | Compared case-insensitively.                                                                                        |
+| `operandKey` | text               | The operand lower-cased by the Action (`foldText`), so the database compares what the engine compares (R15, YR-64). |
 
 - **Unique**: (`payeeId`, `operator`, `operandKey`).
 

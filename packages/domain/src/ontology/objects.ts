@@ -305,10 +305,8 @@ export const objectTypes = {
       payeeId: f.ref("Payee"),
       operator: f.enum(["is", "contains"]),
       operand: f.text(),
-      /** The operand as rules compare it (NFC, lower-cased), so the store's uniqueness agrees (R15). */
+      /** The operand as rules compare it (lower-cased, `foldText`), so the store's uniqueness agrees (R15). */
       operandKey: f.text(),
-      /** The creating Action's position in the plan's history: the most recent rule wins (R5). */
-      createdSeq: f.int(),
     },
     { unique: [{ fields: ["payeeId", "operator", "operandKey"] }] },
   ),

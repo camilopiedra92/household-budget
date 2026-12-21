@@ -6,11 +6,15 @@ describe("foldText: how renaming rules and payee names compare (FR-011, research
     expect(foldText("AMZN")).toBe(foldText("amzn"));
   });
 
-  it("treats a composed and a decomposed é as one letter", () => {
-    expect(foldText("caf\u00e9")).toBe(foldText("cafe\u0301"));
+  it("keeps a decomposed é apart from a composed one, as YNAB does (Lab L-108)", () => {
+    expect(foldText("cafe\u0301108")).not.toBe(foldText("CAF\u00c9108"));
   });
 
-  it("keeps accents significant: café is not cafe", () => {
+  it("folds an accented capital: CAFÉ matches café (Lab L-108)", () => {
+    expect(foldText("CAF\u00c9108")).toBe(foldText("caf\u00e9108"));
+  });
+
+  it("keeps accents significant: café is not cafe (Lab L-108)", () => {
     expect(foldText("café")).not.toBe(foldText("CAFE"));
   });
 

@@ -131,27 +131,27 @@ Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/000
 ## R5. Payee resolution and renaming rules
 
 - **Decision**:
-  - **PayeeRenameRule**: payee, operator `is` or `contains`, operand, and a creation sequence (the
-    operation's position, decision 0005's ordering).
+  - **PayeeRenameRule**: payee, operator `is` or `contains`, operand and its folded key.
   - **Resolution** of an imported text, case-insensitive:
     1. If a payee whose own name equals the text has `renameOnImport` off, it wins: "don't rename"
        (**settled** by [RENAME]).
-    2. Otherwise, the most recently created matching rule wins.
+    2. Otherwise, the matching rule ranked first wins: IS before CONTAINS, then the folded operand
+       in ascending order, then the payee created most recently, by payee id descending (monotonic
+       UUIDv7, decision 0005). **Settled** by Lab L-108 (YR-65); the last step is [RENAME]'s.
     3. Otherwise, the payee with that exact name.
     4. Otherwise, a new payee.
   - Correcting the payee of an imported transaction creates or updates the IS rule for its imported
     text. A manual transaction with no imported text creates none: **settled** by construction, as
     rules match only imported text ([RENAME]).
-  - **Combine** moves transactions, subtransactions and schedules to the kept payee. It is **hypothesis**
-    whether the combined payees' rules move with them (Lab L-108); our hypothesis is yes, so no rule is
-    lost.
+  - **Combine** moves transactions, subtransactions, schedules and renaming rules to the kept payee;
+    duplicate rules are kept. **Settled** by Lab L-108 for the rules.
 - **Standing**:
-  - IS and CONTAINS, case, OR, and the most recent winning among identical rules: **settled** by
-    [RENAME].
-  - Rule, then name, then new: **settled** by api.ynab.com. The name comparison's case and
-    normalisation, as rules (NFC, lower-cased): **hypothesis**, Lab L-108.
-  - Precedence of IS over a different CONTAINS rule: **hypothesis**, Lab L-108. Until then the most
-    recent wins, as [RENAME] states for identical rules.
+  - IS and CONTAINS, case, OR, and the most recently created payee winning among identical rules:
+    **settled** by [RENAME] and Lab L-108. The hypothesis that the most recent rule wins was wrong.
+  - Rule, then name, then new: **settled** by api.ynab.com. The name comparison folds as rules
+    do: **settled** by Lab L-108 for case.
+  - IS over CONTAINS, and different operands in folded order: **adopted** from Lab L-108 (YR-65), the
+    only rule tried that fits all nine contests; three of them rest on different operands.
 - **Alternatives**: regular expressions. YNAB takes no wildcards ([RENAME]).
 
 ## R6. Payee suggestions (auto-fill)
@@ -384,9 +384,10 @@ feature's PR opens and linked from `CLAUDE.md`.
   the internal group ([CATS]). The migration recognises YNAB's by its hidden system group and name,
   checked on the first run. One per plan or per card, and whether the API lists it: **hypotheses**, Lab
   L-110. A credit account carries no debt type (YR-38), so the category is the only marker.
-- **Case folding**: NFC normalisation, then `String.prototype.toLowerCase()` (Unicode default,
-  locale-independent), accents significant: "café" does not match "CAFE"; a decomposed "é" matches a
-  composed one. **Hypothesis**, Lab L-108.
+- **Case folding**: `String.prototype.toLowerCase()` (Unicode default, locale-independent), no
+  normalisation, accents significant: "CAFÉ" matches "café", "café" does not match "CAFE", and a
+  decomposed "é" does not match a composed one. **Settled** by Lab L-108 (YR-64); the NFC hypothesis
+  was wrong.
 - **Concurrent imports**: the server applies operations in order; the second import of an id is skipped
   and reported, and both operations remain in the log (constitution V's audit record).
 - **Undo scope**: every Action a person takes, except Fresh Start, membership changes and the

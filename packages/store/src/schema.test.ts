@@ -109,8 +109,8 @@ describe("tables derived from the ontology (constitution II and III)", () => {
         values ('${id(6)}', '${plan}', '${account}', '2026-01-02', -1000, 'cleared', true);
       insert into transactions (id, plan_id, account_id, date, amount, cleared, approved)
         values ('${id(7)}', '${plan}', '${account}', '2026-01-02', -1000, 'cleared', true);
-      insert into payee_rename_rules (id, plan_id, payee_id, operator, operand, operand_key, created_seq)
-        values ('${id(8)}', '${plan}', '${payee}', 'contains', 'AMZN', 'amzn', 1);
+      insert into payee_rename_rules (id, plan_id, payee_id, operator, operand, operand_key)
+        values ('${id(8)}', '${plan}', '${payee}', 'contains', 'AMZN', 'amzn');
     `);
     await expect(
       client.query(
@@ -120,8 +120,8 @@ describe("tables derived from the ontology (constitution II and III)", () => {
     ).rejects.toThrow(/unique/i);
     await expect(
       client.query(
-        `insert into payee_rename_rules (id, plan_id, payee_id, operator, operand, operand_key, created_seq)
-         values ('${id(10)}', '${plan}', '${payee}', 'contains', 'amzn', 'amzn', 2)`,
+        `insert into payee_rename_rules (id, plan_id, payee_id, operator, operand, operand_key)
+         values ('${id(10)}', '${plan}', '${payee}', 'contains', 'amzn', 'amzn')`,
       ),
     ).rejects.toThrow(/unique/i);
   });

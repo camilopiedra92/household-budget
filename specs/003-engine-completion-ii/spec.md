@@ -241,8 +241,9 @@ active plan's imported payee names and the payee each one ended up with.
    no wildcards ([RENAME]).
 3. **Given** several rules on one payee, **When** an import matches any of them, **Then** the payee
    applies (OR) ([RENAME]).
-4. **Given** the same rule on two payees, **When** an import matches it, **Then** the rule created most
-   recently wins ([RENAME]).
+4. **Given** the same rule on two payees, **When** an import matches it, **Then** the rule of the payee
+   created most recently wins ([RENAME]; Lab L-108). Of different matching rules, an IS rule wins over
+   any CONTAINS rule, then the operand first in folded order (Lab L-108, YR-65).
 5. **Given** an imported text marked "don't rename", **When** it is imported again, **Then** it keeps its
    own name, and correcting it creates no rule until that payee is deleted ([RENAME]).
 6. **Given** an import with no matching rule, **When** its payee is resolved, **Then** it takes the payee
@@ -482,8 +483,8 @@ approval state equals YNAB's. Check that re-sending any already imported transac
     statement text with each word's first letter upper-case and the rest lower-case ("LAB117 NEW" →
     "Lab117 New"); an API row's is kept as sent (L-117, L-106, observed 2026-12-20);
   - take its payee as research R5 orders it: the payee whose name is the text, if renaming is off for
-    it; else the most recent matching renaming rule; else the payee with that name, compared as rules
-    are (hypothesis L-108); else a new
+    it; else the matching renaming rule that YR-65 ranks first; else the payee with that name, compared as rules
+    are (L-108); else a new
     payee;
   - carry the flag and category its row brings, when it brings them (api.ynab.com accepts both on
     create; a file row brings neither);
@@ -553,15 +554,19 @@ approval state equals YNAB's. Check that re-sending any already imported transac
 **Payees**
 
 - **FR-011**: The plan MUST hold renaming rules per payee, of kind IS or CONTAINS:
-  - matching is case-insensitive: both texts are Unicode-normalised (NFC) and lower-cased, accents
-    significant (hypothesis L-108);
+  - matching is case-insensitive: both texts are lower-cased, accented capitals included, with no
+    Unicode normalisation, so a decomposed letter does not match its composed form; accents are
+    significant (L-108, YR-64);
   - several rules on one payee combine with OR;
-  - among identical rules on different payees, the one created most recently wins.
+  - when an imported text matches several rules, an IS rule wins over a CONTAINS rule, then the operand
+    first in folded order, then, among identical rules on different payees, the one on the payee created
+    most recently (L-108, YR-65).
     Correcting an imported transaction's payee MUST create or update an IS rule. Rules MUST apply only to
     later imports. ([RENAME])
 - **FR-012**: A household member MUST be able to:
   - turn renaming off for an imported text, which makes it a payee of its own whose renaming is off;
-  - combine payees, moving every transaction and schedule to the kept name;
+  - combine payees, moving every transaction, schedule and renaming rule to the kept name, duplicate
+    rules included (L-108);
   - hide payees;
   - delete a payee, moving its transactions to a replacement or to no payee.
     Transfer and payment payees MUST follow their account and refuse being renamed, hidden or deleted on
