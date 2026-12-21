@@ -809,4 +809,32 @@ describe("a payee's default category (US3-AS9, FR-013, research R6, L-109)", () 
       runAction(setPayeeCategorization, withPayees(), { payeeId: uuid(4), categorization: "off" }),
     ).toMatchObject({ ok: false, error: { code: "payee.system" } });
   });
+
+  it("refuses a chosen category no transaction could take: deleted, or a system one", () => {
+    const state = start();
+    const gone = {
+      ...state,
+      categories: state.categories.map((c) => (c.id === food ? { ...c, deleted: true } : c)),
+    };
+    expect(
+      runAction(setPayeeCategorization, gone, {
+        payeeId: grocer,
+        categorization: "chosen",
+        categoryId: food,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "ref.missing" } });
+    const payment = {
+      ...state,
+      categories: state.categories.map((c) =>
+        c.id === home ? { ...c, kind: "creditCardPayment" as const } : c,
+      ),
+    };
+    expect(
+      runAction(setPayeeCategorization, payment, {
+        payeeId: grocer,
+        categorization: "chosen",
+        categoryId: home,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "category.system" } });
+  });
 });

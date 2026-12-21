@@ -4,6 +4,7 @@ import { payeeCategorizations, payeeKinds, type PlanState } from "../ontology/ob
 import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import { checkRef } from "./refs.ts";
+import { checkCategory } from "./transactions.ts";
 import type { ActionError } from "./errors.ts";
 import { foldText } from "../engine/payees.ts";
 
@@ -368,7 +369,8 @@ export const setPayeeCategorization = defineAction<PlanState, z.infer<typeof cat
     if (input.categorization !== "chosen") return null;
     return input.categoryId === undefined
       ? { code: "input.invalid", message: "a chosen categorisation needs its category" }
-      : checkRef(state.categories, input.categoryId, state.plan.id, "Category");
+      : // A chosen category fills new transactions, so it must be one a transaction may take.
+        checkCategory(state, input.categoryId);
   },
   apply: (state, input): FactChange[] => {
     const p = state.payees.find((x) => x.id === input.payeeId);

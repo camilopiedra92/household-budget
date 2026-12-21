@@ -76,7 +76,7 @@ function pairedLoan(state: PlanState, categoryId: string): string | null {
   return account !== undefined && loanAccountTypes.includes(account.type) ? account.id : null;
 }
 
-function checkCategory(state: PlanState, categoryId: string): ActionError | null {
+export function checkCategory(state: PlanState, categoryId: string): ActionError | null {
   const missing = checkRef(state.categories, categoryId, state.plan.id, "Category");
   if (missing) return missing;
   const category = state.categories.find((c) => c.id === categoryId);
