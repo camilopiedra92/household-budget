@@ -55,3 +55,88 @@ export function addMonths(month: YearMonth, count: number): YearMonth {
 export function monthsBetween(from: YearMonth, to: YearMonth): number {
   return index(to) - index(from);
 }
+
+/** A month's last day: a card's debt at the month's end is its balance then (research R3). */
+export function lastDayOf(month: YearMonth): IsoDate {
+  return `${month}-${pad(daysIn(Number(month.slice(0, 4)), Number(month.slice(5, 7))), 2)}` as IsoDate;
+}
+
+/** The date `count` months later (or earlier), its day clamped to that month's last day. */
+export function addMonthsToDate(date: IsoDate, count: number): IsoDate {
+  const month = addMonths(monthOf(date), count);
+  const year = Number(month.slice(0, 4));
+  const day = Math.min(Number(date.slice(8, 10)), daysIn(year, Number(month.slice(5, 7))));
+  return `${month}-${pad(day, 2)}` as IsoDate;
+}
+
+/** Days from 1970-01-01 to a civil date (Howard Hinnant's days_from_civil), no Date object. */
+function daysFromCivil(year: number, month: number, day: number): number {
+  const y = month <= 2 ? year - 1 : year;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+/** Civil date from days since 1970-01-01, the inverse of daysFromCivil (Howard Hinnant). */
+function civilFromDays(days: number): IsoDate {
+  const z = days + 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor(
+    (doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365,
+  );
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const day = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const month = mp < 10 ? mp + 3 : mp - 9;
+  const year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+  return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}` as IsoDate;
+}
+
+/** The date `count` days later (or earlier). */
+export function addDays(date: IsoDate, count: number): IsoDate {
+  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
+  return civilFromDays(daysFromCivil(year, month, day) + count);
+}
+
+/** A day of a month, clamped to the month's last day (the 31st is the 30th in April). */
+export function dayIn(month: YearMonth, day: number): IsoDate {
+  const last = daysIn(Number(month.slice(0, 4)), Number(month.slice(5, 7)));
+  return `${month}-${pad(Math.min(day, last), 2)}` as IsoDate;
+}
+
+/** Days from one date to another, negative when `to` is earlier. */
+export function daysBetween(from: IsoDate, to: IsoDate): number {
+  const days = (date: IsoDate) => {
+    const [year, month, day] = date.split("-").map(Number) as [number, number, number];
+    return daysFromCivil(year, month, day);
+  };
+  return days(to) - days(from);
+}
+
+/** A date's weekday, 0 = Sunday … 6 = Saturday, as YNAB's `goal_day` counts them. */
+export function weekdayOf(date: IsoDate): number {
+  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
+  // 1970-01-01 was a Thursday (4).
+  return (((daysFromCivil(year, month, day) + 4) % 7) + 7) % 7;
+}
+
+/**
+ * How many days of a month fall on a weekday (0 = Sunday … 6 = Saturday), from `fromDay` on,
+ * that day included: a weekly target needs its amount once per such day, and in its creation
+ * month only from the day it was created (research R3, Lab L-91).
+ */
+export function weekdayCount(month: YearMonth, weekday: number, fromDay = 1): number {
+  if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
+    throw new RangeError(`weekday must be 0–6, got ${String(weekday)}`);
+  }
+  const year = Number(month.slice(0, 4));
+  const monthNumber = Number(month.slice(5, 7));
+  const firstWeekday = weekdayOf(dayIn(month, 1));
+  const offset = (weekday - firstWeekday + 7) % 7;
+  const total = Math.floor((daysIn(year, monthNumber) - 1 - offset) / 7) + 1;
+  const before = Math.ceil(Math.max(0, fromDay - 1 - offset) / 7);
+  return Math.max(0, total - before);
+}

@@ -1,9 +1,13 @@
 import {
+  applyAutoAssign,
   assign,
   createAccount,
   createCategory,
   createCategoryGroup,
   createPlan,
+  createScheduledTransaction,
+  deleteScheduledTransaction,
+  enterScheduledOccurrence,
   deleteCategory,
   deleteCategoryGroup,
   deleteTransaction,
@@ -12,12 +16,16 @@ import {
   recordMoneyMovement,
   recordMoneyMovementGroup,
   recordTransaction,
+  removeTarget,
   setMonthNote,
+  setTarget,
   updatePlanSettings,
+  updateScheduledTransaction,
   updateTransaction,
   upsertPayee,
   type Action,
   type ObjectTypeName,
+  undoAutoAssign,
   type PlanState,
 } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
@@ -382,5 +390,136 @@ describe("every Action through the store (T035)", () => {
     expect(first.ok && again.ok).toBe(true);
     expect(again).toEqual(first);
     expect((await client.query("select id from transactions")).rows).toHaveLength(1);
+  });
+
+  it("stores a target once under a repeated operation id, and removes it (T008)", async () => {
+    const { run, client } = await setup();
+    const id = uuid(800);
+    const input = {
+      categoryId: food,
+      kind: "neededForSpending",
+      amount: 600_000,
+      cadence: 1,
+      cadenceFrequency: 1,
+      day: null,
+      wholeAmount: false,
+      month: "2026-12",
+    };
+    const first = await run(setTarget, input, plan, person, id);
+    const again = await run(setTarget, input, plan, person, id);
+    expect(first.ok).toBe(true);
+    expect(again).toEqual(first);
+    const rows = await client.query("select category_id, created_on::text from targets");
+    expect(rows.rows).toEqual([{ category_id: food, created_on: "2026-12-01" }]);
+    expect(await run(removeTarget, { categoryId: food })).toMatchObject({ ok: true });
+    expect((await client.query("select * from targets")).rows).toHaveLength(0);
+  });
+
+  it("stores a split schedule once under a repeated operation id, edits it and deletes it (T017)", async () => {
+    const { run, ok, client } = await setup();
+    const id = uuid(900);
+    const input = {
+      scheduledTransactionId: uuid(901),
+      accountId: checking,
+      frequency: "twiceAMonth",
+      date: "2027-01-05",
+      amount: -30_000,
+      subtransactions: [
+        { subtransactionId: uuid(902), amount: -20_000, categoryId: food },
+        { subtransactionId: uuid(903), amount: -10_000, transferAccountId: savings },
+      ],
+    };
+    const first = await run(createScheduledTransaction, input, plan, person, id);
+    const again = await run(createScheduledTransaction, input, plan, person, id);
+    expect(first.ok).toBe(true);
+    expect(again).toEqual(first);
+    const schedules =
+      "select date_first::text, date_next::text, frequency from scheduled_transactions";
+    expect((await client.query(schedules)).rows).toEqual([
+      { date_first: "2027-01-05", date_next: "2027-01-05", frequency: "twiceAMonth" },
+    ]);
+    const parts = "select id, payee_id from scheduled_subtransactions order by id";
+    expect((await client.query(parts)).rows).toEqual([
+      { id: uuid(902), payee_id: null },
+      { id: uuid(903), payee_id: uuid(13) },
+    ]);
+    await ok(updateScheduledTransaction, { scheduledTransactionId: uuid(901), date: "2027-01-20" });
+    expect((await client.query(schedules)).rows).toEqual([
+      { date_first: "2027-01-20", date_next: "2027-01-20", frequency: "twiceAMonth" },
+    ]);
+    await ok(deleteScheduledTransaction, { scheduledTransactionId: uuid(901) });
+    expect((await client.query("select * from scheduled_transactions")).rows).toHaveLength(0);
+    expect((await client.query("select * from scheduled_subtransactions")).rows).toHaveLength(0);
+  });
+
+  it("enters a due occurrence once under a repeated operation id, and refuses it again (T020)", async () => {
+    const { run, ok, client } = await setup();
+    await ok(createScheduledTransaction, {
+      scheduledTransactionId: uuid(910),
+      accountId: checking,
+      frequency: "monthly",
+      date: "2026-12-10",
+      amount: -80_000,
+      categoryId: food,
+    });
+    const input = {
+      scheduledTransactionId: uuid(910),
+      occurrenceDate: "2026-12-10",
+      transactionId: uuid(911),
+      now: false,
+    };
+    const id = uuid(912);
+    const first = await run(enterScheduledOccurrence, input, plan, person, id);
+    const again = await run(enterScheduledOccurrence, input, plan, person, id);
+    expect(first.ok).toBe(true);
+    expect(again).toEqual(first);
+    const entered = "select date::text, approved, cleared from transactions";
+    expect((await client.query(entered)).rows).toEqual([
+      { date: "2026-12-10", approved: false, cleared: "uncleared" },
+    ]);
+    const next = "select date_next::text from scheduled_transactions";
+    expect((await client.query(next)).rows).toEqual([{ date_next: "2027-01-10" }]);
+    expect(
+      await run(enterScheduledOccurrence, { ...input, transactionId: uuid(913) }),
+    ).toMatchObject({ ok: false, error: { code: "schedule.stale" } });
+  });
+
+  it("applies an auto-assign once under a repeated operation id, and undoes it (T028)", async () => {
+    const { run, ok, client } = await setup();
+    await ok(recordTransaction, tx(950, { amount: 1_000_000, categoryId: uuid(31) }));
+    await ok(setTarget, {
+      categoryId: food,
+      kind: "neededForSpending",
+      amount: 600_000,
+      cadence: 1,
+      cadenceFrequency: 1,
+      day: null,
+      wholeAmount: false,
+      month: "2026-12",
+    });
+    const input = {
+      month: "2026-12",
+      option: "underfunded",
+      scope: { kind: "month" },
+      groupId: uuid(951),
+      movementIds: [uuid(952)],
+      createdAt: movedAt,
+    };
+    const id = uuid(953);
+    const first = await run(applyAutoAssign, input, plan, person, id);
+    const again = await run(applyAutoAssign, input, plan, person, id);
+    expect(first.ok).toBe(true);
+    expect(again).toEqual(first);
+    const assigned = "select category_id, amount::int from assignments";
+    expect((await client.query(assigned)).rows).toEqual([{ category_id: food, amount: 600_000 }]);
+    const groups = "select count(*)::int as n from money_movement_groups";
+    expect((await client.query(groups)).rows).toEqual([{ n: 1 }]);
+    await ok(undoAutoAssign, {
+      groupId: uuid(951),
+      newGroupId: uuid(954),
+      movementIds: [uuid(955)],
+      createdAt: movedAt,
+    });
+    expect((await client.query(assigned)).rows).toEqual([]);
   });
 });

@@ -9,13 +9,15 @@ import {
   migratedKnowledge,
   personExists,
   planStateLoader,
+  todayIn,
   type BatchItem,
   type Database,
   type Envelope,
 } from "@ynab-v2/store";
 import { RateLimited, YnabApiError } from "@ynab-v2/ynab-api";
 import { MigrationRefused, planToSteps } from "./map.ts";
-import { compareExport, compareFacts, type ExportFiles } from "./reconcile.ts";
+import { compareExport, compareFacts, comparePublished, type ExportFiles } from "./reconcile.ts";
+import type { PlanDetail } from "ynab";
 import type { YnabReader } from "./ynab-client.ts";
 
 /** What the migrate command talks to; tests pass a synthetic YNAB and an in-memory store. */
@@ -41,12 +43,42 @@ export interface CommandResult {
 }
 
 const none = () => Promise.resolve(null);
+
+/**
+ * YNAB's plan as it stands, with what it deleted since the stored knowledge (research R11).
+ * A re-run maps the whole plan, not only the delta: what YNAB has not changed since the last
+ * run still reaches the store when the migration has learned to carry it since (the real
+ * plans, migrated before targets and schedules were carried, held none of them on
+ * 2026-12-20). A whole read leaves deleted entities out (both real plans' reads: none), so
+ * the delta's deletions are added to it.
+ */
+async function currentPlan(
+  reader: YnabReader,
+  planId: string,
+  knowledge: number | undefined,
+): Promise<{ plan: PlanDetail; serverKnowledge: number }> {
+  if (knowledge === undefined) return reader.plan(planId);
+  const [whole, delta] = await Promise.all([reader.plan(planId), reader.plan(planId, knowledge)]);
+  if (whole.serverKnowledge !== delta.serverKnowledge)
+    throw new YnabApiError(
+      "changed_during_read",
+      `YNAB changed while the plan was read (server knowledge ${String(whole.serverKnowledge)}, then ${String(delta.serverKnowledge)}): run again`,
+    );
+  const plan: Record<string, unknown> = { ...whole.plan };
+  for (const [key, entries] of Object.entries(delta.plan)) {
+    if (!Array.isArray(entries)) continue;
+    // At one server knowledge, the whole read holds every entity the delta has not deleted.
+    const deleted = (entries as readonly { deleted?: boolean }[]).filter((e) => e.deleted === true);
+    if (deleted.length > 0) plan[key] = [...((plan[key] ?? []) as readonly unknown[]), ...deleted];
+  }
+  return { plan: plan as unknown as PlanDetail, serverKnowledge: whole.serverKnowledge };
+}
 const failed = (code: 1 | 2, stderr: string): CommandResult => ({ code, stdout: "", stderr });
 
 /**
  * Brings a YNAB plan across, or brings a migrated one up to date, as one batch: all of it or
  * nothing (FR-022 to FR-024, contracts/migration-cli.md). The plan keeps YNAB's id, so a later
- * run finds it and asks YNAB only for what changed since the stored server knowledge.
+ * run finds it and applies only what differs from the stored plan.
  */
 export async function migrate(input: MigrateInput, io: MigrateIo): Promise<CommandResult> {
   const started = io.clock().getTime();
@@ -59,7 +91,7 @@ export async function migrate(input: MigrateInput, io: MigrateIo): Promise<Comma
     }
     const stored = await findPlanState(io.db, input.ynabPlanId, actor, io.clock);
     const [{ plan, serverKnowledge }, moneyMovements, moneyMovementGroups] = await Promise.all([
-      io.reader.plan(input.ynabPlanId, stored?.migrationSource?.serverKnowledge),
+      currentPlan(io.reader, input.ynabPlanId, stored?.migrationSource?.serverKnowledge),
       io.reader.moneyMovements(input.ynabPlanId),
       io.reader.moneyMovementGroups(input.ynabPlanId),
     ]);
@@ -197,11 +229,13 @@ class ExportUnreadable extends Error {}
  * Compares a migrated plan with YNAB's export of it (T045, FR-025, contracts/migration-cli.md).
  * It reads the whole plan from YNAB: if its server knowledge moved since the export, the export
  * no longer describes the plan and it refuses to judge (exit 3). Otherwise that read is YNAB's
- * plan at the export, and every transaction and part is compared with it (research R16).
+ * plan at the export: every transaction and part is compared with it (research R16), and so are
+ * the figures YNAB computed, target figures, Age of Money and balances, and every schedule
+ * (FR-024, research R11).
  */
 export async function reconcileCommand(
   input: { readonly ynabPlanId: string; readonly exportDir: string },
-  io: { readonly reader: YnabReader; readonly db: Database },
+  io: { readonly reader: YnabReader; readonly db: Database; readonly clock: () => Date },
 ): Promise<CommandResult> {
   try {
     const files = await readExport(input.exportDir);
@@ -222,7 +256,13 @@ export async function reconcileCommand(
         `migrated at server knowledge ${String(migratedAt)}, the export at ${String(files.knowledge)}: run pnpm migrate, then reconcile`,
       );
     const facts = await loadPlanFacts(io.db, input.ynabPlanId);
-    const differences = [...compareExport(facts, files), ...compareFacts(facts, plan)];
+    // YNAB computed its figures for today in the plan's zone, as the read is live.
+    const today = isoDate(todayIn(facts.plan.timeZone, io.clock()));
+    const differences = [
+      ...compareExport(facts, files),
+      ...compareFacts(facts, plan),
+      ...comparePublished(facts, plan, today),
+    ];
     const lines = differences.map((d) => [d.month, d.subject, d.figure, d.ynab, d.ours].join(", "));
     return {
       code: differences.length === 0 ? 0 : 1,

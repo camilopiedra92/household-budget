@@ -1,6 +1,14 @@
 import {
   accountBalances,
   add,
+  addDays,
+  ageOfMoney,
+  loanAccountTypes,
+  monthOf,
+  nextDate,
+  targetFigures,
+  unwrittenLoanEstimates,
+  yearMonth,
   isoDate,
   money,
   monthFigures,
@@ -143,8 +151,10 @@ const hiddenGroup = "Hidden Categories";
  * Compares the engine's figures for a migrated plan with YNAB's export of it (FR-025,
  * constitution VI): every Plan.csv row's assigned, activity and available; each account's
  * Register total up to the export date; and Ready to Assign for each of YNAB's months. A value
- * that cannot be read, or a row that matches no category or account or several, is a
- * difference: nothing is skipped.
+ * that cannot be read, or a row that matches no category or account, is a difference: nothing
+ * is skipped. Categories sharing a name in a group are matched to their rows as a set, each to
+ * one row with all three figures equal; a different number of rows and categories is a
+ * difference.
  */
 export function compareExport(facts: PlanFacts, files: ExportFiles): Difference[] {
   const f = files.currencyFormat;
@@ -183,6 +193,12 @@ export function compareExport(facts: PlanFacts, files: ExportFiles): Difference[
     ["Month", "Category Group", "Category", "Assigned", "Activity", "Available"],
     "Plan.csv",
   ) as [number, number, number, number, number, number];
+  // Rows of categories sharing a name in a group (a move in YNAB leaves them, YR-31, Lab L-18),
+  // per month: the export carries no id, so they are matched as a set after the loop.
+  const twins = new Map<
+    string,
+    { month: string; subject: string; categories: typeof live; rows: string[][] }
+  >();
   for (const row of planRows) {
     const cell = (index: number) => row[index] ?? "";
     const group = cell(groupAt);
@@ -204,10 +220,16 @@ export function compareExport(facts: PlanFacts, files: ExportFiles): Difference[
         ? isHidden(c) && c.name === name
         : !isHidden(c) && c.name === name && groups.get(c.groupId)?.name === group,
     );
-    const category = matches.length === 1 ? matches[0] : undefined;
+    if (matches.length > 1) {
+      const key = `${month}\u0000${subject}`;
+      const bucket = twins.get(key) ?? { month, subject, categories: matches, rows: [] };
+      bucket.rows.push([...row]);
+      twins.set(key, bucket);
+      continue;
+    }
+    const category = matches[0];
     if (category === undefined) {
-      const ours = matches.length === 0 ? "no category" : `${String(matches.length)} categories`;
-      differences.push({ month, subject, figure: "category", ynab: "row", ours });
+      differences.push({ month, subject, figure: "category", ynab: "row", ours: "no category" });
       continue;
     }
     const computed = figures.months.find((m) => m.month === month)?.categories.get(category.id);
@@ -223,6 +245,45 @@ export function compareExport(facts: PlanFacts, files: ExportFiles): Difference[
       const parsed = parseAmount(cell(index), format);
       if (!parsed.ok || parsed.value !== ours)
         differences.push({ month, subject, figure, ynab: cell(index), ours: show(ours) });
+    }
+  }
+
+  for (const { month, subject, categories, rows } of twins.values()) {
+    if (rows.length !== categories.length) {
+      const ours = `${String(categories.length)} categories`;
+      differences.push(
+        ...rows.map(() => ({ month, subject, figure: "category", ynab: "row", ours })),
+      );
+      continue;
+    }
+    const cells = figures.months.find((m) => m.month === month)?.categories;
+    const unused = [...categories];
+    for (const row of rows) {
+      const read = [assignedAt, activityAt, availableAt].map((i) => row[i] ?? "");
+      const parsed = read.map((text) => parseAmount(text, format));
+      // Exact amounts: any category whose three figures equal the row's is as good as another.
+      const at = unused.findIndex((c) => {
+        const computed = cells?.get(c.id);
+        return (
+          computed !== undefined &&
+          parsed.every(
+            (p, i) =>
+              p.ok && p.value === [computed.assigned, computed.activity, computed.available][i],
+          )
+        );
+      });
+      if (at >= 0) {
+        unused.splice(at, 1);
+        continue;
+      }
+      const ynab = `assigned ${read[0] ?? ""}, activity ${read[1] ?? ""}, available ${read[2] ?? ""}`;
+      differences.push({
+        month,
+        subject,
+        figure: "category",
+        ynab,
+        ours: "no category with these figures",
+      });
     }
   }
 
@@ -322,18 +383,8 @@ type Fact = string | number | boolean | null | undefined;
 const shown = (value: Fact) =>
   value === null || value === undefined || value === "" ? "none" : String(value);
 
-/**
- * Every transaction and split part of the plan against YNAB's read of it, field by field
- * (research R16): the figures alone missed memos, flags and debt types a migration lost. Two
- * differences are the plan's on purpose and not reported: a split's parent carries no category,
- * its parts do (FR-016), and a split part's pair is linked back to its account and part, where
- * YNAB links it to nothing; the part carries YNAB's link and is compared (register YR-37).
- */
-export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference[] {
-  const plan = withUuidTransactionIds(ynabPlan);
-  const parts = (plan.subtransactions ?? []).filter((p) => !p.deleted);
-  const parents = new Set(parts.map((p) => p.transaction_id));
-  const partPairs = new Set(parts.flatMap((p) => p.transfer_transaction_id ?? []));
+/** Collects differences: a figure each side shows otherwise, or a row only one side holds. */
+function collector() {
   const differences: Difference[] = [];
   const compare = (
     month: string,
@@ -353,6 +404,22 @@ export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference
       ynab: inYnab ? "present" : "missing",
       ours: inYnab ? "missing" : "present",
     });
+  return { differences, compare, presence };
+}
+
+/**
+ * Every transaction and split part of the plan against YNAB's read of it, field by field
+ * (research R16): the figures alone missed memos, flags and debt types a migration lost. Two
+ * differences are the plan's on purpose and not reported: a split's parent carries no category,
+ * its parts do (FR-016), and a split part's pair is linked back to its account and part, where
+ * YNAB links it to nothing; the part carries YNAB's link and is compared (register YR-37).
+ */
+export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference[] {
+  const plan = withUuidTransactionIds(ynabPlan);
+  const parts = (plan.subtransactions ?? []).filter((p) => !p.deleted);
+  const parents = new Set(parts.map((p) => p.transaction_id));
+  const partPairs = new Set(parts.flatMap((p) => p.transfer_transaction_id ?? []));
+  const { differences, compare, presence } = collector();
 
   const ours = new Map(facts.transactions.map((t) => [t.id, t]));
   const live = (plan.transactions ?? []).filter((t) => !t.deleted);
@@ -418,6 +485,141 @@ export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference
   for (const o of facts.subtransactions) {
     if (!partsInYnab.has(o.id))
       presence(monthOf(o.transactionId), `split part ${o.id}`, false, "split part");
+  }
+  return differences;
+}
+
+/**
+ * YNAB's own computed figures, from the plan read, against the engine's (T041, FR-024, research
+ * R11): each month's target figures per category and Age of Money, every account's balances,
+ * and every schedule and part. The plan read carries the same per-month figures as
+ * `/months/{month}` (compared on the Lab plan and on two months of a real plan, 2026-12-20), so
+ * no other request is made.
+ */
+export function comparePublished(
+  facts: PlanFacts,
+  ynabPlan: PlanDetail,
+  today: IsoDate,
+): Difference[] {
+  const { differences, compare, presence } = collector();
+  const asOf = monthOf(today) as string;
+
+  // A loan's balance in YNAB counts its months' interest and escrow estimates not yet written:
+  // this month's as uncleared (Lab L-84), an earlier month's as cleared (the active real plan's
+  // loan, 2026-12-20, T043; register YR-47).
+  const balances = accountBalances(facts, today);
+  const loans = new Set(
+    facts.accounts.filter((a) => loanAccountTypes.includes(a.type)).map((a) => a.id),
+  );
+  for (const a of (ynabPlan.accounts ?? []).filter((x) => !x.deleted)) {
+    const ours = balances.get(a.id);
+    const unwritten = loans.has(a.id) ? unwrittenLoanEstimates(facts, a.id, today) : [];
+    const total = (list: readonly { amount: Money }[]) =>
+      list.reduce((sum, e) => add(sum, e.amount, a.id), ZERO);
+    const past = unwritten.filter((e) => monthOf(e.date) < asOf);
+    compare(asOf, `account ${a.id}`, [
+      ["balance", a.balance, ours && add(ours.total, total(unwritten), a.id)],
+      ["clearedBalance", a.cleared_balance, ours && add(ours.cleared, total(past), a.id)],
+    ]);
+  }
+
+  const stored = new Map(facts.targets.map((t) => [t.categoryId, t]));
+  const ages = ageOfMoney(facts, today);
+  for (const m of (ynabPlan.months ?? []).filter((x) => !x.deleted)) {
+    const month = yearMonth(m.month.slice(0, 7));
+    const figures = targetFigures(facts, today, month);
+    const inYnab = new Map(m.categories.filter((c) => !c.deleted).map((c) => [c.id, c]));
+    for (const categoryId of new Set([...inYnab.keys(), ...figures.keys()])) {
+      const c = inYnab.get(categoryId);
+      const o = figures.get(categoryId);
+      if (c?.goal_type == null && o === undefined) continue;
+      compare(month, `target ${categoryId}`, [
+        // YNAB publishes the target's stored date in every month, not the month's due date
+        // (real plans' reads: 457 of 457 month entries equal the category's), so it is compared
+        // with the stored one; the plan read names it goal_target_month (register YR-63).
+        [
+          "targetDate",
+          c?.goal_target_date ?? c?.goal_target_month,
+          stored.get(categoryId)?.dueDate,
+        ],
+        // Before the creation month YNAB publishes null and the engine no figures (US1-AS9).
+        // The API's months to budget is YNAB's expected completion: the months left for every
+        // kind but an undated balance target, where it is the pace, 0 without one (both real
+        // plans, 39 of 39 such cells, T043; the sync payload has no other such field).
+        ["monthsToBudget", c?.goal_months_to_budget, o?.expectedCompletion],
+        ["overallFunded", c?.goal_overall_funded, o?.overallFunded],
+        ["overallLeft", c?.goal_overall_left, o?.overallLeft],
+        // The API's underfunded, not the apps' (R3).
+        ["underfunded", c?.goal_under_funded, o?.underfunded],
+        ["percentageComplete", c?.goal_percentage_complete, o?.percentageComplete],
+      ]);
+    }
+    compare(month, "Age of Money", [["ageOfMoney", m.age_of_money, ages.get(month)]]);
+  }
+
+  const schedules = new Map(facts.scheduledTransactions.map((s) => [s.id, s]));
+  const liveSchedules = (ynabPlan.scheduled_transactions ?? []).filter((s) => !s.deleted);
+  for (const s of liveSchedules) {
+    const month = s.date_next.slice(0, 7);
+    const subject = `schedule ${s.id}`;
+    const o = schedules.get(s.id);
+    if (o === undefined) {
+      presence(month, subject, true, "schedule");
+      continue;
+    }
+    // YNAB's next date must be one of the engine's dates walked from YNAB's anchor (FR-004):
+    // ours is the first of them on or after YNAB's.
+    const walked = nextDate(
+      { ...o, dateNext: isoDate(s.date_first) },
+      addDays(isoDate(s.date_next), -1),
+    );
+    compare(month, subject, [
+      ["accountId", s.account_id, o.accountId],
+      ["frequency", s.frequency, o.frequency],
+      ["dateFirst", s.date_first, o.dateFirst],
+      ["dateNext", s.date_next, walked],
+      ["storedDateNext", s.date_next, o.dateNext],
+      ["amount", s.amount, o.amount],
+      ["payeeId", s.payee_id, o.payeeId],
+      ["categoryId", s.category_id, o.categoryId],
+      ["transferAccountId", s.transfer_account_id, o.transferAccountId],
+      ["memo", s.memo, o.memo],
+      ["flagColor", s.flag_color, o.flagColor],
+    ]);
+  }
+  const inYnab = new Set(liveSchedules.map((s) => s.id));
+  for (const o of facts.scheduledTransactions) {
+    if (!inYnab.has(o.id)) presence(o.dateNext.slice(0, 7), `schedule ${o.id}`, false, "schedule");
+  }
+
+  const parts = (ynabPlan.scheduled_subtransactions ?? []).filter((p) => !p.deleted);
+  const ourParts = new Map(facts.scheduledSubtransactions.map((p) => [p.id, p]));
+  const monthOfSchedule = (id: string) => schedules.get(id)?.dateNext.slice(0, 7) ?? "";
+  for (const p of parts) {
+    const subject = `schedule part ${p.id}`;
+    const o = ourParts.get(p.id);
+    if (o === undefined) {
+      presence(monthOfSchedule(p.scheduled_transaction_id), subject, true, "schedule part");
+      continue;
+    }
+    compare(monthOfSchedule(p.scheduled_transaction_id), subject, [
+      ["scheduledTransactionId", p.scheduled_transaction_id, o.scheduledTransactionId],
+      ["amount", p.amount, o.amount],
+      ["payeeId", p.payee_id, o.payeeId],
+      ["categoryId", p.category_id, o.categoryId],
+      ["transferAccountId", p.transfer_account_id, o.transferAccountId],
+      ["memo", p.memo, o.memo],
+    ]);
+  }
+  const partsInYnab = new Set(parts.map((p) => p.id));
+  for (const o of facts.scheduledSubtransactions) {
+    if (!partsInYnab.has(o.id))
+      presence(
+        monthOfSchedule(o.scheduledTransactionId),
+        `schedule part ${o.id}`,
+        false,
+        "schedule part",
+      );
   }
   return differences;
 }

@@ -11,6 +11,7 @@ import {
   updateCategory,
   updateCategoryGroup,
 } from "./categories.ts";
+import { migrationActor } from "./actor.ts";
 import { runAction } from "./define.ts";
 import { deletePayee, upsertPayee } from "./payees.ts";
 
@@ -117,6 +118,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
           groupId: null,
           performedBy: null,
           source: "manual_assign" as const,
+          assignedAfter: null,
         },
       ],
     };
@@ -285,7 +287,14 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     const withPayee = {
       ...base(),
       payees: [
-        { id: payee, planId: "plan", name: "Netflix", transferAccountId: null, hidden: false },
+        {
+          id: payee,
+          planId: "plan",
+          name: "Netflix",
+          transferAccountId: null,
+          hidden: false,
+          kind: "standard" as const,
+        },
       ],
     };
     expect(
@@ -345,6 +354,46 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
       changes: [
         { op: "insert", type: "Category", row: { id: uuid(40), name: food, deleted: false } },
       ],
+    });
+  });
+
+  it("migrates two categories sharing a name in one group, which a move leaves in YNAB (YR-31, Lab L-18)", () => {
+    const state = base();
+    const named = {
+      ...state,
+      categories: state.categories.map((c) =>
+        c.id === food ? { ...c, groupId: group, name: "Mercado" } : c,
+      ),
+    };
+    const input = { categoryId: uuid(43), groupId: group, name: "Mercado", sortOrder: 0 };
+    expect(
+      runAction(createCategory, { ...named, actor: migrationActor("owner") }, input),
+    ).toMatchObject({ ok: true });
+    expect(runAction(createCategory, named, input)).toMatchObject({
+      ok: false,
+      error: { code: "name.taken" },
+    });
+  });
+
+  it("migrates a rename that YNAB holds beside a same-named category moved into the group (YR-31)", () => {
+    const state = base();
+    const original = state.categories.find((c) => c.id === food);
+    if (original === undefined) throw new Error("the fixture has the food category");
+    const moved = { ...original, groupId: group, name: "Mercado" };
+    const named = {
+      ...state,
+      categories: [
+        ...state.categories.map((c) => (c.id === food ? moved : c)),
+        { ...moved, id: uuid(44), name: "Otro" },
+      ],
+    };
+    const input = { categoryId: uuid(44), name: "Mercado" };
+    expect(
+      runAction(updateCategory, { ...named, actor: migrationActor("owner") }, input),
+    ).toMatchObject({ ok: true });
+    expect(runAction(updateCategory, named, input)).toMatchObject({
+      ok: false,
+      error: { code: "name.taken" },
     });
   });
 

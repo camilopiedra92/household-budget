@@ -26,6 +26,7 @@ function state() {
     name: `Transfer : ${account}`,
     transferAccountId: account,
     hidden: false,
+    kind: "standard" as const,
   });
   return stateOf(
     { ...facts, payees: [payee(21, checking), payee(22, savings), payee(23, brokerage)] },
@@ -186,9 +187,18 @@ describe("splits (FR-016)", () => {
       part(1, -200_000, { categoryId: food }),
       part(2, -100_000, { transferAccountId: brokerage, transferTransactionId: uuid(41) }),
     ];
-    expect(runAction(recordTransaction, state(), split(toTracking))).toMatchObject({
+    // A part sent to a tracking account may go without a category, as a whole transfer may (L-94).
+    expect(runAction(recordTransaction, state(), split(toTracking))).toMatchObject({ ok: true });
+  });
+
+  it("refuses a part sent to another account without its pair's id (FR-015)", () => {
+    const noPair = [
+      part(1, -200_000, { categoryId: food }),
+      part(2, -100_000, { transferAccountId: savings }),
+    ];
+    expect(runAction(recordTransaction, state(), split(noPair))).toMatchObject({
       ok: false,
-      error: { code: "transfer.category" },
+      error: { code: "input.invalid", message: "a transfer needs the id of its pair" },
     });
   });
 

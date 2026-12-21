@@ -80,6 +80,26 @@ export async function loadPlanFacts(
               inArray(column(tables.Subtransaction, "transactionId"), transactionIds),
             )) as Record<string, unknown>[],
         );
+  const scheduledTransactions = parseRows(
+    "ScheduledTransaction",
+    await rowsOf(db, "ScheduledTransaction", planId),
+  );
+  const scheduleIds = scheduledTransactions.map((s) => s.id);
+  const scheduledSubtransactions =
+    scheduleIds.length === 0
+      ? []
+      : parseRows(
+          "ScheduledSubtransaction",
+          (await db
+            .select()
+            .from(tables.ScheduledSubtransaction)
+            .where(
+              inArray(
+                column(tables.ScheduledSubtransaction, "scheduledTransactionId"),
+                scheduleIds,
+              ),
+            )) as Record<string, unknown>[],
+        );
   return {
     plan,
     accounts: parseRows("Account", await rowsOf(db, "Account", planId)),
@@ -89,11 +109,16 @@ export async function loadPlanFacts(
     transactions,
     subtransactions,
     assignments: parseRows("Assignment", await rowsOf(db, "Assignment", planId)),
+    targets: parseRows("Target", await rowsOf(db, "Target", planId)),
+    targetSnoozes: parseRows("TargetSnooze", await rowsOf(db, "TargetSnooze", planId)),
+    expectedIncomes: parseRows("ExpectedIncome", await rowsOf(db, "ExpectedIncome", planId)),
+    scheduledTransactions,
+    scheduledSubtransactions,
   };
 }
 
 /** Today's date in a time zone, as YYYY-MM-DD (en-CA formats dates that way). */
-function todayIn(timeZone: string, now: Date): string {
+export function todayIn(timeZone: string, now: Date): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",

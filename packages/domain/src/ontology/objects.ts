@@ -87,6 +87,36 @@ export const moneyMovementSources = [
   "auto_assign_reset",
 ] as const;
 
+/** YNAB's 13 scheduled-transaction frequencies, by the API's names (data-model ScheduledTransaction). */
+export const scheduleFrequencies = [
+  "never",
+  "daily",
+  "weekly",
+  "everyOtherWeek",
+  "twiceAMonth",
+  "every4Weeks",
+  "monthly",
+  "everyOtherMonth",
+  "every3Months",
+  "every4Months",
+  "twiceAYear",
+  "yearly",
+  "everyOtherYear",
+] as const;
+
+/** A payee's role: YNAB's own Starting Balance and Reconciliation Balance Adjustment payees. */
+export const payeeKinds = ["standard", "startingBalance", "reconciliationAdjustment"] as const;
+export type PayeeKind = (typeof payeeKinds)[number];
+
+/** YNAB's goal_type NEED, TB, TBD, MF and DEBT (data-model Target, research R2). */
+export const targetKinds = [
+  "neededForSpending",
+  "targetBalance",
+  "targetBalanceByDate",
+  "monthlySavings",
+  "debtPayment",
+] as const;
+
 const currencyFormat = z.object({
   isoCode: z.string().min(1),
   decimalSeparator: z.string(),
@@ -183,13 +213,66 @@ export const objectTypes = {
       ],
     },
   ),
-  Payee: objectType("Payee", {
-    id: f.id(),
-    planId: f.ref("Plan"),
-    name: f.text(),
-    transferAccountId: optional(f.ref("Account")),
-    hidden: f.bool(),
-  }),
+  Target: objectType(
+    "Target",
+    {
+      categoryId: f.ref("Category"),
+      planId: f.ref("Plan"),
+      kind: f.enum(targetKinds),
+      amount: f.money(),
+      /** YNAB's goal_cadence 0..14 (research R2); none for the balance and pay-off kinds. */
+      cadence: optional({ ...f.int(), schema: z.int().min(0).max(14) }),
+      cadenceFrequency: optional({ ...f.int(), schema: z.int().min(1) }),
+      /** A weekday 0..6 for weekly, a day of month 1..31 otherwise; the cadence decides (setTarget). */
+      day: optional({ ...f.int(), schema: z.int().min(0).max(31) }),
+      dueDate: optional(f.date()),
+      wholeAmount: f.bool(),
+      /** YNAB's `goal_creation_month`, a date: the viewed month's first day, or today for a weekly target set in the current month (Lab L-91). */
+      createdOn: f.date(),
+    },
+    { key: ["categoryId"] },
+  ),
+  TargetSnooze: objectType(
+    "TargetSnooze",
+    {
+      planId: f.ref("Plan"),
+      categoryId: f.ref("Category"),
+      month: f.month(),
+      snoozedAt: f.timestamp(),
+    },
+    { key: ["categoryId", "month"] },
+  ),
+  ExpectedIncome: objectType(
+    "ExpectedIncome",
+    // Never enters Ready to Assign (FR-011, research R4).
+    { planId: f.ref("Plan"), month: f.month(), amount: f.nonNegativeMoney() },
+    { key: ["planId", "month"] },
+  ),
+  Payee: objectType(
+    "Payee",
+    {
+      id: f.id(),
+      planId: f.ref("Plan"),
+      name: f.text(),
+      transferAccountId: optional(f.ref("Account")),
+      hidden: f.bool(),
+      /**
+       * The role of one of YNAB's own payees, which its client finds by an internal name
+       * (`getPayeeByInternalName`, research R10): the starting balance a reconciliation amends,
+       * and the reconciliation adjustment's payee. Any other payee is standard.
+       */
+      kind: f.enum(payeeKinds),
+    },
+    {
+      // One of each of YNAB's own payees per plan.
+      unique: [
+        {
+          fields: ["planId", "kind"],
+          when: { kind: ["startingBalance", "reconciliationAdjustment"] },
+        },
+      ],
+    },
+  ),
   Transaction: objectType("Transaction", {
     id: f.id(),
     planId: f.ref("Plan"),
@@ -227,6 +310,31 @@ export const objectTypes = {
     payeeId: optional(f.ref("Payee")),
     memo: optional(f.text()),
   }),
+  ScheduledTransaction: objectType("ScheduledTransaction", {
+    id: f.id(),
+    planId: f.ref("Plan"),
+    accountId: f.ref("Account"),
+    frequency: f.enum(scheduleFrequencies),
+    /** The anchor whose day drives every later date (research R5). */
+    dateFirst: f.date(),
+    /** The next occurrence not yet entered (research R6). */
+    dateNext: f.date(),
+    amount: f.money(),
+    payeeId: optional(f.ref("Payee")),
+    categoryId: optional(f.ref("Category")),
+    transferAccountId: optional(f.ref("Account")),
+    memo: optional(f.text()),
+    flagColor: optional(f.enum(flagColors)),
+  }),
+  ScheduledSubtransaction: objectType("ScheduledSubtransaction", {
+    id: f.id(),
+    scheduledTransactionId: f.ref("ScheduledTransaction"),
+    amount: f.money(),
+    categoryId: optional(f.ref("Category")),
+    transferAccountId: optional(f.ref("Account")),
+    payeeId: optional(f.ref("Payee")),
+    memo: optional(f.text()),
+  }),
   Assignment: objectType(
     "Assignment",
     { planId: f.ref("Plan"), categoryId: f.ref("Category"), month: f.month(), amount: f.money() },
@@ -252,6 +360,12 @@ export const objectTypes = {
     groupId: optional(f.ref("MoneyMovementGroup")),
     performedBy: optional(f.text()),
     source: f.enum(moneyMovementSources),
+    /**
+     * The category's assigned amount for the month once this movement applied, recorded by an
+     * auto-assign and its undo so an undo can see the category has not changed since (research
+     * R7); none on any other movement.
+     */
+    assignedAfter: optional(f.money()),
   }),
   MonthNote: objectType(
     "MonthNote",
@@ -322,6 +436,11 @@ export interface PlanFacts {
   readonly transactions: readonly RowOf<"Transaction">[];
   readonly subtransactions: readonly RowOf<"Subtransaction">[];
   readonly assignments: readonly RowOf<"Assignment">[];
+  readonly targets: readonly RowOf<"Target">[];
+  readonly targetSnoozes: readonly RowOf<"TargetSnooze">[];
+  readonly expectedIncomes: readonly RowOf<"ExpectedIncome">[];
+  readonly scheduledTransactions: readonly RowOf<"ScheduledTransaction">[];
+  readonly scheduledSubtransactions: readonly RowOf<"ScheduledSubtransaction">[];
 }
 
 /** What a plan-scoped Action's preconditions see: the plan's facts, its history and today. */

@@ -1,5 +1,5 @@
 import { add, neg, sub, ZERO, type Money } from "../money/money.ts";
-import type { PlanFacts } from "../ontology/objects.ts";
+import { creditAccountTypes, isOnBudget, type PlanFacts } from "../ontology/objects.ts";
 import { addMonths, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
 import { categoryFlows } from "./activity.ts";
 import { CardLedger } from "./creditCards.ts";
@@ -10,6 +10,10 @@ import { CardLedger } from "./creditCards.ts";
  */
 
 export interface CategoryMonth {
+  /** A card payment category: its activity is the card's funded spending and payments (H4). */
+  readonly payment: boolean;
+  /** Last month's available carried in: only a positive one carries (H1, YR-1). */
+  readonly cashLeftOver: Money;
   readonly assigned: Money;
   readonly activity: Money;
   readonly available: Money;
@@ -17,6 +21,14 @@ export interface CategoryMonth {
   readonly cashOverspending: Money;
   /** The part that is credit overspending: unfunded card spending that became debt. */
   readonly creditOverspending: Money;
+  /**
+   * The activity on credit accounts, YNAB's `credit_outflows` (analysis dataset, 351 of 351
+   * category months; research R13); the rest of the activity is `cash_outflows`. Zero for a
+   * card payment category, whose activity is its own line.
+   */
+  readonly creditSpending: Money;
+  /** A card payment category's payments: minus the month's transfers into the card; else zero. */
+  readonly paymentsMade: Money;
 }
 
 export interface MonthResult {
@@ -26,6 +38,18 @@ export interface MonthResult {
   readonly availableToBudget: Money;
   /** What YNAB shows as Ready to Assign for the month (H5). */
   readonly readyToAssign: Money;
+  /** H5's terms, in YNAB's client names (YR-7, research R13): the previous month's availableToBudget. */
+  readonly leftOver: Money;
+  /** The previous month's cash overspending, which this month's Ready to Assign covers. */
+  readonly cashOverspendingBefore: Money;
+  /**
+   * Everything the month brings to Ready to Assign (H5's income): YNAB lists it as Ready to
+   * Assign inflows, a card's income included (`immediate_income`; Lab L-101, YR-13).
+   */
+  readonly readyToAssignInflows: Money;
+  readonly assigned: Money;
+  /** The part of availableToBudget set aside for later months' assignments (`fundedInFuture`). */
+  readonly assignedInFuture: Money;
 }
 
 export interface Figures {
@@ -34,6 +58,16 @@ export interface Figures {
 
 const later = (a: YearMonth, b: YearMonth): YearMonth => (a > b ? a : b);
 const earlier = (a: YearMonth, b: YearMonth): YearMonth => (a < b ? a : b);
+
+/**
+ * The facts as seen from a month past the plan's last: that month opened, as viewing or
+ * assigning in it opens it (register YR-36), so every figure reaches it.
+ */
+export function openedThrough(facts: PlanFacts, month: YearMonth): PlanFacts {
+  return month > facts.plan.lastMonth
+    ? { ...facts, plan: { ...facts.plan, lastMonth: month } }
+    : facts;
+}
 
 /**
  * Range (research R8): from the earliest of the plan's first month, first transaction and
@@ -59,13 +93,41 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
 
   const flows = categoryFlows(facts);
   const activity = new Map<string, Money>();
+  // Category activity on credit accounts is YNAB's `credit_outflows` (research R13, YR-56).
+  const credit = new Set(
+    facts.accounts.filter((a) => creditAccountTypes.includes(a.type)).map((a) => a.id),
+  );
+  const creditActivity = new Map<string, Money>();
   for (const flow of flows) {
+    if (credit.has(flow.accountId)) {
+      const c = key(monthOf(flow.date), flow.categoryId);
+      creditActivity.set(
+        c,
+        add(creditActivity.get(c) ?? ZERO, flow.amount, `category ${flow.categoryId}`),
+      );
+    }
     const k = key(monthOf(flow.date), flow.categoryId);
     activity.set(k, add(activity.get(k) ?? ZERO, flow.amount, `category ${flow.categoryId}`));
   }
   const cards = new CardLedger(facts, flows);
   const readyToAssignId = facts.categories.find((c) => c.kind === "readyToAssignInflow")?.id;
   if (readyToAssignId === undefined) throw new Error("the plan has no Ready to Assign category");
+  // A payment category's Payments Made: minus the month's transfers into its card from a budget
+  // account, cards included (client `paymentsMadeThisMonth`; Lab L-101, YR-56).
+  const onBudget = new Set(facts.accounts.filter((a) => isOnBudget(a.type)).map((a) => a.id));
+  const paymentOf = new Map(
+    facts.categories
+      .filter((c) => c.kind === "creditCardPayment" && c.linkedAccountId !== null)
+      .map((c) => [c.linkedAccountId, c.id]),
+  );
+  const paymentsMade = new Map<string, Money>();
+  for (const t of facts.transactions) {
+    const id = paymentOf.get(t.accountId);
+    if (id === undefined || t.amount <= 0) continue;
+    if (t.transferAccountId === null || !onBudget.has(t.transferAccountId)) continue;
+    const k = key(monthOf(t.date), id);
+    paymentsMade.set(k, sub(paymentsMade.get(k) ?? ZERO, t.amount, `payment ${id}`));
+  }
   const totalAssigned = new Map<YearMonth, Money>();
   for (const a of facts.assignments) {
     totalAssigned.set(a.month, add(totalAssigned.get(a.month) ?? ZERO, a.amount, "assigned"));
@@ -99,7 +161,7 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
         monthActivity,
         `category ${id}`,
       );
-      return { assigned: monthAssigned, activity: monthActivity, available };
+      return { cashLeftOver: carry, assigned: monthAssigned, activity: monthActivity, available };
     };
     const spending = cells.filter((c) => c.kind !== "creditCardPayment");
     const figures = new Map(spending.map((c) => [c.id, rollover(c.id, ZERO)]));
@@ -114,7 +176,14 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
       const cashOverspending =
         f.available < 0 ? sub(neg(f.available), creditOverspending, "overspending") : ZERO;
       overSpent = add(overSpent, cashOverspending, "overspending");
-      categories.set(category.id, { ...f, cashOverspending, creditOverspending });
+      categories.set(category.id, {
+        ...f,
+        cashOverspending,
+        creditOverspending,
+        payment: false,
+        creditSpending: creditActivity.get(key(month, category.id)) ?? ZERO,
+        paymentsMade: ZERO,
+      });
       previous.set(category.id, f.available);
     }
     for (const category of cells.filter((c) => c.kind === "creditCardPayment")) {
@@ -129,6 +198,9 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
         ...f,
         cashOverspending,
         creditOverspending: ZERO,
+        payment: true,
+        creditSpending: ZERO,
+        paymentsMade: paymentsMade.get(key(month, category.id)) ?? ZERO,
       });
       previous.set(category.id, f.available);
     }
@@ -141,9 +213,11 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
       card.readyToAssign,
       "Ready to Assign",
     );
+    const leftOver = availableToBudget;
+    const monthAssigned = totalAssigned.get(month) ?? ZERO;
     availableToBudget = sub(
       add(sub(availableToBudget, overSpentBefore, "Ready to Assign"), income, "Ready to Assign"),
-      totalAssigned.get(month) ?? ZERO,
+      monthAssigned,
       "Ready to Assign",
     );
     const future = assignedAfter.get(month) ?? ZERO;
@@ -158,6 +232,11 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
       categories,
       availableToBudget,
       readyToAssign: sub(availableToBudget, fundedInFuture, "Ready to Assign"),
+      leftOver,
+      cashOverspendingBefore: overSpentBefore,
+      readyToAssignInflows: income,
+      assigned: monthAssigned,
+      assignedInFuture: fundedInFuture,
     });
     overSpentBefore = overSpent;
   }

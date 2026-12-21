@@ -57,6 +57,34 @@
       "when": 1797094096288,
       "tag": "0007_plan_last_month",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797116390061,
+      "tag": "0008_targets",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797116533024,
+      "tag": "0009_scheduled_transactions",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797339231208,
+      "tag": "0010_money_movement_assigned_after",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797774953144,
+      "tag": "0011_payee_kind",
+      "breakpoints": true
     }
   ]
 }

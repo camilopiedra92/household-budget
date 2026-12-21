@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { PlanDetail } from "ynab";
 import { applySteps } from "./in-memory-plan.ts";
 import { MigrationRefused, planToSteps } from "./map.ts";
-import { category, id, month, names, part, plan, richPlan, tx } from "./ynab-fixtures.ts";
+import { account, category, id, month, names, part, plan, richPlan, tx } from "./ynab-fixtures.ts";
 
 const owner = id(1);
 const now = "2026-12-12T15:00:00.000Z";
@@ -83,6 +83,7 @@ describe("mapping a YNAB plan to Actions, structure (T041 slice 1, FR-022)", () 
       payeeId: id(40),
       name: names.shop,
       hidden: false,
+      kind: "standard",
     });
   });
 
@@ -477,13 +478,26 @@ describe("mapping a YNAB plan to Actions, months and history (T041 slice 3)", ()
       expect(f.id().schema.safeParse(movementId).success).toBe(true);
   });
 
-  it("does not migrate scheduled transactions (Clarifications 2026-12-12)", () => {
+  // Feature 001 left schedules out (its Clarifications, 2026-12-12); 002's FR-023 carries them,
+  // as schedules: one never becomes a transaction before its date.
+  it("carries a schedule as a schedule, never as a transaction (FR-023)", () => {
     const p = plan({
-      scheduled_transactions: [{ id: id(95), deleted: false }],
+      scheduled_transactions: [
+        {
+          id: id(95),
+          date_first: "2026-12-20",
+          date_next: "2026-12-20",
+          frequency: "monthly",
+          amount: -1_000,
+          account_id: id(30),
+          category_id: id(23),
+          deleted: false,
+        },
+      ],
     } as Partial<PlanDetail>);
-    expect(planToSteps(read(p), options).map((s) => s.action.name)).not.toContain(
-      "recordTransaction",
-    );
+    const names = planToSteps(read(p), options).map((s) => s.action.name);
+    expect(names).not.toContain("recordTransaction");
+    expect(names).toContain("createScheduledTransaction");
   });
 });
 
@@ -1078,5 +1092,702 @@ describe("the months YNAB has open (YR-36)", () => {
     const rerun = planToSteps(read(plan({ last_month: "2027-03-01" })), options, first);
     expect(rerun.map((s) => s.action.name)).toEqual(["recordMigrationRun"]);
     expect(migrate("2027-05-01", first).plan.lastMonth).toBe("2027-05");
+  });
+});
+
+describe("YNAB's own payees (research R10, Payee.kind)", () => {
+  const own = (n: number, name: string) => ({
+    id: id(n),
+    name,
+    transfer_account_id: null,
+    hidden: false,
+    deleted: false,
+  });
+  const withOwn = () => {
+    const p = plan();
+    return {
+      ...p,
+      payees: [
+        ...(p.payees ?? []),
+        own(141, "Starting Balance"),
+        own(142, "Starting Balance"),
+        own(143, "Reconciliation Balance Adjustment"),
+      ],
+    } as PlanDetail;
+  };
+  const kinds = (steps: ReturnType<typeof planToSteps>) =>
+    new Map(
+      steps
+        .filter((s) => s.action.name === "upsertPayee")
+        .map((s) => {
+          const input = s.input as { payeeId: string; kind: string };
+          return [input.payeeId, input.kind];
+        }),
+    );
+
+  it("gives YNAB's Starting Balance and Reconciliation Balance Adjustment payees their role, the first of a name by id", () => {
+    const mapped = kinds(planToSteps(read(withOwn()), options));
+    expect(mapped.get(id(141))).toBe("startingBalance");
+    expect(mapped.get(id(142))).toBe("standard");
+    expect(mapped.get(id(143))).toBe("reconciliationAdjustment");
+    expect(mapped.get(id(40))).toBe("standard");
+  });
+
+  it("sets the role on a re-run over a plan stored before roles existed", () => {
+    const first = planToSteps(read(withOwn()), options);
+    const stored = applySteps(first, `migration:ynab:${owner}`, "2026-12-12");
+    const before = {
+      ...stored,
+      payees: stored.payees.map((p) => ({ ...p, kind: "standard" as const })),
+    };
+    const again = kinds(planToSteps(read(withOwn()), options, before));
+    expect([...again]).toEqual([
+      [id(141), "startingBalance"],
+      [id(143), "reconciliationAdjustment"],
+    ]);
+  });
+
+  it("keeps a role where the stored plan has it, so a re-run never gives it twice (review F1)", () => {
+    const p = plan();
+    const first = {
+      ...p,
+      payees: [...(p.payees ?? []), own(142, "Starting Balance")],
+    } as PlanDetail;
+    const stored = applySteps(
+      planToSteps(read(first), options),
+      `migration:ynab:${owner}`,
+      "2026-12-12",
+    );
+    const ours = {
+      id: id(150),
+      planId: stored.plan.id,
+      name: "Reconciliation Balance Adjustment",
+      transferAccountId: null,
+      hidden: false,
+      kind: "reconciliationAdjustment" as const,
+    };
+    const withOurs = { ...stored, payees: [...stored.payees, ours] };
+    // YNAB now has a lower-id Starting Balance and its own adjustment payee.
+    const steps = planToSteps(read(withOwn()), options, withOurs);
+    expect([...kinds(steps)]).toEqual([
+      [id(141), "standard"],
+      [id(143), "standard"],
+    ]);
+    const after = applySteps(steps, `migration:ynab:${owner}`, "2026-12-12", withOurs);
+    expect(after.payees.filter((x) => x.kind !== "standard").map((x) => x.id)).toEqual([
+      id(142),
+      id(150),
+    ]);
+  });
+});
+
+describe("targets and snoozes (T039, FR-023, research R2 and R11)", () => {
+  const actor = `migration:ynab:${owner}`;
+  // The plan read sends a target's date as `goal_target_month`, the whole date despite the name;
+  // its `goal_target_month`, which `/months/{month}` sends, is absent (live Lab read, 2026-12-20).
+  const goal = (type: string, target: number, created: string | null, extra: object = {}) => ({
+    goal_type: type,
+    goal_target: target,
+    goal_cadence: null,
+    goal_cadence_frequency: null,
+    goal_day: null,
+    goal_target_month: null,
+    goal_needs_whole_amount: null,
+    goal_creation_month: created,
+    goal_snoozed_at: null,
+    ...extra,
+  });
+  const goals: Record<number, object> = {
+    22: goal("TBD", 0, "2026-12-01", { goal_target_month: "2027-04-01" }),
+    23: goal("NEED", 600_000, "2026-12-01", {
+      goal_cadence: 1,
+      goal_cadence_frequency: 1,
+      goal_day: 15,
+      goal_needs_whole_amount: false,
+    }),
+    24: goal("NEED", 1_200_000, "2026-11-01", {
+      goal_cadence: 13,
+      goal_cadence_frequency: 1,
+      goal_target_month: "2027-11-30",
+      goal_needs_whole_amount: true,
+    }),
+    25: goal("NEED", 100_000, "2026-12-12", {
+      goal_cadence: 2,
+      goal_cadence_frequency: 1,
+      goal_day: 1,
+      goal_needs_whole_amount: true,
+    }),
+    26: goal("NEED", 300_000, "2026-12-01", {
+      goal_cadence: 0,
+      goal_target_month: "2027-01-31",
+      goal_needs_whole_amount: true,
+    }),
+    27: goal("TB", 5_000_000, "2026-11-01"),
+    28: goal("MF", 200_000, "2026-11-01", { goal_cadence: 1, goal_cadence_frequency: 1 }),
+    // A debt target on a category with no loan link: YNAB's API does not publish the link.
+    29: goal("DEBT", 900_000, "2026-11-01", {
+      goal_cadence: 1,
+      goal_cadence_frequency: 1,
+      goal_day: 5,
+    }),
+    // An older spending target YNAB holds with no rollover choice (both real plans).
+    34: goal("NEED", 50_000, "2026-11-01", { goal_cadence: 1, goal_cadence_frequency: 1 }),
+    // YNAB's starter target: no amount, no creation date, no figure published (Lab L-96).
+    35: goal("NEED", 0, null, {
+      goal_cadence: 2,
+      goal_cadence_frequency: 1,
+      goal_day: 6,
+      goal_needs_whole_amount: true,
+    }),
+  };
+  const snoozed = (n: number, at: string) => ({
+    ...category(n, id(12), `c${String(n)}`),
+    goal_snoozed_at: at,
+  });
+  const goalPlan = (edits: Record<number, object | null> = {}, months?: object[]) => {
+    const withGoal = (n: number, groupId: string, name: string) => {
+      const edit = edits[n];
+      return category(
+        n,
+        groupId,
+        name,
+        edit === null ? goal("", 0, null, { goal_type: null }) : { ...goals[n], ...edit },
+      );
+    };
+    return plan({
+      categories: [
+        category(20, id(10), "Inflow: Ready to Assign", { internal: true }),
+        category(21, id(10), "Uncategorized", { internal: true }),
+        withGoal(22, id(11), names.card),
+        ...[23, 24, 25, 26, 27, 28, 29, 34, 35].map((n) => withGoal(n, id(12), `c${String(n)}`)),
+      ],
+      months: (months ?? [
+        // A snooze before the target's creation date: an edit reset the date (real plan).
+        month("2026-11-01", { categories: [snoozed(23, "2026-11-20T15:00:00.000Z")] }),
+        month("2026-12-01", {
+          categories: [
+            snoozed(24, "2026-12-05T15:00:00.000Z"),
+            // A starter target holds no target here, so its snooze has nothing to silence.
+            snoozed(35, "2026-12-06T15:00:00.000Z"),
+            category(27, id(12), "c27"),
+          ],
+        }),
+      ]) as PlanDetail["months"],
+    } as Partial<PlanDetail>);
+  };
+  const inputs = (steps: ReturnType<typeof planToSteps>, action: string) =>
+    steps.filter((s) => s.action.name === action).map((s) => s.input);
+
+  it("takes the date from goal_target_date, the field the SDK documents, should a read send it", () => {
+    const sent = goalPlan({ 26: { goal_target_date: "2027-02-28" } });
+    expect(inputs(planToSteps(read(sent), options), "setTarget")).toContainEqual(
+      expect.objectContaining({ categoryId: id(26), dueDate: "2027-02-28" }),
+    );
+  });
+
+  it("maps each goal type and cadence to setTarget, keeping YNAB's creation date", () => {
+    expect(inputs(planToSteps(read(goalPlan()), options), "setTarget")).toEqual([
+      // A card's pay-off target keeps `goal_target` as given (R11).
+      {
+        categoryId: id(22),
+        kind: "targetBalanceByDate",
+        amount: 0,
+        dueDate: "2027-04-01",
+        month: "2026-12",
+        createdOn: "2026-12-01",
+      },
+      {
+        categoryId: id(23),
+        kind: "neededForSpending",
+        amount: 600_000,
+        cadence: 1,
+        cadenceFrequency: 1,
+        day: 15,
+        wholeAmount: false,
+        month: "2026-12",
+        createdOn: "2026-12-01",
+      },
+      {
+        categoryId: id(24),
+        kind: "neededForSpending",
+        amount: 1_200_000,
+        cadence: 13,
+        cadenceFrequency: 1,
+        dueDate: "2027-11-30",
+        wholeAmount: true,
+        month: "2026-11",
+        createdOn: "2026-11-01",
+      },
+      {
+        categoryId: id(25),
+        kind: "neededForSpending",
+        amount: 100_000,
+        cadence: 2,
+        cadenceFrequency: 1,
+        day: 1,
+        wholeAmount: true,
+        month: "2026-12",
+        createdOn: "2026-12-12",
+      },
+      {
+        categoryId: id(26),
+        kind: "neededForSpending",
+        amount: 300_000,
+        cadence: 0,
+        dueDate: "2027-01-31",
+        wholeAmount: true,
+        month: "2026-12",
+        createdOn: "2026-12-01",
+      },
+      {
+        categoryId: id(27),
+        kind: "targetBalance",
+        amount: 5_000_000,
+        month: "2026-11",
+        createdOn: "2026-11-01",
+      },
+      {
+        categoryId: id(28),
+        kind: "monthlySavings",
+        amount: 200_000,
+        cadence: 1,
+        cadenceFrequency: 1,
+        month: "2026-11",
+        createdOn: "2026-11-01",
+      },
+      {
+        categoryId: id(29),
+        kind: "debtPayment",
+        amount: 900_000,
+        cadence: 1,
+        cadenceFrequency: 1,
+        day: 5,
+        month: "2026-11",
+        createdOn: "2026-11-01",
+      },
+      // No rollover choice is "refill up to", as the analysis reads it (level A, doc 03 §6).
+      {
+        categoryId: id(34),
+        kind: "neededForSpending",
+        amount: 50_000,
+        cadence: 1,
+        cadenceFrequency: 1,
+        wholeAmount: false,
+        month: "2026-11",
+        createdOn: "2026-11-01",
+      },
+    ]);
+  });
+
+  it("carries each month's snooze from that month's category, not from the time's month", () => {
+    expect(inputs(planToSteps(read(goalPlan()), options), "snoozeTarget")).toEqual([
+      {
+        categoryId: id(23),
+        month: "2026-11",
+        snoozed: true,
+        snoozedAt: "2026-11-20T15:00:00.000Z",
+      },
+      {
+        categoryId: id(24),
+        month: "2026-12",
+        snoozed: true,
+        snoozedAt: "2026-12-05T15:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("is accepted by the Actions, and a rerun applies nothing (SC-002, US8-AS2)", () => {
+    const stored = applySteps(planToSteps(read(goalPlan()), options), actor, "2026-12-12");
+    expect(stored.targets.map((t) => t.categoryId)).toEqual(
+      [22, 23, 24, 25, 26, 27, 28, 29, 34].map(id),
+    );
+    expect(stored.targetSnoozes).toHaveLength(2);
+    const rerun = planToSteps(read(goalPlan()), options, stored);
+    expect(rerun.map((s) => s.action.name)).toEqual(["recordMigrationRun"]);
+  });
+
+  it("applies only what changed: a changed target, a removed one, a cleared snooze", () => {
+    const stored = applySteps(planToSteps(read(goalPlan()), options), actor, "2026-12-12");
+    const changed = goalPlan(
+      { 23: { goal_target: 700_000 }, 27: null, 28: { goal_target: 0, goal_creation_month: null } },
+      [
+        month("2026-11-01", { categories: [snoozed(23, "2026-11-20T15:00:00.000Z")] }),
+        month("2026-12-01", { categories: [category(24, id(12), "c24")] }),
+      ],
+    );
+    const steps = planToSteps(read(changed), options, stored);
+    expect(
+      steps.map((s) => [s.action.name, (s.input as { categoryId?: string }).categoryId]),
+    ).toEqual([
+      ["setTarget", id(23)],
+      ["snoozeTarget", id(24)],
+      // A target YNAB no longer holds, and one that became a starter target, are removed.
+      ["removeTarget", id(27)],
+      ["removeTarget", id(28)],
+      ["recordMigrationRun", undefined],
+    ]);
+    const after = applySteps(steps, actor, "2026-12-12", stored);
+    expect(after.targets.find((t) => t.categoryId === id(23))?.amount).toBe(700_000);
+    expect(after.targetSnoozes.map((s) => s.categoryId)).toEqual([id(23)]);
+  });
+
+  it("leaves a target or snooze a delta read does not carry as it is", () => {
+    const stored = applySteps(planToSteps(read(goalPlan()), options), actor, "2026-12-12");
+    const delta = plan({
+      categories: [category(23, id(12), "c23", { ...goals[23], goal_target: 700_000 })],
+      accounts: [],
+      payees: [],
+      // Its month carries a cleared snooze for a category the delta does not list.
+      months: [month("2026-12-01", { categories: [category(24, id(12), "c24")] })],
+    });
+    const steps = planToSteps(read(delta), options, stored);
+    expect(
+      steps.map((s) => [s.action.name, (s.input as { categoryId?: string }).categoryId]),
+    ).toEqual([
+      ["setTarget", id(23)],
+      ["snoozeTarget", id(24)],
+      ["recordMigrationRun", undefined],
+    ]);
+  });
+
+  it.each([
+    ["goal_type", 24, { goal_type: "NEED", goal_cadence: 1, goal_target_month: null }],
+    ["goal_cadence", 24, { goal_cadence: 1 }],
+    ["goal_cadence_frequency", 24, { goal_cadence_frequency: 2 }],
+    ["goal_day", 23, { goal_day: 16 }],
+    ["goal_target_month", 24, { goal_target_month: "2027-10-31" }],
+    ["goal_needs_whole_amount", 23, { goal_needs_whole_amount: true }],
+    ["goal_creation_month", 23, { goal_creation_month: "2026-11-01" }],
+    ["goal_type", 27, { goal_type: "TBD", goal_target_month: "2027-06-01" }],
+    ["goal_type alone", 28, { goal_type: "DEBT" }],
+  ])("sets the target again when YNAB changed its %s", (_, n, edit) => {
+    const stored = applySteps(planToSteps(read(goalPlan()), options), actor, "2026-12-12");
+    const steps = planToSteps(read(goalPlan({ [n]: edit })), options, stored);
+    expect(
+      steps.map((s) => [s.action.name, (s.input as { categoryId?: string }).categoryId]),
+    ).toEqual([
+      ["setTarget", id(n)],
+      ["recordMigrationRun", undefined],
+    ]);
+  });
+});
+
+describe("scheduled transactions (T040, FR-023, research R11)", () => {
+  const actor = `migration:ynab:${owner}`;
+  const schedule = (n: number, extra: object = {}) => ({
+    id: id(n),
+    date_first: "2026-12-20",
+    date_next: "2026-12-20",
+    frequency: "monthly",
+    amount: -50_000,
+    memo: null,
+    flag_color: null,
+    account_id: id(30),
+    payee_id: id(40),
+    category_id: id(23),
+    transfer_account_id: null,
+    deleted: false,
+    ...extra,
+  });
+  const schedulePart = (n: number, parent: number, amount: number, extra: object = {}) => ({
+    id: id(n),
+    scheduled_transaction_id: id(parent),
+    amount,
+    memo: null,
+    payee_id: null,
+    category_id: id(23),
+    transfer_account_id: null,
+    deleted: false,
+    ...extra,
+  });
+  const schedules = [
+    schedule(60, {
+      date_first: "2026-11-05",
+      date_next: "2027-01-05",
+      memo: "rent",
+      flag_color: "red",
+    }),
+    schedule(61, { frequency: "twiceAMonth" }),
+    // A transfer's payee is the other account's, derived by the Action (FR-015).
+    schedule(62, {
+      frequency: "never",
+      amount: -100_000,
+      payee_id: id(131),
+      category_id: null,
+      transfer_account_id: id(31),
+    }),
+    schedule(63, { frequency: "yearly", category_id: null }),
+    // Deleted before it was ever migrated: nothing to do.
+    schedule(64, { deleted: true }),
+  ];
+  const parts = [schedulePart(70, 63, -30_000), schedulePart(71, 63, -20_000, { memo: "b" })];
+  const base = plan();
+  const withSchedules = (s: readonly object[] = schedules, p: readonly object[] = parts) =>
+    plan({
+      categories: [...(base.categories ?? []), category(24, id(12), "Rent")],
+      accounts: [...(base.accounts ?? []), account(34, "Savings", "savings")],
+      payees: [
+        ...(base.payees ?? []),
+        { id: id(41), name: "Landlord", transfer_account_id: null, hidden: false, deleted: false },
+      ],
+      scheduled_transactions: s,
+      scheduled_subtransactions: p,
+    } as Partial<PlanDetail>);
+  const migrated = () =>
+    applySteps(planToSteps(read(withSchedules()), options), actor, "2026-12-12");
+  const named = (steps: ReturnType<typeof planToSteps>) =>
+    steps.map((s) => [
+      s.action.name,
+      (s.input as { scheduledTransactionId?: string }).scheduledTransactionId,
+    ]);
+
+  it("creates each schedule and its parts with YNAB's ids and dates as given", () => {
+    const steps = planToSteps(read(withSchedules()), options);
+    expect(
+      steps.filter((s) => s.action.name === "createScheduledTransaction").map((s) => s.input),
+    ).toEqual([
+      {
+        scheduledTransactionId: id(60),
+        accountId: id(30),
+        frequency: "monthly",
+        date: "2027-01-05",
+        dateFirst: "2026-11-05",
+        amount: -50_000,
+        payeeId: id(40),
+        categoryId: id(23),
+        memo: "rent",
+        flagColor: "red",
+      },
+      {
+        scheduledTransactionId: id(61),
+        accountId: id(30),
+        frequency: "twiceAMonth",
+        date: "2026-12-20",
+        amount: -50_000,
+        payeeId: id(40),
+        categoryId: id(23),
+      },
+      {
+        scheduledTransactionId: id(62),
+        accountId: id(30),
+        frequency: "never",
+        date: "2026-12-20",
+        amount: -100_000,
+        transferAccountId: id(31),
+      },
+      {
+        scheduledTransactionId: id(63),
+        accountId: id(30),
+        frequency: "yearly",
+        date: "2026-12-20",
+        amount: -50_000,
+        payeeId: id(40),
+        subtransactions: [
+          { subtransactionId: id(70), amount: -30_000, categoryId: id(23) },
+          { subtransactionId: id(71), amount: -20_000, categoryId: id(23), memo: "b" },
+        ],
+      },
+    ]);
+    const stored = migrated();
+    expect(stored.scheduledTransactions.map((s) => [s.id, s.dateFirst, s.dateNext])).toEqual([
+      [id(60), "2026-11-05", "2027-01-05"],
+      [id(61), "2026-12-20", "2026-12-20"],
+      [id(62), "2026-12-20", "2026-12-20"],
+      [id(63), "2026-12-20", "2026-12-20"],
+    ]);
+    expect(stored.scheduledSubtransactions.map((p) => p.id)).toEqual([id(70), id(71)]);
+  });
+
+  it.each([
+    "never",
+    "daily",
+    "weekly",
+    "everyOtherWeek",
+    "twiceAMonth",
+    "every4Weeks",
+    "monthly",
+    "everyOtherMonth",
+    "every3Months",
+    "every4Months",
+    "twiceAYear",
+    "yearly",
+    "everyOtherYear",
+  ])("carries the frequency %s", (frequency) => {
+    const stored = applySteps(
+      planToSteps(read(withSchedules([schedule(60, { frequency })], [])), options),
+      actor,
+      "2026-12-12",
+    );
+    expect(stored.scheduledTransactions.map((s) => s.frequency)).toEqual([frequency]);
+  });
+
+  it("takes a transfer from a tracking account with no category, as the active real plan holds one", () => {
+    const tracking = plan({
+      accounts: [
+        ...(plan().accounts ?? []),
+        account(33, "Brokerage", "otherAsset", { on_budget: false }),
+      ],
+      scheduled_transactions: [
+        schedule(60, {
+          account_id: id(33),
+          payee_id: id(130),
+          category_id: null,
+          transfer_account_id: id(30),
+        }),
+      ],
+    } as Partial<PlanDetail>);
+    const stored = applySteps(planToSteps(read(tracking), options), actor, "2026-12-12");
+    expect(stored.scheduledTransactions[0]).toMatchObject({
+      accountId: id(33),
+      transferAccountId: id(30),
+      categoryId: null,
+    });
+  });
+
+  it("applies nothing on a rerun (SC-002, US8-AS2)", () => {
+    expect(named(planToSteps(read(withSchedules()), options, migrated()))).toEqual([
+      ["recordMigrationRun", undefined],
+    ]);
+  });
+
+  it("applies only what changed: an edited schedule, a deleted one, an edited part", () => {
+    const stored = migrated();
+    const edited = withSchedules(
+      [
+        schedule(60, {
+          date_first: "2026-11-05",
+          date_next: "2027-02-05",
+          memo: "rent",
+          flag_color: "red",
+        }),
+        schedule(61, { deleted: true }),
+        schedules[2] ?? schedule(62),
+        // Its part grows by 5,000, so the schedule does too: YNAB keeps the parts adding up.
+        schedule(63, { frequency: "yearly", category_id: null, amount: -55_000 }),
+        ...schedules.slice(4),
+      ],
+      [schedulePart(70, 63, -35_000), schedulePart(71, 63, -20_000, { memo: "b" })],
+    );
+    const steps = planToSteps(read(edited), options, stored);
+    expect(named(steps)).toEqual([
+      ["updateScheduledTransaction", id(60)],
+      ["updateScheduledTransaction", id(63)],
+      ["deleteScheduledTransaction", id(61)],
+      ["recordMigrationRun", undefined],
+    ]);
+    const after = applySteps(steps, actor, "2026-12-12", stored);
+    // YNAB's anchor stays: an entered occurrence moved the next date, not the schedule.
+    expect(after.scheduledTransactions.find((s) => s.id === id(60))).toMatchObject({
+      dateFirst: "2026-11-05",
+      dateNext: "2027-02-05",
+    });
+    expect(after.scheduledTransactions.map((s) => s.id)).not.toContain(id(61));
+    expect(after.scheduledSubtransactions.map((p) => p.amount)).toEqual([-35_000, -20_000]);
+  });
+
+  it.each([
+    ["amount", { amount: -60_000 }],
+    ["frequency", { frequency: "yearly" }],
+    ["memo", { memo: "rent!" }],
+    ["flag", { flag_color: "blue" }],
+    ["account", { account_id: id(31) }],
+    ["category", { category_id: id(24) }],
+    ["payee", { payee_id: id(41) }],
+    ["transfer", { payee_id: id(131), category_id: null, transfer_account_id: id(31) }],
+    // YNAB re-anchored it on its next date (Lab L-98): only the anchor moves.
+    ["anchor", { date_first: "2027-01-05" }],
+  ])("updates a schedule when YNAB changed its %s", (_, edit) => {
+    const base = {
+      date_first: "2026-11-05",
+      date_next: "2027-01-05",
+      memo: "rent",
+      flag_color: "red",
+    };
+    const stored = migrated();
+    const steps = planToSteps(
+      read(withSchedules([schedule(60, { ...base, ...edit }), ...schedules.slice(1)])),
+      options,
+      stored,
+    );
+    expect(named(steps)).toEqual([
+      ["updateScheduledTransaction", id(60)],
+      ["recordMigrationRun", undefined],
+    ]);
+    const after = applySteps(steps, actor, "2026-12-12", stored);
+    expect(after.scheduledTransactions.find((x) => x.id === id(60))?.dateFirst).toBe(
+      "date_first" in edit ? edit.date_first : "2026-11-05",
+    );
+  });
+
+  it("updates a transfer schedule when YNAB moved its other side", () => {
+    const stored = migrated();
+    const moved = schedules.map((x) =>
+      x.id === id(62) ? { ...x, payee_id: id(134), transfer_account_id: id(34) } : x,
+    );
+    const steps = planToSteps(read(withSchedules(moved)), options, stored);
+    expect(named(steps)).toEqual([
+      ["updateScheduledTransaction", id(62)],
+      ["recordMigrationRun", undefined],
+    ]);
+    const after = applySteps(steps, actor, "2026-12-12", stored);
+    expect(after.scheduledTransactions.find((x) => x.id === id(62))?.transferAccountId).toBe(
+      id(34),
+    );
+  });
+
+  it("removes a part YNAB deleted, and adds the one it added", () => {
+    const stored = migrated();
+    const steps = planToSteps(
+      read(
+        withSchedules(
+          [...schedules.slice(0, 3), schedule(63, { frequency: "yearly", category_id: null })],
+          [
+            schedulePart(70, 63, -30_000),
+            schedulePart(71, 63, -20_000, { deleted: true }),
+            schedulePart(72, 63, -20_000),
+          ],
+        ),
+      ),
+      options,
+      stored,
+    );
+    const after = applySteps(steps, actor, "2026-12-12", stored);
+    expect(after.scheduledSubtransactions.map((x) => x.id)).toEqual([id(70), id(72)]);
+  });
+
+  it("takes a part a delta read carries without its schedule, and keeps the parts it leaves out", () => {
+    const stored = migrated();
+    const delta = plan({
+      categories: [],
+      accounts: [],
+      payees: [],
+      months: [],
+      scheduled_transactions: [],
+      scheduled_subtransactions: [schedulePart(71, 63, -20_000, { memo: "c" })],
+    });
+    const steps = planToSteps(read(delta), options, stored);
+    expect(named(steps)).toEqual([
+      ["updateScheduledTransaction", id(63)],
+      ["recordMigrationRun", undefined],
+    ]);
+    const after = applySteps(steps, actor, "2026-12-12", stored);
+    expect(after.scheduledSubtransactions.map((p) => [p.id, p.memo])).toEqual([
+      [id(70), null],
+      [id(71), "c"],
+    ]);
+  });
+
+  it("brings a loan's interest and escrow entries as facts, and a rerun writes none", () => {
+    const loan = plan({
+      transactions: [
+        tx(90, 32, -5_000, { debt_transaction_type: "interest" }),
+        tx(91, 32, -2_000, { debt_transaction_type: "escrow" }),
+      ],
+    } as Partial<PlanDetail>);
+    const stored = applySteps(planToSteps(read(loan), options), actor, "2026-12-12");
+    expect(stored.transactions.map((t) => t.debtTransactionType)).toEqual(["interest", "escrow"]);
+    expect(named(planToSteps(read(loan), options, stored))).toEqual([
+      ["recordMigrationRun", undefined],
+    ]);
   });
 });

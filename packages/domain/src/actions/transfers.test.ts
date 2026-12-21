@@ -29,6 +29,7 @@ function state() {
     name: `Transfer : ${account}`,
     transferAccountId: account,
     hidden: false,
+    kind: "standard" as const,
   });
   return stateOf(
     {
@@ -179,10 +180,47 @@ describe("transfers (FR-015)", () => {
     });
   });
 
-  it("refuses a transfer from a budget account to a tracking account without a category (US1-AS12)", () => {
-    expect(
-      runAction(recordTransaction, state(), transfer({ transferAccountId: brokerage })),
-    ).toMatchObject({ ok: false, error: { code: "transfer.category" } });
+  it("records a transfer from a budget account to a tracking account without a category, as YNAB's web app does (Lab L-94)", () => {
+    // YNAB flags it "This needs a category" and counts it under Uncategorized (YR-10, L-41).
+    for (const other of [brokerage, mortgage]) {
+      expect(
+        runAction(recordTransaction, state(), transfer({ transferAccountId: other })),
+        other,
+      ).toMatchObject({ ok: true });
+    }
+  });
+
+  it("refuses the system Uncategorized category by id: YNAB stores no category instead", () => {
+    // Both real plans hold every uncategorised transaction with no category id (2026-12-12).
+    const base = state();
+    const uncategorized = uuid(7);
+    const withId = {
+      ...base,
+      categories: base.categories.map((c) =>
+        c.kind === "uncategorized" ? { ...c, id: uncategorized } : c,
+      ),
+    };
+    const refused = { ok: false, error: { code: "category.system" } };
+    const plain = transfer({
+      transferAccountId: undefined,
+      transferTransactionId: undefined,
+      categoryId: uncategorized,
+    });
+    const split = transfer({
+      transferAccountId: undefined,
+      transferTransactionId: undefined,
+      subtransactions: [
+        { subtransactionId: uuid(51), amount: -20_000, categoryId: food },
+        { subtransactionId: uuid(52), amount: -30_000, categoryId: uncategorized },
+      ],
+    });
+    for (const [name, input] of [
+      ["transfer", transfer({ transferAccountId: brokerage, categoryId: uncategorized })],
+      ["plain", plain],
+      ["split part", split],
+    ] as const) {
+      expect(runAction(recordTransaction, withId, input), name).toMatchObject(refused);
+    }
   });
 
   it("puts the category on the budget side, whichever side the entry starts from", () => {

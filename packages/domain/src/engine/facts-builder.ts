@@ -20,6 +20,11 @@ export class FactsBuilder {
     transactions: RowOf<"Transaction">[];
     subtransactions: RowOf<"Subtransaction">[];
     assignments: RowOf<"Assignment">[];
+    targets: RowOf<"Target">[];
+    targetSnoozes: RowOf<"TargetSnooze">[];
+    expectedIncomes: RowOf<"ExpectedIncome">[];
+    scheduledTransactions: RowOf<"ScheduledTransaction">[];
+    scheduledSubtransactions: RowOf<"ScheduledSubtransaction">[];
   };
   private next = 0;
 
@@ -74,6 +79,11 @@ export class FactsBuilder {
       transactions: [],
       subtransactions: [],
       assignments: [],
+      targets: [],
+      targetSnoozes: [],
+      expectedIncomes: [],
+      scheduledTransactions: [],
+      scheduledSubtransactions: [],
     };
   }
 
@@ -119,6 +129,27 @@ export class FactsBuilder {
 
   categoryNamed(id: string): this {
     this.facts.categories.push(this.category(id, id, "standard"));
+    return this;
+  }
+
+  /** A target: a monthly "refill up to" created in the plan's first month unless told otherwise. */
+  target(
+    category: string,
+    fields: Partial<Omit<RowOf<"Target">, "amount">> & { readonly amount: number },
+  ): this {
+    this.facts.targets.push({
+      categoryId: category,
+      planId: "plan",
+      kind: "neededForSpending",
+      cadence: 1,
+      cadenceFrequency: 1,
+      day: null,
+      dueDate: null,
+      wholeAmount: false,
+      createdOn: `${this.facts.plan.firstMonth}-01` as IsoDate,
+      ...fields,
+      amount: fields.amount as Money,
+    });
     return this;
   }
 

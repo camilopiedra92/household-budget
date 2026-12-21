@@ -32,6 +32,11 @@ export function applySteps(
         transactions: [],
         subtransactions: [],
         assignments: [],
+        targets: [],
+        targetSnoozes: [],
+        expectedIncomes: [],
+        scheduledTransactions: [],
+        scheduledSubtransactions: [],
       } as unknown as Parameters<typeof stateOf>[0];
       state = stateOf(empty, today, actor);
       state = applyChanges(

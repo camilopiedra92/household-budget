@@ -1,6 +1,6 @@
 # 0004. v1 replaces YNAB for the household, in six features
 
-- Status: accepted, 2026-12-12 (the owner's brainstorm of 2026-12-12 and their goal, stated the
+- Status: accepted, 2026-12-12; feature order superseded by [0006](0006-every-engine-rule-before-the-app.md) (the owner's brainstorm of 2026-12-12 and their goal, stated the
   same day, to stop paying YNAB and use only this app)
 
 ## Context

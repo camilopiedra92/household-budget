@@ -1,7 +1,8 @@
 import { ontology, type FieldSpec } from "@ynab-v2/domain";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { openDatabase } from "./db.ts";
 import { columnName, tableName } from "./schema.ts";
+import { freshDatabase } from "./testing.ts";
 
 const sqlTypeOf: Record<FieldSpec<unknown>["column"], string> = {
   uuid: "uuid",
@@ -23,10 +24,14 @@ interface ColumnRow {
   is_nullable: "YES" | "NO";
 }
 
+// Booted and migrated once, at import, outside every test's timeout (as testing.ts does): a boot
+// inside a test took over 6 s under the pre-commit hook's parallel load, past the 5 s budget.
+const migrated = await openDatabase();
+afterAll(() => migrated.client.close());
+
 describe("tables derived from the ontology (constitution II and III)", () => {
   it("gives every ontology field exactly one column of its mapped type, and nothing else", async () => {
-    const { client } = await openDatabase();
-    const { rows } = await client.query<ColumnRow>(
+    const { rows } = await migrated.client.query<ColumnRow>(
       "select table_name, column_name, data_type, is_nullable from information_schema.columns where table_schema = 'public'",
     );
     const expected = ontology.flatMap((type) =>
@@ -45,12 +50,11 @@ describe("tables derived from the ontology (constitution II and III)", () => {
   });
 
   it("re-running the migrations on a migrated database is a no-op", async () => {
-    const { migrateAgain } = await openDatabase();
-    await expect(migrateAgain()).resolves.toBeUndefined();
+    await expect(migrated.migrateAgain()).resolves.toBeUndefined();
   });
 
   it("enforces the declared keys, uniques and value checks", async () => {
-    const { client } = await openDatabase();
+    const { client } = await freshDatabase();
     const plan = "0195c5a0-0000-7000-8000-000000000001";
     const person = "0195c5a0-0000-7000-8000-000000000002";
     const group = "0195c5a0-0000-7000-8000-000000000003";

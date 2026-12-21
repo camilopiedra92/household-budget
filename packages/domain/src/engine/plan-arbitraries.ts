@@ -1,0 +1,137 @@
+import fc from "fast-check";
+import type { PlanFacts } from "../ontology/objects.ts";
+import { planFacts } from "./facts-builder.ts";
+
+// Random plans for the engine's property tests, January to June 2026.
+
+export const months = ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"];
+
+export /** A random cash-only plan: income, spending, uncategorised amounts, transfers, assignments. */
+const cashPlan: fc.Arbitrary<PlanFacts> = fc
+  .record({
+    inflows: fc.array(
+      fc.record({
+        m: fc.integer({ min: 0, max: 5 }),
+        amount: fc.integer({ min: 1, max: 500_000 }),
+      }),
+      { maxLength: 8 },
+    ),
+    spends: fc.array(
+      fc.record({
+        m: fc.integer({ min: 0, max: 5 }),
+        amount: fc.integer({ min: -400_000, max: 50_000 }),
+        category: fc.constantFrom("a", "b", null, "loanPay"),
+        account: fc.constantFrom("checking", "savings"),
+      }),
+      { maxLength: 20 },
+    ),
+    transfers: fc.array(
+      fc.record({
+        m: fc.integer({ min: 0, max: 5 }),
+        amount: fc.integer({ min: 1, max: 100_000 }),
+      }),
+      { maxLength: 4 },
+    ),
+    assigns: fc.array(
+      fc.record({
+        m: fc.integer({ min: 0, max: 5 }),
+        category: fc.constantFrom("a", "b", "loanPay"),
+        amount: fc.integer({ min: -100_000, max: 300_000 }),
+      }),
+      { maxLength: 10 },
+    ),
+  })
+  .map((g) => {
+    const b = planFacts("2026-01")
+      .account("checking", "checking")
+      .account("savings", "savings")
+      .account("car", "autoLoan")
+      .categoryNamed("a")
+      .categoryNamed("b")
+      .categoryNamed("loanPay");
+    for (const i of g.inflows)
+      b.transaction("checking", `${months[i.m] ?? "2026-01"}-02`, i.amount, "rta");
+    for (const s of g.spends) {
+      const date = `${months[s.m] ?? "2026-01"}-10`;
+      // A loan payment is a categorised transfer to the loan account (Lab L-9).
+      if (s.category === "loanPay") {
+        b.transaction(s.account, date, -Math.abs(s.amount), "loanPay", {
+          transferAccountId: "car",
+        });
+        b.transaction("car", date, Math.abs(s.amount), null, { transferAccountId: s.account });
+      } else b.transaction(s.account, date, s.amount, s.category);
+    }
+    for (const t of g.transfers) {
+      const date = `${months[t.m] ?? "2026-01"}-15`;
+      b.transaction("checking", date, -t.amount, null, { transferAccountId: "savings" });
+      b.transaction("savings", date, t.amount, null, { transferAccountId: "checking" });
+    }
+    const seen = new Set<string>();
+    for (const a of g.assigns) {
+      const k = `${a.category}|${String(a.m)}`;
+      if (!seen.has(k) && a.amount !== 0) b.assign(a.category, months[a.m] ?? "2026-01", a.amount);
+      seen.add(k);
+    }
+    return b.build();
+  });
+
+export /** A random plan with two cards: spending and refunds on cards and cash, payments, assignments. */
+const cardPlan: fc.Arbitrary<PlanFacts> = fc
+  .record({
+    inflows: fc.array(
+      fc.record({
+        m: fc.integer({ min: 0, max: 5 }),
+        amount: fc.integer({ min: 1, max: 500_000 }),
+      }),
+      { maxLength: 6 },
+    ),
+    spends: fc.array(
+      fc.record({
+        m: fc.integer({ min: 0, max: 5 }),
+        day: fc.integer({ min: 1, max: 28 }),
+        amount: fc.integer({ min: -300_000, max: 100_000 }),
+        category: fc.constantFrom("a", "b", null),
+        account: fc.constantFrom("checking", "A", "B"),
+      }),
+      { maxLength: 20 },
+    ),
+    payments: fc.array(
+      fc.record({
+        m: fc.integer({ min: 0, max: 5 }),
+        day: fc.integer({ min: 1, max: 28 }),
+        amount: fc.integer({ min: 1, max: 200_000 }),
+        card: fc.constantFrom("A", "B"),
+      }),
+      { maxLength: 6 },
+    ),
+    assigns: fc.array(
+      fc.record({
+        m: fc.integer({ min: 0, max: 5 }),
+        category: fc.constantFrom("a", "b", "pay-A"),
+        amount: fc.integer({ min: -100_000, max: 300_000 }),
+      }),
+      { maxLength: 10 },
+    ),
+  })
+  .map((g) => {
+    const b = planFacts("2026-01")
+      .account("checking", "checking")
+      .account("A", "creditCard")
+      .account("B", "creditCard")
+      .categoryNamed("a")
+      .categoryNamed("b");
+    const day = (m: number, d: number) => `${months[m] ?? "2026-01"}-${String(d).padStart(2, "0")}`;
+    for (const i of g.inflows) b.transaction("checking", day(i.m, 1), i.amount, "rta");
+    for (const s of g.spends) b.transaction(s.account, day(s.m, s.day), s.amount, s.category);
+    for (const p of g.payments) {
+      b.transaction("checking", day(p.m, p.day), -p.amount, null, { transferAccountId: p.card });
+      b.transaction(p.card, day(p.m, p.day), p.amount, null, { transferAccountId: "checking" });
+    }
+    const seen = new Set<string>();
+    for (const a of g.assigns) {
+      const k = `${a.category}|${String(a.m)}`;
+      if (!seen.has(k) && a.amount !== 0) b.assign(a.category, months[a.m] ?? "2026-01", a.amount);
+      seen.add(k);
+    }
+    return b.build();
+  });

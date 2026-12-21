@@ -17,6 +17,16 @@ export const errorCodes = [
   "name.taken",
   "delete.reassignmentRequired",
   "actor.migrationOnly",
+  "target.invalid",
+  "target.category",
+  "target.snooze",
+  "schedule.date",
+  "schedule.stale",
+  "schedule.closedAccount",
+  "autoAssign.empty",
+  "autoAssign.changed",
+  "reconcile.account",
+  "transaction.reconciled",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 

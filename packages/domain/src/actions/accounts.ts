@@ -11,6 +11,9 @@ import {
 import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
+import { checkRef } from "./refs.ts";
+import { checkAmount } from "./transactions.ts";
+import { dayIn, monthOf, type IsoDate } from "../time/time.ts";
 
 const loanDetails = objectTypes.Account.fields.loanDetails.schema;
 const isCredit = (type: AccountType): boolean => creditAccountTypes.includes(type);
@@ -62,6 +65,22 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
   preconditions: (state, input) => {
     const taken = nameTaken(state, input.name);
     if (taken) return taken;
+    // A person's new loan carries terms for the current month only, as YNAB keys them (L-84);
+    // later months go through setLoanTerms, past months only through the migration.
+    const thisMonth = dayIn(monthOf(state.today), 1);
+    const details = input.loanDetails;
+    if (
+      details != null &&
+      !isMigration(state.actor) &&
+      [details.interestRates, details.minimumPayments, details.escrowAmounts].some((series) =>
+        Object.keys(series).some((key) => key !== thisMonth),
+      )
+    ) {
+      return {
+        code: "input.invalid",
+        message: `a new loan's terms are keyed to ${thisMonth}, the current month's first day`,
+      };
+    }
     const hasGroup = state.categoryGroups.some((g) => g.kind === "creditCardPayments");
     if (isCredit(input.type) && !hasGroup && input.paymentGroupId === undefined) {
       return {
@@ -97,6 +116,7 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
           name: transferPayeeName(input.name),
           transferAccountId: input.accountId,
           hidden: false,
+          kind: "standard",
         },
       },
     ];
@@ -159,6 +179,11 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
     if (input.loanDetails != null && !isLoan(account.type)) {
       return { code: "input.invalid", message: "only loan accounts have loan details (FR-005)" };
     }
+    // A person sets a loan's terms through setLoanTerms, one month at a time; only the
+    // migration carries YNAB's whole series.
+    if (input.loanDetails !== undefined && !isMigration(state.actor)) {
+      return migrationOnly("carries a loan's whole series of terms; use setLoanTerms");
+    }
     if (input.lastReconciledAt !== undefined && !isMigration(state.actor)) {
       return migrationOnly("carries a last reconciliation time from YNAB");
     }
@@ -206,7 +231,8 @@ const deleteInput = z.object({ accountId: f.id().schema });
 /**
  * Deletes an account with its own transfer payee and, for credit, its payment category and
  * that category's money movements (contracts/actions.md). Refused while another fact refers
- * to any of them.
+ * to any of them: a transaction, a schedule or its part, or the payment category's target or
+ * snooze (feature 002 review).
  */
 export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>>({
   name: "deleteAccount",
@@ -221,6 +247,8 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
     const referenced =
       state.transactions.some((t) => t.accountId === id || t.transferAccountId === id) ||
       state.subtransactions.some((s) => s.transferAccountId === id) ||
+      state.scheduledTransactions.some((t) => t.accountId === id || t.transferAccountId === id) ||
+      state.scheduledSubtransactions.some((s) => s.transferAccountId === id) ||
       // A deleted paired category is history, not a use: the delete unlinks it (review F7).
       state.categories.some(
         (c) => c.kind !== "creditCardPayment" && !c.deleted && c.linkedAccountId === id,
@@ -228,7 +256,11 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
       (payment !== undefined &&
         (state.assignments.some((a) => a.categoryId === payment.id) ||
           state.transactions.some((t) => t.categoryId === payment.id) ||
-          state.subtransactions.some((s) => s.categoryId === payment.id)));
+          state.subtransactions.some((s) => s.categoryId === payment.id) ||
+          state.scheduledTransactions.some((t) => t.categoryId === payment.id) ||
+          state.scheduledSubtransactions.some((s) => s.categoryId === payment.id) ||
+          state.targets.some((t) => t.categoryId === payment.id) ||
+          state.targetSnoozes.some((t) => t.categoryId === payment.id)));
     return referenced
       ? { code: "delete.referenced", message: `account ${id} is still referred to` }
       : null;
@@ -257,5 +289,73 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
     }
     changes.push({ op: "delete", type: "Account", key: { id } });
     return changes;
+  },
+});
+
+const nonNegative = f.money().schema.refine((amount) => amount >= 0, "must not be negative");
+const setLoanTermsInput = z
+  .object({
+    accountId: f.id().schema,
+    /** The month the terms apply from; YNAB's editor sets the current month. */
+    month: f.month().schema,
+    /** The yearly rate as the percentage × 1000 (research R9). */
+    interestRate: z.int().nonnegative().optional(),
+    minimumPayment: nonNegative.optional(),
+    escrowAmount: nonNegative.optional(),
+  })
+  .refine(
+    (input) =>
+      input.interestRate !== undefined ||
+      input.minimumPayment !== undefined ||
+      input.escrowAmount !== undefined,
+    "no term given",
+  );
+
+/**
+ * Sets a loan's terms from a month on, replacing that month's entry so the change applies to
+ * the whole month (FR-018; research R9; register YR-48, Lab L-84 and L-89). A person sets the
+ * current month, as YNAB's editor does (client `setHistoryValueForCurrentMonth`,
+ * `wrapper.pretty.js:211730-211745`); the migration carries YNAB's whole series instead.
+ */
+export const setLoanTerms = defineAction<PlanState, z.infer<typeof setLoanTermsInput>>({
+  name: "setLoanTerms",
+  input: setLoanTermsInput,
+  preconditions: (state, input) => {
+    const missing = checkRef(state.accounts, input.accountId, state.plan.id, "Account");
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    if (missing || account === undefined) return missing;
+    if (!isLoan(account.type)) {
+      return { code: "input.invalid", message: "only loan accounts have loan terms (FR-005)" };
+    }
+    // YNAB's editor offers escrow on a mortgage alone (client `:227483`; Lab L-84).
+    if (input.escrowAmount !== undefined && account.type !== "mortgage") {
+      return { code: "input.invalid", message: "only a mortgage has escrow (FR-018)" };
+    }
+    if (input.month !== monthOf(state.today) && !isMigration(state.actor)) {
+      return { code: "input.invalid", message: "a loan's terms change from the current month" };
+    }
+    for (const amount of [input.minimumPayment, input.escrowAmount]) {
+      const bad = amount === undefined ? null : checkAmount(state, amount);
+      if (bad) return bad;
+    }
+    return null;
+  },
+  apply: (state, input): FactChange[] => {
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    if (account === undefined) throw new Error("checked by the preconditions");
+    const details = account.loanDetails ?? {
+      interestRates: {},
+      minimumPayments: {},
+      escrowAmounts: {},
+    };
+    const key = dayIn(input.month, 1);
+    const withEntry = <T>(series: Readonly<Record<IsoDate, T>>, value: T | undefined) =>
+      value === undefined ? series : { ...series, [key]: value };
+    const loanDetails = {
+      interestRates: withEntry(details.interestRates, input.interestRate),
+      minimumPayments: withEntry(details.minimumPayments, input.minimumPayment),
+      escrowAmounts: withEntry(details.escrowAmounts, input.escrowAmount),
+    };
+    return [{ op: "update", type: "Account", row: { id: account.id, loanDetails } }];
   },
 });

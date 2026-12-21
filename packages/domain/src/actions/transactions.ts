@@ -47,7 +47,7 @@ const transactionInput = z.object({
   /** A split's parts (FR-016); the parent then carries no category and no transfer. */
   subtransactions: z.array(partInput).optional(),
 });
-type TransactionInput = z.infer<typeof transactionInput>;
+export type TransactionInput = z.infer<typeof transactionInput>;
 type Account = RowOf<"Account">;
 
 /** What one leg says, whether it is a whole transaction or one part of a split. */
@@ -85,10 +85,15 @@ function checkCategory(state: PlanState, categoryId: string): ActionError | null
   if (category?.kind === "creditCardPayment") {
     return { code: "category.system", message: "a card's payment category takes no transaction" };
   }
+  // Uncategorized is the absence of a category: YNAB stores no id for it (both real plans,
+  // 2026-12-12), so one fact has one form.
+  if (category?.kind === "uncategorized") {
+    return { code: "category.system", message: "leave the category empty for Uncategorized" };
+  }
   return null;
 }
 
-function checkAmount(state: PlanState, amount: number): ActionError | null {
+export function checkAmount(state: PlanState, amount: number): ActionError | null {
   if (!Number.isSafeInteger(amount)) {
     return {
       code: "amount.unsafe",
@@ -103,8 +108,9 @@ function checkAmount(state: PlanState, amount: number): ActionError | null {
 
 /**
  * FR-015: between two budget accounts, or two off-budget ones, a transfer carries no
- * category; between a budget account and a tracking or loan account, its budget side
- * carries one. A loan's paired category is used only for transfers into that loan.
+ * category; between a budget account and a tracking or loan account, its budget side may
+ * carry one, or none: YNAB's web app saves it uncategorised, flagged "This needs a category",
+ * and counts it under Uncategorized (Lab L-94; YR-10, L-41). A loan's paired category is used only for transfers into that loan.
  * FR-016 applies the same checks to each part of a split.
  */
 function checkTransferLeg(
@@ -113,7 +119,6 @@ function checkTransferLeg(
   leg: Leg,
   otherId: string,
 ): ActionError | null {
-  if (leg.transferTransactionId == null) return invalid("a transfer needs the id of its pair");
   if (otherId === account.id) return invalid("a transfer needs two different accounts");
   if (leg.payeeId != null)
     return invalid("a transfer's payee is the other account's transfer payee");
@@ -124,11 +129,6 @@ function checkTransferLeg(
   if (budgetSides !== 1 && leg.categoryId != null) {
     return transferCategory(
       "a transfer between two budget, or two off-budget, accounts carries no category",
-    );
-  }
-  if (budgetSides === 1 && leg.categoryId == null) {
-    return transferCategory(
-      "a transfer between a budget and a tracking or loan account needs a category",
     );
   }
   if (leg.categoryId != null) {
@@ -162,11 +162,19 @@ function checkLeg(state: PlanState, account: Account, leg: Leg): ActionError | n
   return null;
 }
 
-function checkSplit(
-  state: PlanState,
-  input: TransactionInput,
-  account: Account,
-): ActionError | null {
+/** What a transaction and a schedule share: the lines whose rules FR-014 to FR-016 set. */
+export type Entry = Pick<
+  TransactionInput,
+  | "transactionId"
+  | "amount"
+  | "categoryId"
+  | "payeeId"
+  | "transferAccountId"
+  | "transferTransactionId"
+  | "subtransactions"
+>;
+
+function checkSplit(state: PlanState, input: Entry, account: Account): ActionError | null {
   const parts = input.subtransactions ?? [];
   // YNAB's API refuses one ("subtransactions are not allowed on tracking accounts", a loan
   // account alike) and its web app offers none (lab YR-33, 2026-12-12, session 7).
@@ -208,7 +216,10 @@ function checkSplit(
 export function checkTransaction(state: PlanState, input: TransactionInput): ActionError | null {
   const badAmount = checkAmount(state, input.amount);
   if (badAmount) return badAmount;
-  if (input.date > state.today) {
+  // A person's entry after today is a schedule (FR-014). The migration carries what YNAB holds,
+  // and YNAB dates an API-created account's starting balance by its server's UTC date, after
+  // the plan's today in the evening west of UTC (Lab L-100; constitution VI).
+  if (input.date > state.today && !isMigration(state.actor)) {
     return {
       code: "date.future",
       message: "a transaction after today is a scheduled transaction (FR-014)",
@@ -220,13 +231,24 @@ export function checkTransaction(state: PlanState, input: TransactionInput): Act
   if (input.debtTransactionType != null && !loanAccountTypes.includes(account.type)) {
     return invalid("only loan accounts carry a debt type (FR-017)");
   }
-  if (input.subtransactions !== undefined) return checkSplit(state, input, account);
-  if (input.transferTransactionId === input.transactionId)
-    return invalid("a transfer's pair needs an id of its own");
-  return checkLeg(state, account, { ownId: input.transactionId, ...input });
+  // A recorded transfer, whole or in a part, names its pair's client-generated id (FR-015); a
+  // schedule's legs have none until an occurrence is entered.
+  const legs = [input, ...(input.subtransactions ?? [])];
+  if (legs.some((leg) => leg.transferAccountId != null && leg.transferTransactionId == null)) {
+    return invalid("a transfer needs the id of its pair");
+  }
+  return checkEntry(state, input, account);
 }
 
-function transferPayee(state: PlanState, accountId: string): string {
+/** The checks a transaction's or a schedule's lines must pass, on an account already found. */
+export function checkEntry(state: PlanState, entry: Entry, account: Account): ActionError | null {
+  if (entry.subtransactions !== undefined) return checkSplit(state, entry, account);
+  if (entry.transferTransactionId != null && entry.transferTransactionId === entry.transactionId)
+    return invalid("a transfer's pair needs an id of its own");
+  return checkLeg(state, account, { ownId: entry.transactionId, ...entry });
+}
+
+export function transferPayee(state: PlanState, accountId: string): string {
   const payee = state.payees.find((p) => p.transferAccountId === accountId);
   // createAccount always creates it (FR-015), so a missing one is corrupt state, not input.
   if (payee === undefined) throw new Error(`account ${accountId} has no transfer payee`);
@@ -662,8 +684,8 @@ function oneUpdatePerRow(changes: readonly FactChange[]): FactChange[] {
 /**
  * A split part's pair moved to another account, as the split's own edit: its part then
  * transfers there and the pair keeps its id (web app "Move to Account", lab YR-33, 2026-12-12,
- * session 7). A part left with one budget side and no category is Uncategorized, as YNAB leaves
- * it; between two budget, or two off-budget, accounts it carries none. Moving it into the
+ * session 7). A part left with one budget side keeps its category, or none, which counts as
+ * Uncategorized (YR-10); between two budget, or two off-budget, accounts it carries none. Moving it into the
  * split's own account is refused by the split's checks, as YNAB moves nothing.
  */
 function movedPartPair(
@@ -676,14 +698,9 @@ function movedPartPair(
   if (part === undefined || split === undefined) throw new Error("not a split part's pair");
   const current = currentInput(state, split);
   const oneBudgetSide = onBudget(state, split.accountId) !== onBudget(state, accountId);
-  const uncategorized = state.categories.find((c) => c.kind === "uncategorized")?.id ?? null;
   const subtransactions = (current.subtransactions ?? []).map((p) =>
     p.subtransactionId === part.id
-      ? {
-          ...p,
-          transferAccountId: accountId,
-          categoryId: oneBudgetSide ? (p.categoryId ?? uncategorized) : null,
-        }
+      ? { ...p, transferAccountId: accountId, categoryId: oneBudgetSide ? p.categoryId : null }
       : p,
   );
   return { split, input: { ...current, subtransactions } };
@@ -706,10 +723,23 @@ export const updateTransaction = defineAction<PlanState, TransactionPatch>({
   name: "updateTransaction",
   input: transactionPatch,
   preconditions: (state, input) => {
+    const stored = state.transactions.find((t) => t.id === input.transactionId);
+    // A reconciled entry stays reconciled (FR-022, US5-AS4); the migration carries whatever
+    // state YNAB holds.
+    if (
+      stored?.cleared === "reconciled" &&
+      input.cleared !== undefined &&
+      input.cleared !== "reconciled" &&
+      !isMigration(state.actor)
+    ) {
+      return {
+        code: "transaction.reconciled",
+        message: "a reconciled transaction cannot be unreconciled (FR-022)",
+      };
+    }
     // References first, from anyone: a missing entry reports itself below, a missing account
     // here. Then a new type outside a loan is invalid input, as on a record; only then is a
     // type given the migration's alone.
-    const stored = state.transactions.find((t) => t.id === input.transactionId);
     if (stored !== undefined) {
       const given = input.debtTransactionType;
       const targetId = input.accountId ?? stored.accountId;

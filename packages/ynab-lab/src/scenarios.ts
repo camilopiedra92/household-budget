@@ -1,6 +1,23 @@
 import type { Scenario } from "./runner.ts";
 
 /**
+ * A lab question only YNAB's web app can answer (targets, snooze, reconciliation, a loan's
+ * Update Balance, auto-assign, entering a scheduled occurrence): steps and readings as text
+ * for a browser session in the Lab plan, verdicts recorded in docs/ynab-reference.md.
+ */
+export interface WebRecipe {
+  readonly id: string;
+  /** The question, naming the research row it settles. */
+  readonly question: string;
+  readonly steps: readonly string[];
+  readonly readings: readonly string[];
+  /** What the evidence below YNAB's own figures predicts, and its source. */
+  readonly hypothesis: string;
+  /** What was read, per reading, once observed; until then pending. */
+  readonly expected: "pending" | Readonly<Record<string, string>>;
+}
+
+/**
  * The lab scenarios of docs/ynab-reference.md, "Lab scenarios", as data. Amounts in
  * milliunits (1 unit = 1000). An `expected` value is recorded only after a clean, isolated
  * run; everything else stays `pending` until T017c records it.
@@ -1931,6 +1948,506 @@ export const scenarios: readonly Scenario[] = [
       "Uncategorized activity": 0,
       "Ready to Assign delta": 15_000,
       "next Ready to Assign delta": -25_000,
+    },
+  },
+];
+
+// Feature 002's questions (research R12). Amounts are synthetic; categories are created as
+// "<id> <name>" in group "Lab scenarios", and every entry carries the memo "lab: <id>".
+export const webRecipes: readonly WebRecipe[] = [
+  {
+    id: "L-80",
+    question: "R5: a yearly schedule anchored on 29 February, and a monthly one on the 31st",
+    steps: [
+      "In the Lab plan, create a yearly scheduled outflow of 1.00 from Lab Checking dated 2028-02-29 and a monthly one dated 2027-01-31",
+      "Enter the yearly one now (Enter Now) four times and the monthly one twice, reading the next date after each",
+    ],
+    readings: [
+      "yearly next dates",
+      "monthly next dates",
+      "entered transaction's date, state and approval",
+    ],
+    hypothesis:
+      "every step clamps the anchor day to the month's end: yearly 2029-02-28, 2030-02-28, 2031-02-28, 2032-02-29; monthly 2027-02-28, 2027-03-31; Enter Now dates today, approved (client code, R5, R6)",
+    expected: {
+      "yearly next dates": "2029-02-28, 2030-02-28, 2031-02-28, 2032-02-28",
+      "monthly next dates": "2027-02-28, 2027-03-31",
+      "entered transaction's date, state and approval": "today, uncleared, approved",
+    },
+  },
+  {
+    id: "L-81",
+    question: "R6: does an occurrence YNAB enters on its date count while awaiting approval?",
+    steps: [
+      "In the Lab plan, assign 50.00 to category T",
+      "Create a scheduled outflow of 25.00 from Lab Checking in T, monthly, dated today",
+      "Wait until YNAB enters it, without approving it",
+    ],
+    readings: [
+      "entered transaction's approval state",
+      "T activity this month",
+      "T available this month",
+    ],
+    hypothesis: "awaiting approval, and it counts: activity -25.00, available 25.00 (L-10)",
+    expected: {
+      "entered transaction's approval state": "awaiting approval, uncleared",
+      "T activity this month": "-25.00",
+      "T available this month": "25.00",
+    },
+  },
+  {
+    id: "L-82",
+    question: "R10: a credit card reconciled with a difference",
+    steps: [
+      "In the Lab plan, assign 40.00 to category K and enter a cleared outflow of 40.00 on Lab Card A in K",
+      "Reconcile Lab Card A against a bank balance of -50.00 and accept the adjustment",
+      "Reconcile Lab Card B, which holds only a zero starting balance dated today, against -5.00, then against 0",
+    ],
+    readings: [
+      "adjustment's amount and category",
+      "Lab Card A payment category available change",
+      "Ready to Assign change this month",
+      "Lab Card B entries",
+      "Ready to Assign change after Lab Card B",
+    ],
+    hypothesis:
+      "conflict: no category and no Ready to Assign change (support article) vs Ready to Assign -10.00 (client code)",
+    expected: {
+      "adjustment's amount and category": "-10.00, Ready to Assign",
+      "Lab Card A payment category available change": "0",
+      "Ready to Assign change this month": "0",
+      "Lab Card B entries":
+        "the starting balance amended to -5.00, then a +5.00 adjustment to Ready to Assign",
+      "Ready to Assign change after Lab Card B": "0 this month and next",
+    },
+  },
+  {
+    id: "L-83",
+    question: "R10: reconciling twice in a day, uncleared entries, and the adjustment's payee",
+    steps: [
+      "In the Lab plan, enter a cleared inflow of 20.00 and an uncleared outflow of 3.00 on Lab Checking",
+      "Reconcile Lab Checking against its cleared balance plus 5.00 and accept the adjustment",
+      "Reconcile it again the same day against the same bank balance",
+    ],
+    readings: [
+      "adjustments after the second run",
+      "the uncleared outflow's state",
+      "the adjustment's payee name",
+    ],
+    hypothesis:
+      "one adjustment of 5.00; the outflow stays uncleared; payee 'Reconciliation Balance Adjustment' (client code)",
+    expected: {
+      "adjustments after the second run": "one, +5.00 to Ready to Assign, reconciled",
+      "the uncleared outflow's state": "uncleared",
+      "the adjustment's payee name":
+        "Reconciliation Balance Adjustment, memo 'Entered automatically by YNAB'",
+    },
+  },
+  {
+    id: "L-84",
+    question: "R9: a loan's monthly interest and escrow estimates and what Update Balance writes",
+    steps: [
+      "In the Lab plan, create a personal loan Lab Loan 84 today owing 10,000.00 at 12%, minimum payment 300.00",
+      "Read its balance through the API, transfer 300.00 to it from Lab Checking, read the loan view's interest and the API's balances, then transfer 200.00 and read again",
+      "Update Balance and answer that the balance shown is right",
+      "On Lab Mortgage (1,000.00 owed) set 6% and an escrow of 20.00, then transfer 100.00 to it and read the view",
+    ],
+    readings: [
+      "interest estimate before a payment",
+      "interest estimate after each payment",
+      "API balance and cleared balance after the first payment",
+      "entries Update Balance wrote: count, amount, date and state",
+      "mortgage interest and escrow after its payment",
+      "payoff months shown",
+    ],
+    hypothesis:
+      "none in the loan's first month (support article); 100.00 a month on 10,000.00 at 12%; Update Balance writes one interest entry of -100.00, reconciled (R9)",
+    expected: {
+      "interest estimate before a payment": "none",
+      "interest estimate after each payment": "100.00, then 100.00",
+      "API balance and cleared balance after the first payment": "-9,800.00 and -10,000.00",
+      "entries Update Balance wrote: count, amount, date and state":
+        "every entry reconciled; the view shows -100.00 interest reconciled; the API lists no interest transaction (C-12)",
+      "mortgage interest and escrow after its payment": "5.00 and 20.00; API balance -925.00",
+      "payoff months shown": "40 at 9,800.00, 39 at 9,600.00; mortgage 13",
+    },
+  },
+  {
+    id: "L-85",
+    question: "R2: does editing a target keep its creation month?",
+    steps: [
+      "In the Lab plan, give category R a monthly 'refill up to' target of 100.00 this month and read goal_creation_month through the API",
+      "Next month, change only its amount to 120.00 and read goal_creation_month, and this month's goal_under_funded",
+      "The month after, change only its day to the 15th and read goal_creation_month again",
+    ],
+    readings: [
+      "creation month at creation",
+      "creation month after the amount edit",
+      "this month's underfunded after the amount edit",
+      "creation month after the day edit",
+    ],
+    hypothesis:
+      "the amount edit resets it to the viewed month; a day-only edit keeps it (R2, client code)",
+    expected: {
+      "creation month at creation": "this month",
+      "creation month after the amount edit": "next month",
+      "this month's underfunded after the amount edit":
+        "none (not valid before its creation month)",
+      "creation month after the day edit": "next month (kept)",
+    },
+  },
+  {
+    id: "L-86",
+    question: "R6: which dates the web app accepts for a scheduled transaction",
+    steps: [
+      "In the Lab plan, open a new transaction on Lab Checking and type dates far in the past and future",
+      "Create schedules through the API a week and a day back, a week back, five years ahead and a day beyond",
+    ],
+    readings: [
+      "earliest date accepted",
+      "latest date accepted",
+      "what a refused date shows",
+      "API range",
+    ],
+    hypothesis: "2000-01-01 to ten years ahead (client code)",
+    expected: {
+      "earliest date accepted": "2000-01-01 (an earlier date resets to today)",
+      "latest date accepted": "ten years after today",
+      "what a refused date shows": "nothing: a later date is saved as a transaction dated today",
+      "API range": "one week back to five years ahead; outside, 400 with its reason",
+    },
+  },
+  {
+    id: "L-87",
+    question: "R4: a snoozed target's underfunded figure",
+    steps: [
+      "In the Lab plan, give category S a monthly 'refill up to' target of 100.00 and overspend it by 20.00",
+      "Snooze the target for this month, then read the category through the API",
+    ],
+    readings: [
+      "goal_under_funded",
+      "month's underfunded total offered by auto-assign",
+      "S available",
+    ],
+    hypothesis:
+      "goal_under_funded 0 for the target part; underfunded offers 20.00 for the overspending (client)",
+    expected: {
+      goal_under_funded: "100.00 (the API keeps the target part)",
+      "month's underfunded total offered by auto-assign": "20.00 for S",
+      "S available": "-20.00",
+    },
+  },
+  {
+    id: "L-88",
+    question: "R3: a refill target on an overspent category",
+    steps: [
+      "In the Lab plan, give category R a monthly 'refill up to' target of 100.00 and overspend it by 30.00",
+      "Read the category through the API and the target's need in the web app",
+    ],
+    readings: ["goal_under_funded", "need shown in the web app"],
+    hypothesis: "100.00: a negative available is not carried into the need (level A)",
+    expected: {
+      goal_under_funded: "100.00",
+      "need shown in the web app": "100.00",
+    },
+  },
+  {
+    id: "L-89",
+    question: "R9: a loan's rate changed during the month",
+    steps: [
+      "In the Lab plan, on Lab Loan 84 from L-84, Update Balance, answer that the balance is wrong, give 9,650.00 and a new rate of 24% kept going forward",
+      "Read the account's debt_interest_rates and transactions through the API and the loan view's interest for this month",
+    ],
+    readings: [
+      "key of the new rate entry",
+      "interest for this month",
+      "adjustment written",
+      "balance after the update",
+    ],
+    hypothesis:
+      "the new rate takes effect from the month's first day, so this month's estimate uses 24% (client code)",
+    expected: {
+      "key of the new rate entry": "the month's first day, replacing that month's rate",
+      "interest for this month": "100.00, already reconciled at 12%",
+      "adjustment written": "+50.00, balance adjustment, no category, reconciled",
+      "balance after the update": "-9,550.00, not the -9,650.00 typed",
+    },
+  },
+  {
+    id: "L-90",
+    question:
+      "R7: every auto-assign option, underfunded's order and its partial last entry (SC-006)",
+    steps: [
+      "In the Lab plan, on a day before the month's 25th: give A a monthly 'set aside another' target of 100.00 due tomorrow and B one of 200.00 due in five days; schedule a 50.00 outflow in D in three days; keep L-87's S, L-88's R and L-9's U overspent",
+      "Assign to a holding category until 400.00 is left in Ready to Assign, run Auto-Assign → Underfunded for the whole month and read every category's assigned",
+      "Next month, select K (40.00 assigned and spent this month) and T (50.00 assigned, 28.00 spent, a 25.00 schedule) and read each option's amount",
+    ],
+    readings: [
+      "underfunded: assigned to A, B, D, S, R, U and the cards",
+      "assigned last month",
+      "spent last month",
+      "average assigned",
+      "average spent",
+      "reset available",
+      "reset assigned",
+    ],
+    hypothesis:
+      "S, R and U first (overspent), then by date A 100.00, D 50.00 and B the remaining 170.00; the cards last, so nothing; the other options as R7 states (client code)",
+    expected: {
+      "underfunded: assigned to A, B, D, S, R, U and the cards":
+        "A 100.00, B 170.00, D 50.00, S 20.00, R 30.00, U 30.00, cards 0",
+      "assigned last month": "K 40.00, T 50.00",
+      "spent last month": "K 40.00, T 28.00",
+      "average assigned": "K 40.00, T 50.00",
+      "average spent": "K 40.00, T 28.00",
+      "reset available":
+        "the button shows the resulting available, 0; applied on T it set assigned to -22.00, available 0 (undone)",
+      "reset assigned": "0 for both",
+    },
+  },
+  {
+    id: "L-91",
+    question:
+      "R2, R3: a weekly target's creation date and the weekdays its creation month counts (US1-AS3, YR-44)",
+    steps: [
+      "In the Lab plan, on a Saturday mid-month, give W a weekly 'set aside another' target of 10.00 every Monday in the current month",
+      "Read W's need in the web app, and goal_under_funded and goal_creation_month through the API for this month and next",
+    ],
+    readings: ["need this month", "underfunded next month", "goal_creation_month"],
+    hypothesis:
+      "client code (calculateGoalWeeksInMonth, determineNewGoalCreatedOn): only the Mondays from the creation date on, and the creation date is today",
+    expected: {
+      "need this month": "30.00 on 2026-12-12: Mondays 14, 21 and 28, not the 7th",
+      "underfunded next month": "40.00, four Mondays",
+      goal_creation_month: "2026-12-12; monthly targets created the same month read 2026-12-01",
+    },
+  },
+  {
+    id: "L-92",
+    question:
+      "R3: a card's monthly amount and its pay-off by a date, and the target a card's pay-off uses (US1-AS7)",
+    steps: [
+      "In the Lab plan, give Lab Card C (owing 200.00, its payment category holding nothing) a 'Pay Off Balance by Date' target for April next year",
+      "Give Lab Card A (owing 50.00, its payment category holding 40.00, nothing assigned) a 'Pay Specific Amount Monthly' target of 30.00",
+      "Read both in the web app, and their goal fields through the API for this month and next",
+    ],
+    readings: ["Card C's pay-off", "Card A's monthly amount"],
+    hypothesis:
+      "R3: the pay-off targets the card's debt (200.00 over five months, 40.00); the monthly amount counts only what is assigned, whatever the card holds",
+    expected: {
+      "Card C's pay-off":
+        "goal_target 0; December: months 5, underfunded 40.00, left 200.00, funded 0, 0%; January: months 4, underfunded 50.00",
+      "Card A's monthly amount":
+        "MF 30.00: underfunded 30.00, left 30.00, funded 0, 0%, though the category holds 40.00",
+    },
+  },
+  {
+    id: "L-93",
+    question:
+      "R3: whether a dated 'set aside another' target carries its funding within a period, and the frequency a target that does not repeat is stored with (US1 open items)",
+    steps: [
+      "In the Lab plan, give L-93 Y a yearly 'set aside another' 600 target due next November and assign 50 to it this month",
+      "Give L-93 N a custom 'set aside' 120 target due the first of next month, not repeating, nothing assigned",
+      "Read both through the API for this month and the next two",
+    ],
+    readings: ["L-93 Y's set aside", "L-93 N's no repeat"],
+    hypothesis:
+      "goals.py: set aside another carries nothing, so January asks 54.55 of the 600; a target that does not repeat has frequency 1",
+    expected: {
+      "L-93 Y's set aside":
+        "December: 12 months, funded 50, left 550, 8%, underfunded 0; January: 11 months, funded 50, left 550, underfunded 50.00; February: 10 months, underfunded 55.00; the web app's January asks 50.00 to stay on track",
+      "L-93 N's no repeat": "cadence 0, frequency null, 2 months, underfunded 60.00",
+    },
+  },
+  {
+    id: "L-94",
+    question:
+      "R3's re-check: whether a person may enter a transfer from a budget account to a tracking account without a category (feature 001's FR-015 refused it)",
+    steps: [
+      "In the Lab plan's checking register, add a 1.00 outflow to the tracking account with the category left empty, memo 'lab: L-94 no category'",
+      "If the payee's last category fills in, clear it and save again",
+      "Read both sides through the API",
+    ],
+    readings: ["the uncategorised transfer"],
+    hypothesis: "feature 001's FR-015: the web app refuses it without a category",
+    expected: {
+      "the uncategorised transfer":
+        "saved, shown 'This needs a category', both sides stored with no category (Uncategorized)",
+    },
+  },
+  {
+    id: "L-95",
+    question:
+      "R3: whether a first period longer than one cadence step spreads over all its months, whether a new period starts from nothing, and what a target asks past its due date",
+    steps: [
+      "In the Lab plan, give L-95 A a custom 'set aside' 100 target every 2 months due the last day of this month, and assign 100 to it this month",
+      "Give L-95 B a custom 'set aside' 100 target every 2 months due the last day of the third month ahead, nothing assigned",
+      "Read both through the API for this month and the next; read L-93 N in the web app the month after its due date",
+    ],
+    readings: ["L-95 A's new period", "L-95 B's first period", "L-93 N past due"],
+    hypothesis:
+      "R3: a first period runs from creation to the first due date; a new period starts from nothing; past the due date a target asks nothing",
+    expected: {
+      "L-95 A's new period":
+        "this month: 1 month, funded 100, 100%; next month: 2 months, underfunded 50.00, funded 0, left 100.00, 0%",
+      "L-95 B's first period":
+        "this month: 4 months, underfunded 25.00; next month: 3 months, underfunded 33.34, funded 0, left 100.00",
+      "L-93 N past due":
+        "no amount needed; target 120.00, assigned so far 0, to go 120.00, 0%; the API serves no month past next month",
+    },
+  },
+  {
+    id: "L-96",
+    question:
+      "R4: whether the month's total of targets ('Cost to Be Me') matches YNAB's for the whole Lab plan, this month and next",
+    steps: [
+      "In the Lab plan, read the web app's Cost to Be Me in the plan summary for the current month, with its note on next month",
+      "Compute ours from the migrated Lab plan with each category's target as the API publishes it",
+    ],
+    readings: ["this month's total", "next month's total"],
+    hypothesis:
+      "R4: a weekly target counts its amount once for each of its weekdays in the month, any other its need this month",
+    expected: {
+      "this month's total":
+        "745.00 in the web app; ours 735.00 counting a weekly target only from its creation day (10 every Monday, created on the 12th: 30), 745.00 counting all four Mondays",
+      "next month's total": "893.34 in both",
+    },
+  },
+  {
+    id: "L-97",
+    question:
+      "R10: what a reconciliation adjustment does on a card in credit (L-82 tested only cards in debt)",
+    steps: [
+      "In the Lab plan, add a cleared 20.00 inflow to Ready to Assign on Lab Card B, which owes nothing, memo 'lab: L-97 card in credit'",
+      "Reconcile Lab Card B in the web app: answer No, enter 25 as the bank balance, and create the adjustment",
+      "Read the adjustment and Ready to Assign this month and next through the API, before and after",
+    ],
+    readings: ["the bank figure", "the adjustment", "Ready to Assign"],
+    hypothesis:
+      "R10: the adjustment goes to Ready to Assign and moves it by YR-8's rules, so on a card in credit it is income",
+    expected: {
+      "the bank figure":
+        "25 read as 25 in credit: 'cleared balance in YNAB is 5.00 lower than your actual account'",
+      "the adjustment":
+        "+5.00 'Reconciliation Balance Adjustment', category Ready to Assign, reconciled, memo 'Entered automatically by YNAB'",
+      "Ready to Assign":
+        "this month 20.00 to 25.00, next month −589.00 to −584.00; ours, from the migrated plan, 25.00 and −584.00",
+    },
+  },
+  {
+    id: "L-98",
+    question:
+      "R5: what an edit does to a schedule's anchor (`date_first`) once the schedule has advanced",
+    steps: [
+      "In the Lab plan, create through the API a monthly 1.00 outflow on Lab Checking dated the 31st of next month, memo 'lab: L-98 probe'",
+      "In the web app, Enter Now once, then edit only its memo; read date_first and date_next",
+      "Edit only its date to the 10th of the month after next; read again",
+      "Enter Now once more, then change only Repeat to Every other month; read again",
+      "Enter Now once more, then change only its outflow to 3.00; read again; delete the schedule and its entered transactions",
+    ],
+    readings: ["memo edit", "date edit", "frequency edit", "amount edit"],
+    hypothesis:
+      "the analysis's model: YNAB stores one `date`, the anchor, and every edit resends it",
+    expected: {
+      "memo edit": "first 2027-01-31, next 2027-02-28: the anchor kept",
+      "date edit": "first and next 2027-02-10: the new date becomes the anchor",
+      "frequency edit": "first 2027-02-10, next 2027-03-10 became first and next 2027-03-10",
+      "amount edit": "first 2027-03-10, next 2027-05-10: the anchor kept",
+    },
+  },
+  {
+    id: "L-99",
+    question: "R5: the days of a twice-a-month schedule anchored after the 15th",
+    steps: [
+      "In the Lab plan, create through the API two twice-a-month 1.00 outflows on Lab Checking, dated the 20th (A) and the 31st (B) of this month, memos 'lab: L-99 probe A' and 'lab: L-99 probe B'",
+      "In the web app, Enter Now each once; read each date_next; delete both schedules and their entries",
+    ],
+    readings: ["A next", "B next"],
+    hypothesis:
+      "YNAB's client: an anchor after the 15th runs 15 days before it and on it, the later day clamped",
+    expected: {
+      "A next": "the 5th of next month (the analysis's anchor + 15 gives this month's 31st)",
+      "B next": "the 16th of next month (the analysis's gives next month's 31st)",
+    },
+  },
+  {
+    id: "L-100",
+    question:
+      "R5, R6: upcoming for a one-off, a hidden category and a closed account; an entry's state",
+    steps: [
+      "In the Lab plan, create through the API a cash account and a checking account, and categories L-100 U, H, C and E in Lab scenarios",
+      "Create schedules: U1 one-off -1.00 next week in U, U2 monthly -2.00 next week in H, U3 monthly -3.00 next week in C on the checking account; memos 'lab: L-100 U1' and so on",
+      "In the web app, hide H; give the checking account a net-zero cleared pair and close it; read each category's upcoming in its inspector",
+      "Create monthly -1.00 schedules dated today: E1 in the cash account in E, E2 on Lab Loan, E3 in H, E4 on the closed account; reload the web app and read the entries through the API",
+    ],
+    readings: ["U1", "U2", "U3", "E1", "E2", "E3", "E4"],
+    hypothesis:
+      "Upcoming reads the schedule, so all three count; the client code gives each entry's state",
+    expected: {
+      U1: "-1.00 upcoming (C-13 settled: counts)",
+      U2: "-2.00 upcoming while hidden (C-14 settled: counts)",
+      U3: "-3.00 upcoming before the close, none after (C-14 settled: does not count)",
+      E1: "cleared, awaiting approval, category kept",
+      E2: "uncleared, approved",
+      E3: "uncleared, awaiting approval, uncategorized",
+      E4: "refused by the API: account is invalid",
+    },
+  },
+  {
+    id: "L-101",
+    question: "R13: the web app's breakdown lines against ours, card income and payments included",
+    steps: [
+      "In the Lab plan, migrate it and compute December's Ready to Assign breakdown and the available breakdowns of L-82 K and Lab Card A's payment category",
+      "In the web app, open December's Ready to Assign breakdown and the inspectors of L-82 K and Lab Card A",
+      "Through the API, add +10.00 filed to Ready to Assign on Lab Card C (in debt) and on Lab Loan, memo 'lab: L-101 probe'; reload and read the breakdown; delete both",
+    ],
+    readings: ["R", "K", "A", "P"],
+    hypothesis:
+      "Income through a card is its own line, inflow from debt accounts; a payment category shows its activity as one line",
+    expected: {
+      R: "Ready to Assign inflows 1,050.00 (card income included), assigned -1,025.00, total 25.00; no debt-account line",
+      K: "cash left over 0.00, assigned 40.00, cash spending 0.00, credit spending -40.00",
+      A: "cash left over 0.00, assigned 0.00, funded spending 40.00, payments made 0.00",
+      P: "neither probe changes Ready to Assign or any line",
+    },
+  },
+  {
+    id: "L-102",
+    question:
+      "R7, R8: which auto-assign options the web app offers, and their amounts with a history, overfunding and card payment categories",
+    steps: [
+      "In the Lab plan, read December's auto-assign options for the month, for L-90 B alone and for L-90 Hold alone",
+      "Through the API, create L-102 P in Lab scenarios and assign it 30.00 in December (November is refused for it); assign L-90 Hold 60.00 in November, L-95 A 120.00 in December and Lab Card B's payment category 10.00 in December; add a -20.01 outflow on 2026-11-10 in Lab Checking to L-90 Hold and a 5.00 transfer on 2026-11-20 from Lab Checking to Lab Card A, memos 'lab: L-102 ...'",
+      "In the web app, read December's options for the month, L-95 A and Lab Card A's payment category, and January's for L-90 Hold and Lab Card B's payment category",
+    ],
+    readings: ["M", "S", "O", "A", "H", "B", "N"],
+    hypothesis:
+      "Every option in client code shows, Upcoming untested; a card payment category's assigned figures are zero; averages round half away from zero",
+    expected: {
+      M: "December, the month: Underfunded 215.00, Assigned Last Month 60.00, Spent Last Month 20.01, Average Assigned 60.00, Average Spent 20.01, Reduce Overfunding 30.00, Reset Available Amounts 0.00, Reset Assigned Amounts 0.00; before the writes the same list without Reduce Overfunding",
+      S: "L-90 B alone, with a target: Underfunded 30.00 and no Goal Target option; L-90 Hold alone, no target: no Underfunded",
+      O: "L-95 A, 120.00 assigned against a target asking 100.00: Reduce Overfunding 20.00",
+      A: "Lab Card A's payment category, December: Underfunded 30.00, Assigned Last Month 0.00, Paid Last Month 5.00, Average Assigned 0.00, Average Paid 5.00, no spent options",
+      H: "L-90 Hold, January: Assigned Last Month 385.00, Spent Last Month 0.00, Average Assigned 222.50, Average Spent 10.01 (half away from zero; Math.round would give 10.00)",
+      B: "Lab Card B's payment category, January: Assigned Last Month 10.00, Paid Last Month 0.00, Average Assigned 10.00, Average Paid 0.00, Reduce Overfunding 10.00",
+      N: "the API refuses (404) an assignment in November to a category created on 2026-12-15",
+    },
+  },
+  {
+    id: "L-103",
+    question:
+      "R9: a loan estimate's basis (the month's opening balance or the balance before its first payment) and its rounding (half up or floor, at the currency's step or the milliunit)",
+    steps: [
+      "In the Lab plan's web app, add an unlinked Auto Loan 'Lab Loan R9': balance 10,000.50, rate 12%, monthly payment 500.00, no paired category",
+      "Through the API, redate its Starting Balance entry to 2026-11-15; add a -1,000.00 entry on 2026-12-10 in Lab Loan R9 and a 500.00 transfer on 2026-12-15 from Lab Checking, memos 'lab: R9 ...'",
+      "Through the API, read the loan's balance and its entries",
+    ],
+    readings: ["E", "D"],
+    hypothesis:
+      "The balance before the month's first payment, rounded half up to the currency's step (the active real plan's November estimate allows either basis and either rounding)",
+    expected: {
+      E: "the balance less the entries' sum, December's estimate: -100.01, the opening balance 10,000.50 x 12% / 12 = 100.005 rounded half up to the cent; the balance before the payment would give 110.01, floor 100.00",
+      D: "the Starting Balance entry's debt type is charge",
     },
   },
 ];

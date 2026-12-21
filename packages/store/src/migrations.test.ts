@@ -48,3 +48,34 @@ describe("0007: an existing plan's last month (register YR-36)", () => {
     ]);
   });
 });
+
+describe("0011: an existing payee's role (research R10)", () => {
+  it("marks YNAB's own payees by name, one per plan, and leaves the rest standard", async () => {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0011");
+    await client.exec("SET session_replication_role = replica");
+    const payee = (n: number, plan: number, name: string, transfer = "null") =>
+      `('${uuid(n)}', '${uuid(plan)}', '${name}', ${transfer}, false)`;
+    await client.exec(`
+      insert into payees (id, plan_id, name, transfer_account_id, hidden) values
+        ${payee(11, 1, "Starting Balance")},
+        ${payee(12, 1, "Starting Balance")},
+        ${payee(13, 1, "Reconciliation Balance Adjustment")},
+        ${payee(14, 2, "Starting Balance")},
+        ${payee(15, 2, "Netflix")},
+        ${payee(16, 2, "Reconciliation Balance Adjustment", `'${uuid(30)}'`)};
+    `);
+    await apply(client, (f) => f.startsWith("0011"));
+    const { rows } = await client.query<{ id: string; kind: string }>(
+      "select id, kind from payees order by id",
+    );
+    expect(rows.map((r) => r.kind)).toEqual([
+      "startingBalance",
+      "standard",
+      "reconciliationAdjustment",
+      "startingBalance",
+      "standard",
+      "standard",
+    ]);
+  });
+});

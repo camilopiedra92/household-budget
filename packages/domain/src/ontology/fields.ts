@@ -67,6 +67,15 @@ export const f = {
         .refine((value) => value > 0, "must be greater than zero")
         .transform(toMoney),
     ),
+  nonNegativeMoney: (): FieldSpec<Money> =>
+    field(
+      "money",
+      z
+        .number()
+        .refine(Number.isSafeInteger, "not a safe integer number of milliunits")
+        .refine((value) => value >= 0, "must not be negative")
+        .transform(toMoney),
+    ),
   date: (): FieldSpec<IsoDate> => field("date", fromParser(isoDate)),
   month: (): FieldSpec<YearMonth> => field("month", fromParser(yearMonth)),
   timestamp: (): FieldSpec<string> => field("timestamp", z.iso.datetime({ offset: true })),

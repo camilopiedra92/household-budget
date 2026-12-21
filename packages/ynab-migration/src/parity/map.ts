@@ -1,6 +1,7 @@
-import { addMonths, money, neg, sub, ZERO } from "@ynab-v2/domain";
+import { addMonths, money, neg, scheduleFrequencies, sub, ZERO } from "@ynab-v2/domain";
 import type { AccountType, IsoDate, Money, PlanFacts, RowOf, YearMonth } from "@ynab-v2/domain";
 import { z } from "zod";
+import { targetKinds } from "../map.ts";
 
 /**
  * YNAB's sync payload (`changed_entities`, the independent analysis's evidence/data and its
@@ -27,6 +28,12 @@ const accountTypeOf = {
   OtherDebt: "otherDebt",
 } as const satisfies Record<string, AccountType>;
 const cleared = { Uncleared: "uncleared", Cleared: "cleared", Reconciled: "reconciled" } as const;
+/** The payload names a frequency as YNAB's client does: ours capitalised ("EveryOtherWeek"). */
+const frequencyNames = scheduleFrequencies.map((f) => f.charAt(0).toUpperCase() + f.slice(1)) as [
+  string,
+  ...string[],
+];
+const frequencyOf = new Map(frequencyNames.map((name, i) => [name, scheduleFrequencies[i]]));
 
 const entitySchemas = {
   be_accounts: z.object({
@@ -48,6 +55,26 @@ const entitySchemas = {
     internal_name: z.string().nullable(),
     type: z.enum(["DFT", "DBT"]).nullable(),
     entities_account_id: z.string().nullable(),
+    // The target's own fields, as the API's goal_* (docs/02 §3 of the analysis).
+    goal_type: z.enum(Object.keys(targetKinds) as [keyof typeof targetKinds]).nullish(),
+    goal_target_amount: z.int().nullish(),
+    goal_cadence: z.int().nullish(),
+    goal_cadence_frequency: z.int().nullish(),
+    goal_day: z.int().nullish(),
+    goal_needs_whole_amount: z.boolean().nullish(),
+    goal_target_date: z.iso.date().nullish(),
+    goal_created_on: z.iso.date().nullish(),
+    ...live,
+  }),
+  be_scheduled_transactions: z.object({
+    id: z.string(),
+    entities_account_id: z.string(),
+    // The next date; the payload carries no anchor of its own.
+    date: z.iso.date(),
+    frequency: z.enum(frequencyNames),
+    amount: z.int(),
+    entities_subcategory_id: z.string().nullable(),
+    transfer_account_id: z.string().nullable(),
     ...live,
   }),
   be_transactions: z.object({
@@ -85,6 +112,15 @@ const entitySchemas = {
     balance_previous_month: z.int(),
     unbudgeted_cash_outflows: z.int(),
     unbudgeted_credit_outflows: z.int(),
+    // YNAB's figures the public API does not publish (research R11): absent in a payload that
+    // lacks them, and then not compared.
+    goal_target: z.int().nullish(),
+    goal_expected_completion: z.int().nullish(),
+    upcoming_transactions: z.int().nullish(),
+    upcoming_transactions_count: z.int().nullish(),
+    upcoming_transactions_first_date: z.iso.date().nullish(),
+    budgeted_average: z.int().nullish(),
+    spent_average: z.int().nullish(),
     ...live,
   }),
   be_monthly_budget_calculations: z.object({
@@ -108,6 +144,7 @@ const payloadSchema = z.object({
     be_master_categories: z.array(entitySchemas.be_master_categories).optional(),
     be_subcategories: z.array(entitySchemas.be_subcategories).optional(),
     be_transactions: z.array(entitySchemas.be_transactions).optional(),
+    be_scheduled_transactions: z.array(entitySchemas.be_scheduled_transactions).optional(),
     be_subtransactions: z.array(entitySchemas.be_subtransactions).optional(),
     be_monthly_budgets: z.array(entitySchemas.be_monthly_budgets).optional(),
     be_monthly_subcategory_budgets: z
@@ -139,6 +176,7 @@ export function mergeSync(payloads: readonly unknown[]): SyncEntities {
     be_master_categories: kept(parsed.map((e) => e.be_master_categories)),
     be_subcategories: kept(parsed.map((e) => e.be_subcategories)),
     be_transactions: kept(parsed.map((e) => e.be_transactions)),
+    be_scheduled_transactions: kept(parsed.map((e) => e.be_scheduled_transactions)),
     be_subtransactions: kept(parsed.map((e) => e.be_subtransactions)),
     be_monthly_budgets: kept(parsed.map((e) => e.be_monthly_budgets)),
     be_monthly_subcategory_budgets: kept(parsed.map((e) => e.be_monthly_subcategory_budgets)),
@@ -270,6 +308,50 @@ export function factsFromSync(
           amount: b.budgeted as Money,
         };
       }),
+    targets: entities.be_subcategories.flatMap((s) =>
+      s.goal_type == null || s.goal_created_on == null
+        ? []
+        : [
+            {
+              categoryId: s.id,
+              planId: plan.id,
+              kind: targetKinds[s.goal_type],
+              amount: (s.goal_target_amount ?? 0) as Money,
+              cadence: s.goal_cadence ?? null,
+              cadenceFrequency: s.goal_cadence_frequency ?? null,
+              day: s.goal_day ?? null,
+              dueDate: (s.goal_target_date ?? null) as IsoDate | null,
+              // No rollover choice refills up to, as the migration reads it (research R11).
+              wholeAmount: s.goal_needs_whole_amount ?? false,
+              createdOn: s.goal_created_on as IsoDate,
+            },
+          ],
+    ),
+    // A snooze changes only the apps' underfunded, which this check does not compare.
+    targetSnoozes: [],
+    expectedIncomes: [],
+    scheduledTransactions: entities.be_scheduled_transactions.map((s) => {
+      const frequency = frequencyOf.get(s.frequency);
+      if (frequency === undefined) throw new Error(`unknown frequency ${s.frequency}`);
+      return {
+        id: s.id,
+        planId: plan.id,
+        accountId: s.entities_account_id,
+        frequency,
+        // The payload has no anchor, so the next date stands for it: a schedule whose day the
+        // month cut short (the 31st falling on the 30th) would walk on from the shorter day.
+        dateFirst: s.date as IsoDate,
+        dateNext: s.date as IsoDate,
+        amount: s.amount as Money,
+        payeeId: null,
+        categoryId: category(s.entities_subcategory_id),
+        transferAccountId: s.transfer_account_id,
+        memo: null,
+        flagColor: null,
+      };
+    }),
+    // The analysis's dataset holds no split schedule (be_scheduled_subtransactions is empty).
+    scheduledSubtransactions: [],
   };
 }
 
@@ -281,6 +363,18 @@ export interface ExpectedCell {
   readonly available: number;
   /** YNAB's unbudgeted cash and credit outflows, for categories other than payment ones. */
   readonly overspending: { readonly cash: number; readonly credit: number } | null;
+  /** YNAB's figures the public API does not publish, where the payload carries them (R11). */
+  readonly unpublished: {
+    readonly need: number | null;
+    readonly expectedCompletion: number | null;
+    readonly upcoming: {
+      readonly amount: number;
+      readonly count: number;
+      readonly firstDate: string | null;
+    };
+    readonly averageAssigned: number;
+    readonly averageSpent: number;
+  } | null;
 }
 
 export interface Expected {
@@ -335,6 +429,21 @@ export function expectedFromSync(entities: SyncEntities): Expected {
             cash: neg(money(c.unbudgeted_cash_outflows)),
             credit: neg(money(c.unbudgeted_credit_outflows)),
           },
+      // YNAB writes every one of them on a calculation row, or none in an older payload.
+      unpublished:
+        c.upcoming_transactions === undefined
+          ? null
+          : {
+              need: c.goal_target ?? null,
+              expectedCompletion: c.goal_expected_completion ?? null,
+              upcoming: {
+                amount: c.upcoming_transactions ?? 0,
+                count: c.upcoming_transactions_count ?? 0,
+                firstDate: c.upcoming_transactions_first_date ?? null,
+              },
+              averageAssigned: c.budgeted_average ?? 0,
+              averageSpent: c.spent_average ?? 0,
+            },
     });
   }
   return {

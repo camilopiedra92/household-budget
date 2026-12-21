@@ -39,6 +39,8 @@ under `specs/`.
 
 Decisions later features must not reopen live in [docs/decisions/](docs/decisions/): money as
 safe-integer milliunits (0001), facts stored and balances derived (0002), one ontology that
-storage derives from (0003), what v1 holds and the order of its features (0004), and transaction ids that carry entry order (0005).
+storage derives from (0003), what v1 holds and the order of its features (0004), transaction ids that carry entry order (0005), every engine rule before the app,
+which supersedes 0004's feature order (0006), where YNAB's client code stands in the order of
+evidence (0007), and exact rational loan maths with no float (0008).
 
 @.specify/memory/constitution.md

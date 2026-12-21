@@ -52,6 +52,7 @@ function state(actor = "person-1") {
     name: `Transfer : ${account}`,
     transferAccountId: account,
     hidden: false,
+    kind: "standard" as const,
   });
   let facts: PlanFacts = {
     ...base,
@@ -246,6 +247,20 @@ describe("updateTransaction", () => {
     });
   });
 
+  it("refuses filing a transaction to Uncategorized by its id: YNAB stores no category", () => {
+    const base = state();
+    const uncategorized = uuid(99);
+    const s = {
+      ...base,
+      categories: base.categories.map((c) =>
+        c.kind === "uncategorized" ? { ...c, id: uncategorized } : c,
+      ),
+    };
+    expect(
+      runAction(updateTransaction, s, { transactionId: plain, categoryId: uncategorized }),
+    ).toMatchObject({ ok: false, error: { code: "category.system" } });
+  });
+
   it("re-runs the recording checks on the result", () => {
     expect(
       runAction(updateTransaction, state(), { transactionId: a, categoryId: food }),
@@ -415,18 +430,18 @@ describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () =>
     });
   });
 
-  it("moves a split part's pair into a tracking account, the part Uncategorized (YR-33)", () => {
-    const s = state();
-    const uncategorized = s.categories.find((c) => c.kind === "uncategorized")?.id;
+  // The part keeps no category, which counts as Uncategorized: YNAB stores none (YR-10, L-94).
+  it("moves a split part's pair into a tracking account, the part left uncategorised (YR-33)", () => {
     expect(
-      runAction(updateTransaction, s, { transactionId: partPair, accountId: tracking }),
-    ).toMatchObject({
+      runAction(updateTransaction, state(), { transactionId: partPair, accountId: tracking }),
+    ).toEqual({
       ok: true,
       changes: [
-        { row: { id: partPair, accountId: tracking } },
+        { op: "update", type: "Transaction", row: { id: partPair, accountId: tracking } },
         {
+          op: "update",
           type: "Subtransaction",
-          row: { id: uuid(32), transferAccountId: tracking, categoryId: uncategorized },
+          row: { id: uuid(32), transferAccountId: tracking, payeeId: uuid(24) },
         },
       ],
     });
@@ -457,9 +472,6 @@ describe("flags when a transfer changes shape (re-check of YR-32, YR-33)", () =>
             id: uuid(32),
             transferAccountId: loan,
             payeeId: uuid(25),
-            categoryId: state(migrationActor("person-1")).categories.find(
-              (c) => c.kind === "uncategorized",
-            )?.id,
             memo: "Loan",
           },
         },

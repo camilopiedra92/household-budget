@@ -3,6 +3,7 @@ import { add, neg, sub, sum, ZERO, type Money } from "../money/money.ts";
 import { creditAccountTypes, isOnBudget, type PlanFacts } from "../ontology/objects.ts";
 import { monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
 import type { CategoryFlow } from "./activity.ts";
+import { byId } from "./entryOrder.ts";
 
 /**
  * Credit cards and lines of credit, per card and per date (docs/ynab-reference.md YR-35,
@@ -318,14 +319,4 @@ function dayTotal(day: CardDay): Money {
     ],
     "card",
   );
-}
-
-/**
- * Hex order, the same on every device: lowercased, since an id may arrive in uppercase while
- * the server's uuid column returns lowercase; and not localeCompare, which follows the locale.
- */
-function byId(a: string, b: string): number {
-  const x = a.toLowerCase();
-  const y = b.toLowerCase();
-  return x < y ? -1 : x > y ? 1 : 0;
 }

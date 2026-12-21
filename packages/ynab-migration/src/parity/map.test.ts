@@ -304,3 +304,137 @@ describe("parity with YNAB's computed figures (T026b)", () => {
     ]);
   });
 });
+
+describe("target, upcoming and average figures (T042, FR-024, research R11)", () => {
+  /**
+   * The synthetic plan with, by hand from the engine's rules:
+   * - a monthly "refill up to" 300 on A, created in January: February starts from nothing, as
+   *   January's credit overspending does not carry (H1), so it needs 300 and completes in 1;
+   * - a monthly schedule of -15 on B dated 20 February: February's upcoming is -15, once;
+   * - February's averages over January alone: A assigned 200 and spent -360, B 50 and -40.
+   */
+  function withFigures(
+    edit: (calc: Record<"a" | "b", Record<string, unknown>>) => void = () => undefined,
+  ) {
+    const [definitions, later] = payloads();
+    const d = structuredClone(definitions) as unknown as {
+      changed_entities: Record<string, Record<string, unknown>[]>;
+    };
+    const ce = d.changed_entities;
+    const a = ce["be_subcategories"]?.find((s) => s["id"] === id.cat.a);
+    if (a === undefined) throw new Error("no A");
+    Object.assign(a, {
+      goal_type: "NEED",
+      goal_target_amount: 300_000,
+      goal_cadence: 1,
+      goal_cadence_frequency: 1,
+      goal_day: null,
+      goal_needs_whole_amount: false,
+      goal_target_date: null,
+      goal_created_on: "2026-01-01",
+    });
+    ce["be_scheduled_transactions"] = [
+      {
+        id: "s1",
+        entities_account_id: id.acc.checking,
+        date: "2026-02-20",
+        frequency: "Monthly",
+        amount: -15_000,
+        entities_subcategory_id: id.cat.b,
+        transfer_account_id: null,
+        is_tombstone: false,
+      },
+    ];
+    const calc = (cat: string) => {
+      const found = ce["be_monthly_subcategory_budget_calculations"]?.find(
+        (c) => c["id"] === `mcbc/${feb}/${cat}`,
+      );
+      if (found === undefined) throw new Error(`no February cell for ${cat}`);
+      return found;
+    };
+    const none = {
+      upcoming_transactions: 0,
+      upcoming_transactions_count: 0,
+      upcoming_transactions_first_date: null,
+    };
+    Object.assign(calc(id.cat.a), none, {
+      goal_target: 300_000,
+      goal_expected_completion: 1,
+      budgeted_average: 200_000,
+      spent_average: -360_000,
+    });
+    Object.assign(calc(id.cat.b), {
+      // The payload writes 0, never null, for a category with no target (362 of 362 cells).
+      goal_target: 0,
+      goal_expected_completion: null,
+      upcoming_transactions: -15_000,
+      upcoming_transactions_count: 1,
+      upcoming_transactions_first_date: "2026-02-20",
+      budgeted_average: 50_000,
+      spent_average: -40_000,
+    });
+    edit({ a: calc(id.cat.a), b: calc(id.cat.b) });
+    return mergeSync([d, later]);
+  }
+  const run = (entities: ReturnType<typeof mergeSync>) =>
+    compareParity(expectedFromSync(entities), factsFromSync(entities, plan), today);
+
+  it("maps the target and the schedule, and finds YNAB's figures equal to the engine's", () => {
+    const entities = withFigures();
+    const facts = factsFromSync(entities, plan);
+    expect(facts.targets).toEqual([
+      expect.objectContaining({
+        categoryId: id.cat.a,
+        kind: "neededForSpending",
+        amount: 300_000,
+        cadence: 1,
+        cadenceFrequency: 1,
+        wholeAmount: false,
+        createdOn: "2026-01-01",
+      }),
+    ]);
+    expect(facts.scheduledTransactions).toEqual([
+      expect.objectContaining({
+        id: "s1",
+        frequency: "monthly",
+        dateNext: "2026-02-20",
+        amount: -15_000,
+        categoryId: id.cat.b,
+      }),
+    ]);
+    expect(run(entities).mismatches).toEqual([]);
+  });
+
+  it.each([
+    ["need this month", "a", "goal_target", 250_000, 300_000],
+    ["expected completion", "a", "goal_expected_completion", 2, 1],
+    ["average assigned", "b", "budgeted_average", 40_000, 50_000],
+    ["average spent", "b", "spent_average", -30_000, -40_000],
+    ["upcoming amount", "b", "upcoming_transactions", -16_000, -15_000],
+    ["upcoming count", "b", "upcoming_transactions_count", 2, 1],
+    ["upcoming first date", "b", "upcoming_transactions_first_date", "2026-02-21", "2026-02-20"],
+  ] as const)("reports %s with both values", (figure, cat, field, ynab, ours) => {
+    const result = run(withFigures((c) => void (c[cat][field] = ynab)));
+    expect(result.mismatches).toEqual([
+      { figure, month: "2026-02", id: cat === "a" ? id.cat.a : id.cat.b, ynab, ours },
+    ]);
+  });
+
+  it("maps no target from a starter target, which has no creation date (research R11)", () => {
+    const [definitions, later] = payloads();
+    const d = structuredClone(definitions) as unknown as {
+      changed_entities: Record<string, Record<string, unknown>[]>;
+    };
+    const b = d.changed_entities["be_subcategories"]?.find((x) => x["id"] === id.cat.b);
+    if (b === undefined) throw new Error("no B");
+    Object.assign(b, { goal_type: "NEED", goal_target_amount: 0, goal_created_on: null });
+    expect(factsFromSync(mergeSync([d, later]), plan).targets).toEqual([]);
+  });
+
+  it("reports a need YNAB shows for a category the engine holds no target on", () => {
+    const result = run(withFigures((c) => void (c.b["goal_target"] = 10_000)));
+    expect(result.mismatches).toEqual([
+      { figure: "need this month", month: "2026-02", id: id.cat.b, ynab: 10_000, ours: 0 },
+    ]);
+  });
+});

@@ -40,6 +40,19 @@ export function sub(a: Money, b: Money, context = "money"): Money {
   return checked(a - b, context);
 }
 
+/** What is left of `a` past whole multiples of a positive `b`, with `a`'s sign. */
+export function remainder(a: Money, b: Money): Money {
+  if (b <= 0) throw new RangeError(`remainder needs a positive divisor, got ${String(b)}`);
+  const value = a % b;
+  return (value === 0 ? 0 : value) as Money;
+}
+
+/** How many whole multiples of a positive `b` fit in `a`, rounded down (a weekly target's weeks held). */
+export function wholeMultiples(a: Money, b: Money): number {
+  if (b <= 0) throw new RangeError(`wholeMultiples needs a positive divisor, got ${String(b)}`);
+  return Math.floor(a / b);
+}
+
 export function neg(a: Money): Money {
   // Negating a safe integer is always safe: the range is symmetric.
   const value: number = a;
