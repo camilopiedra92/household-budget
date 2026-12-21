@@ -17,6 +17,7 @@ export interface BreakdownLine {
 export interface ReadyToAssignBreakdown {
   readonly leftOverFromLastMonth: BreakdownLine;
   readonly readyToAssignInflows: BreakdownLine;
+  readonly inflowFromDebtAccounts: BreakdownLine;
   readonly cashOverspendingLastMonth: BreakdownLine;
   readonly assignedThisMonth: BreakdownLine;
   readonly assignedInFuture: BreakdownLine;
@@ -29,10 +30,10 @@ const line = (amount: Money): BreakdownLine => ({ amount, applies: amount !== 0 
  * Ready to Assign's lines (The Plan Header,
  * https://support.ynab.com/en_us/the-plan-header-BkmiuJ_C9; client `wrapper.pretty.js:154645-154744`;
  * register YR-7, YR-8, YR-13): left over from last month and Ready to Assign inflows added; last
- * month's cash overspending, assigned this month and assigned in future subtracted. YNAB's line
- * for inflow from debt accounts (`additional_to_be_budgeted`) is not built: YNAB lists a card's
- * income with the Ready to Assign inflows, and no plan fact has been seen to fill that line
- * (Lab L-101, analysis dataset 0 of 11 months; C-16).
+ * month's cash overspending, assigned this month and assigned in future subtracted. Inflow from
+ * debt accounts (`additional_to_be_budgeted`) holds what transfers on cards add, a cash advance
+ * or a payment beyond a card's debt; income filed to Ready to Assign, a card's beyond its debt
+ * and a loan's draw included, stays on the inflows line (Lab L-101, L-118; YR-73, C-16).
  */
 export function readyToAssignBreakdown(figures: Figures, month: YearMonth): ReadyToAssignBreakdown {
   const m = figures.months.find((r) => r.month === month);
@@ -40,6 +41,7 @@ export function readyToAssignBreakdown(figures: Figures, month: YearMonth): Read
   return {
     leftOverFromLastMonth: line(m.leftOver),
     readyToAssignInflows: line(m.readyToAssignInflows),
+    inflowFromDebtAccounts: line(m.inflowFromDebtAccounts),
     cashOverspendingLastMonth: line(neg(m.cashOverspendingBefore)),
     assignedThisMonth: line(neg(m.assigned)),
     assignedInFuture: line(neg(m.assignedInFuture)),
@@ -72,7 +74,9 @@ export type AvailableBreakdown =
  * month, cash spending and credit spending; a card payment category shows its funded spending
  * and payments made in place of the two spending lines (Lab L-101; client
  * `fundedSpendingThisMonth` and `paymentsMadeThisMonth`): payments made are minus the month's
- * transfers into the card, funded spending the rest of its activity (YR-56). No line is hidden.
+ * transfers into the card from budget accounts, funded spending its activity less those from
+ * non-card accounts, so a card-to-card payment shows only in payments made and the lines then do
+ * not add up to available, as in YNAB (YR-56, Lab L-118, YR-73). No line is hidden.
  */
 export function availableBreakdown(
   figures: Figures,
@@ -86,7 +90,11 @@ export function availableBreakdown(
     ? {
         kind: "payment",
         ...common,
-        fundedSpending: sub(c.activity, c.paymentsMade, `category ${categoryId}`),
+        fundedSpending: sub(
+          c.activity,
+          sub(c.paymentsMade, c.paymentsFromCards, `category ${categoryId}`),
+          `category ${categoryId}`,
+        ),
         paymentsMade: c.paymentsMade,
         available: c.available,
       }

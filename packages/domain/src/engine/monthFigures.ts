@@ -29,6 +29,11 @@ export interface CategoryMonth {
   readonly creditSpending: Money;
   /** A card payment category's payments: minus the month's transfers into the card; else zero. */
   readonly paymentsMade: Money;
+  /**
+   * The part of paymentsMade that came from other cards: in Payments Made, but no cash, so not
+   * taken from Funded Spending (Lab L-118, YR-73). Zero for any other category.
+   */
+  readonly paymentsFromCards: Money;
 }
 
 export interface MonthResult {
@@ -47,6 +52,11 @@ export interface MonthResult {
    * Assign inflows, a card's income included (`immediate_income`; Lab L-101, YR-13).
    */
   readonly readyToAssignInflows: Money;
+  /**
+   * What the month's transfers on cards add to Ready to Assign, on YNAB's own line (Lab L-118,
+   * YR-73): new debt moved into a budget account, a payment beyond a card's debt.
+   */
+  readonly inflowFromDebtAccounts: Money;
   readonly assigned: Money;
   /** The part of availableToBudget set aside for later months' assignments (`fundedInFuture`). */
   readonly assignedInFuture: Money;
@@ -121,12 +131,16 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
       .map((c) => [c.linkedAccountId, c.id]),
   );
   const paymentsMade = new Map<string, Money>();
+  const paymentsFromCards = new Map<string, Money>();
   for (const t of facts.transactions) {
     const id = paymentOf.get(t.accountId);
     if (id === undefined || t.amount <= 0) continue;
     if (t.transferAccountId === null || !onBudget.has(t.transferAccountId)) continue;
     const k = key(monthOf(t.date), id);
     paymentsMade.set(k, sub(paymentsMade.get(k) ?? ZERO, t.amount, `payment ${id}`));
+    if (paymentOf.has(t.transferAccountId)) {
+      paymentsFromCards.set(k, sub(paymentsFromCards.get(k) ?? ZERO, t.amount, `payment ${id}`));
+    }
   }
   const totalAssigned = new Map<YearMonth, Money>();
   for (const a of facts.assignments) {
@@ -183,6 +197,7 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
         payment: false,
         creditSpending: creditActivity.get(key(month, category.id)) ?? ZERO,
         paymentsMade: ZERO,
+        paymentsFromCards: ZERO,
       });
       previous.set(category.id, f.available);
     }
@@ -201,6 +216,7 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
         payment: true,
         creditSpending: ZERO,
         paymentsMade: paymentsMade.get(key(month, category.id)) ?? ZERO,
+        paymentsFromCards: paymentsFromCards.get(key(month, category.id)) ?? ZERO,
       });
       previous.set(category.id, f.available);
     }
@@ -216,7 +232,11 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
     const leftOver = availableToBudget;
     const monthAssigned = totalAssigned.get(month) ?? ZERO;
     availableToBudget = sub(
-      add(sub(availableToBudget, overSpentBefore, "Ready to Assign"), income, "Ready to Assign"),
+      add(
+        add(sub(availableToBudget, overSpentBefore, "Ready to Assign"), income, "Ready to Assign"),
+        card.fromDebt,
+        "Ready to Assign",
+      ),
       monthAssigned,
       "Ready to Assign",
     );
@@ -235,6 +255,7 @@ export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
       leftOver,
       cashOverspendingBefore: overSpentBefore,
       readyToAssignInflows: income,
+      inflowFromDebtAccounts: card.fromDebt,
       assigned: monthAssigned,
       assignedInFuture: fundedInFuture,
     });

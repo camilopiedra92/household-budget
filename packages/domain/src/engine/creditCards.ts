@@ -24,6 +24,12 @@ export interface CardMonth {
    * moved out of a card that owes it arrives as income (L-7).
    */
   readonly readyToAssign: Money;
+  /**
+   * What the month's transfers on cards add to Ready to Assign: new debt moved into a budget
+   * account, a payment beyond what a card owes. YNAB shows it on its own line, inflow from debt
+   * accounts (`additional_to_be_budgeted`; Lab L-118, register YR-73, C-16).
+   */
+  readonly fromDebt: Money;
 }
 
 interface Outflow {
@@ -138,6 +144,7 @@ export class CardLedger {
     const payment = new Map<string, Money>();
     const credit = new Map<string, Money>();
     let readyToAssign = ZERO;
+    let fromDebt = ZERO;
     const move = (card: string, amount: Money) => {
       const id = this.paymentOf.get(card);
       if (id === undefined) throw new Error(`card ${card} has no payment category`);
@@ -212,8 +219,8 @@ export class CardLedger {
         // Transfers come last on their date: spending and a payment on one date leave Ready
         // to Assign untouched, the payment never beyond a debt that date creates (L-52).
         for (const t of day.transfers) {
-          readyToAssign = add(
-            readyToAssign,
+          fromDebt = add(
+            fromDebt,
             this.transfer(card, day.date, balance, t, move),
             "Ready to Assign",
           );
@@ -222,7 +229,7 @@ export class CardLedger {
         this.balance.set(card, balance);
       }
     }
-    return { payment, creditOverspending: credit, readyToAssign };
+    return { payment, creditOverspending: credit, readyToAssign, fromDebt };
   }
 
   /**
