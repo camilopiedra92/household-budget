@@ -354,4 +354,34 @@ describe("netWorth (FR-009, [NW], L-111)", () => {
     const report = netWorth(facts, months("2026-11", "2026-12"), isoDate("2026-12-21"));
     expect(report.accounts).toEqual([{ id: "loan", balances: [-10_000_000, -9_800_000] }]);
   });
+
+  it("counts a closed account with its balance (US2-AS7, L-111)", () => {
+    const built = planFacts("2026-10")
+      .account("old", "checking")
+      .transaction("old", "2026-12-01", -1_170, null)
+      .build();
+    const closed = { ...built, accounts: built.accounts.map((a) => ({ ...a, closed: true })) };
+    const report = netWorth(closed, months("2026-12", "2026-12"), isoDate("2026-12-21"));
+    expect([report.debts, report.net]).toEqual([[-1_170], [-1_170]]);
+  });
+});
+
+describe("spendingTrends and tracking accounts (US2-AS8, [TRENDS])", () => {
+  it("counts only a categorised transfer from a budget account to a tracking one", () => {
+    const facts = planFacts("2026-10")
+      .account("checking", "checking")
+      .account("house", "otherAsset")
+      .categoryNamed("home")
+      .transaction("checking", "2026-12-02", -30_000, "home", { transferAccountId: "house" })
+      .transaction("house", "2026-12-02", 30_000, null, { transferAccountId: "checking" })
+      .transaction("checking", "2026-12-03", -10_000, null, { transferAccountId: "house" })
+      .transaction("house", "2026-12-03", 10_000, null, { transferAccountId: "checking" })
+      .transaction("house", "2026-12-04", -999, "home")
+      .build();
+    const report = spendingTrends(facts, months("2026-12", "2026-12"));
+    expect(report.groups.map((g) => g.categories.map((c) => [c.id, c.total]))).toEqual([
+      [["home", -30_000]],
+    ]);
+    expect(report.total.total).toBe(-30_000);
+  });
 });
