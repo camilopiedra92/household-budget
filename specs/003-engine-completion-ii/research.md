@@ -1,0 +1,382 @@
+# Research: Engine Completion II
+
+Sources consulted before this plan (constitution VI), each cited where it decides:
+
+- **support.ynab.com**: the 17 articles listed in the spec under "Evidence consulted", re-read for this
+  plan.
+- **api.ynab.com**: OpenAPI v1.95.0, read on 2026-12-20 from YNAB's published SDK spec, covering:
+  - `import_id`, its format and the matching it triggers;
+  - `matched_transaction_id`, `import_payee_name` and `import_payee_name_original`;
+  - payee-name resolution;
+  - HTTP 409 and `duplicate_import_ids`.
+- **The independent analysis** (`~/Development/ynab_info`):
+  - docs 02 §5–6 (transaction import fields, payee `auto_fill_*`, `be_payee_rename_conditions`);
+  - docs 05 §4.5 and §6;
+  - docs 08 (auto-fill at level B, renaming at level C);
+  - docs 10 §6–7 (`ChangeSetManager` and undo through change sets);
+  - its `payees` module and tests.
+  - `evidence/data` and `evidence/har` were not opened.
+- **The real plans**, read-only, counts and shapes only, on 2026-12-20:
+  - the active plan's import ids, matches, approval and cleared states;
+  - the closed accounts of both plans;
+  - the archived plan's name, as left by a Fresh Start.
+
+Labels below are as in feature 002 (R0, [decision 0007](../../docs/decisions/0007-ynab-client-code-in-the-order-of-evidence.md)):
+
+- **settled**: an oracle or the Lab agrees;
+- **hypothesis**: with the Lab reading that settles it (R12);
+- **kept ours**: a deliberate difference, with its reason.
+
+## R1. Architecture: extend features 001 and 002
+
+- **Decision**:
+  - New facts are Object Types or fields in the one ontology, written only through Actions.
+  - Bank-file parsing, import-id assignment, match finding, payee resolution and the reports are pure
+    Functions in `packages/domain`.
+  - File import and API import both end in `importTransactions`, whose input is a list of statement
+    rows.
+- **Rationale**: constitution III requires one write path. The household's automation sends import ids
+  today, and feature 008's API will reach the same Action.
+- **Alternatives**:
+  - A separate import service that writes rows directly: it would bypass the Actions' preconditions.
+  - Parsing on the server only: the app imports files offline on the device (constitution V).
+
+## R2. Bank-file parsers
+
+- **Decision**:
+  - **OFX 1.x (SGML) and 2.x (XML)**: own pure parsers in `packages/domain/src/import`, reading
+    `STMTTRN` records (`DTPOSTED`, `TRNAMT`, `NAME`, `MEMO`, `FITID`). QFX is OFX.
+  - **QIF**: an own parser of `D`/`T`/`P`/`M`/`^` records, with the date order given as an option,
+    because QIF dates are ambiguous.
+  - **CSV**: `csv-parse`'s synchronous parser (already installed), then YNAB's column mapping:
+    - date, payee, memo, outflow and inflow columns;
+    - one signed column mapped to both inflow and outflow;
+    - no header row;
+    - swap inflow and outflow;
+    - a date format.
+  - Amounts go from decimal text to milliunits through `money` parsing, never a float.
+- **Rationale**:
+  - OFX and QIF are small, stable grammars. The npm parsers for them are unmaintained or Node-bound.
+  - `csv-parse` is installed and tested, and CSV quoting is where hand-written parsers fail.
+  - Reuse order: installed dependency before new code.
+- **Check**: `csv-parse/sync` must load under the domain lint (no `node:` import) and in a browser
+  build. A test imports it under the browser export condition. Should it fail, the fallback is an own
+  RFC 4180 parser in the same module, and that choice is written here.
+- **Alternatives**:
+  - `ofx-js` or `node-ofx-parser`: Node streams or unmaintained.
+  - A new CSV dependency (`papaparse`): duplicates an installed one.
+
+## R3. Import ids and duplicates
+
+- **Decision**:
+  - A file's row gets `YNAB:<milliunits>:<ISO date>:<occurrence>`. The occurrence counts the rows of the
+    same amount and date within the import, from 1. **Settled**: api.ynab.com's example.
+  - An API row keeps the id it brings, at most 36 characters.
+  - An id already on a live transaction of the account is skipped and reported.
+  - An id deleted or rejected in the account is kept in **BlockedImportId** and skipped forever after.
+    **Settled**: [FBI], [MATCH].
+- **Rationale**: transactions are hard-deleted here (feature 001). A separate fact keeps the block
+  without a tombstone column every Function would have to filter out.
+- **Alternatives**: a deleted flag on Transaction. Every engine Function would have to exclude it, and
+  one forgotten filter is a wrong figure.
+
+## R4. Matching
+
+- **Decision**:
+  - **Candidates**: an imported row matches an unmatched, non-imported transaction in the same account
+    with the same amount, dated within 10 days either side, inclusive. A scheduled occurrence counts as
+    a candidate on its next date.
+  - **Order**:
+    1. The closest date.
+    2. Then the earliest entered, by transaction id, which carries entry order (decision 0005).
+  - **Merge**: the entered transaction stays the live row. It takes the import's cleared state
+    (hypothesis L-107), and:
+    - the bank's amount;
+    - the import id;
+    - the imported payee name and the original statement text;
+    - `matchedTransactionId`;
+    - approved.
+  - **MatchedPartner**: the imported row's own fields as they were when matched (approval included),
+    kept under its
+    id, with what the merge changed on the entered one (amount, cleared). Unmatching:
+    - restores the entered transaction's prior amount and cleared state, each only while it still holds
+      the value the merge gave it; a field edited since stays (FR-005);
+    - leaves it approved ([MATCH]: approval never returns to false) and removes its import fields;
+    - re-creates the import as it was when matched, approval included: an import matched on arrival
+      comes back awaiting approval, one approved before a hand match comes back approved, so no
+      transaction's approval ever returns to false.
+  - **Not candidates**: reconciled transactions (matching would change a locked amount) and transactions
+    already matched. A split is a candidate by its total (hypotheses L-106).
+  - **Scheduled occurrence**: it is entered on its date and then merged.
+- **Standing**:
+  - Window and conditions: **settled** by api.ynab.com and [MATCH].
+  - Inclusive boundary and tie-break: **hypotheses**, Lab L-106.
+  - The live row: **settled** by the active plan. Each of its 34 matched transactions is live, carries
+    the import id, and names a partner the API lists as gone.
+  - Unmatch's result: **hypothesis**, Lab L-107.
+- **Alternatives**:
+  - Keeping both rows with one marked excluded: every Function would have to filter it (as R3).
+  - Deleting the imported row with no snapshot: unmatching would lose the bank's data.
+
+## R5. Payee resolution and renaming rules
+
+- **Decision**:
+  - **PayeeRenameRule**: payee, operator `is` or `contains`, operand, and a creation sequence (the
+    operation's position, decision 0005's ordering).
+  - **Resolution** of an imported text, case-insensitive:
+    1. If a payee whose own name equals the text has `renameOnImport` off, it wins: "don't rename"
+       (**settled** by [RENAME]).
+    2. Otherwise, the most recently created matching rule wins.
+    3. Otherwise, the payee with that exact name.
+    4. Otherwise, a new payee.
+  - Correcting the payee of an imported transaction creates or updates the IS rule for its imported
+    text. A manual transaction with no imported text creates none: **settled** by construction, as
+    rules match only imported text ([RENAME]).
+  - **Combine** moves transactions, subtransactions and schedules to the kept payee. It is **hypothesis**
+    whether the combined payees' rules move with them (Lab L-108); our hypothesis is yes, so no rule is
+    lost.
+- **Standing**:
+  - IS and CONTAINS, case, OR, and the most recent winning among identical rules: **settled** by
+    [RENAME].
+  - Rule, then name, then new: **settled** by api.ynab.com. The name comparison's case and
+    normalisation, as rules (NFC, lower-cased): **hypothesis**, Lab L-108.
+  - Precedence of IS over a different CONTAINS rule: **hypothesis**, Lab L-108. Until then the most
+    recent wins, as [RENAME] states for identical rules.
+- **Alternatives**: regular expressions. YNAB takes no wildcards ([RENAME]).
+
+## R6. Payee suggestions (auto-fill)
+
+- **Decision**:
+  - `payeeSuggestions` derives from transactions, newest by date then entry order:
+    - the most recently used category;
+    - the five most recently used categories.
+  - An import with no category takes the most recently used one ([MATCH]; [EDIT]). **Settled.**
+  - Amount and memo auto-fill (`auto_fill_*`, ynab_info level B) is a **hypothesis** for Lab L-109: the
+    web app is read for whether choosing a payee fills them in today. If it does, they are derived the
+    same way. No stored setting is added unless the Lab shows a per-payee switch.
+- **Rationale**: constitution II. YNAB stores `auto_fill_*`, but every value is derivable from the last
+  use.
+
+## R7. Reports
+
+- **Decision**: four pure Functions over a range of months and filters:
+  - **`incomeVsExpense`** ([IVE]):
+    - income is every amount categorised to Ready to Assign, by payee;
+    - expenses are every other categorised amount in cash and credit accounts, by group and category,
+      refunds netted;
+    - transfers between budget accounts, card payments and starting balances (Starting Balance payee, category Ready to Assign
+      or none) are left out; categorised transfers to tracking accounts are included;
+    - monthly columns and a total;
+    - the average is the total divided by the months in the range, half away from zero to the plan's
+      step.
+  - **`spendingBreakdown`** and **`spendingTrends`** ([SB], [TRENDS]): each category's net in the range,
+    the Spending Breakdown listing apart the categories whose inflows exceed their outflows ([SB],
+    settled; for Trends, hypothesis L-110, not listed apart meanwhile); hidden categories included;
+    credit card interest and inactive categories excluded.
+  - **`netWorth`** ([NW]): per month end (today for the current month), each account's working balance
+    from transactions dated on or before that day; assets, debts, net.
+  - **Ranges**: presets resolved against today, each including the current month ([SB]).
+- **Standing**:
+  - The inclusions and exclusions: **settled** by the articles.
+  - The average's divisor: **hypothesis**, Lab L-110.
+  - Future-dated transactions and closed accounts in Net Worth: **hypothesis**, Lab L-111. Ours: dated
+    on or before the day counts, and a closed account counts with its balance (0 once closed).
+- **Rationale**: every figure is a sum of facts already in the engine (`categoryFlows`,
+  `accountBalances`). Nothing is stored.
+
+## R8. Account lifecycle
+
+- **Decision**:
+  - **`closeAccount`**: when the working balance is not 0, it first records an adjustment of minus the
+    balance, dated today and cleared (**hypothesis**, Lab L-112).
+    - Its payee is the plan's "Manual Balance Adjustment" payee: a new `payeeKind`, created on first
+      use. **Hypothesis**, Lab L-112.
+    - On a budget account it is categorised to Ready to Assign ([CLOSE]).
+    - On a card in debt, the interim rule is the same: categorised to Ready to Assign, as a
+      reconciliation adjustment on a card is (YR-46, Lab L-82). **Hypothesis**, Lab L-112.
+    - On a loan or tracking account it carries no category, as their reconciliation adjustments do.
+  - **`reopenAccount`** clears `closed`.
+  - **`deleteAccount`** (feature 001) changes: feature 001 refused any account a transaction refers to.
+    Now an account whose only transaction is its starting balance is deleted with it, as YNAB's web
+    steps do ([CLOSE]); any other history still refuses it.
+  - **Types never change**: `updateAccount` refuses `type` ([CHTYPE]).
+  - **`moveTransactions`** (R9): into a tracking account, it drops categories; into a budget account,
+    each transaction needs one.
+  - **`replaceWithLoanAccount`** applies [CHTYPE]'s steps: create the loan account with the old
+    balance, then adjust the old account to zero, close it, add " (Original)" to its name, delete its
+    schedules, and remove its payment category's target. The exact suffix: **hypothesis**, Lab L-113.
+- **Alternatives**: allowing a type change in place. YNAB refuses it, and the figures before and after
+  would disagree.
+
+## R9. Bulk operations
+
+- **Decision**:
+  - A bulk operation is one envelope batch, all or nothing, as the store already applies batches
+    (feature 001, `BatchResult`), with one `groupId` written on each Operation.
+  - New Actions where no single Action exists:
+    - `moveTransactions`;
+    - `duplicateTransactions` (copies keep date, amount, payee, category, memo, flag and parts, and
+      start uncleared, approved, not imported, not matched; a transfer is copied with both sides —
+      **hypothesis**, Lab L-114);
+    - `approveTransactions`;
+    - `rejectTransactions`.
+  - Other bulk edits are batches of `updateTransaction` and `deleteTransaction`.
+  - Refusals:
+    - a batch renaming payees;
+    - a batch categorising into a card payment category;
+    - rejecting an approved transaction.
+      ([EDIT], [MATCH]) **Settled.**
+- **Alternatives**: one "bulk edit" Action with optional fields. It would duplicate every single
+  Action's preconditions.
+
+## R10. Undo and redo
+
+- **Decision**:
+  - `undoOperation(operationId or groupId)`:
+    - reads the Operations' applied changes, which the store already records with each prior row
+      (feature 001, FR-021);
+    - checks that every touched row still equals what the operation left;
+    - writes the inverse changes as a new Operation that names what it undoes.
+  - `redoOperation` undoes that undo, under the same check.
+  - An Action may declare its own inverse when YNAB records the reversal as facts. `applyAutoAssign`'s
+    inverse is `undoAutoAssign`, which records movements (YR-60). A manual assignment's undo records a
+    `manual_assign` movement of the opposite amount: **hypothesis**, Lab L-115, which reads Recent Moves
+    after an undo.
+  - Refusal: `undo.changed` when another Operation has since changed a touched row.
+- **Standing**:
+  - What can be undone: **settled** by [UNDO] (every action in the plan and the registers).
+  - Refusal on conflict: **kept ours** (constitution V: offline devices).
+- **Alternatives**: an in-memory command stack in the app (YNAB's `ChangeSetManager`). It is lost on
+  reload and cannot see another device's later change.
+
+## R11. Fresh Start and Plan Reset
+
+- **Decision**:
+  - **`freshStart`**: its input carries every new id (constitution V). It creates a plan with the old
+    plan's settings, open accounts (each with a 0.00 Starting Balance dated today, cleared), groups,
+    categories, targets, schedules, expected income, notes and payees, as R15 lists. Renaming rules,
+    members, which notes, and leaving closed accounts out: **hypothesis**, Lab L-116.
+  - It renames the old plan "<name> Archived on YYYY MM DD", the archived real plan's export name. The
+    format is a **hypothesis**: Lab L-116 reads the plan name itself.
+  - **`planReset`** runs `resetAssigned` from the furthest month back, then `resetAvailable` on the
+    current month. Both options already exist in auto-assign (YR-59). It runs as one group, leaving
+    card payment categories' money ([FRESH], iOS rule). **Settled** by the article.
+  - **Plan copy**: not built. YNAB offers none ([FRESH] FAQ), so YR-17 closes as covered by Fresh
+    Start.
+- **Owner approval**: Lab L-116 runs a Fresh Start on the Lab plan, which creates a plan in the owner's
+  YNAB account. It runs only with the owner's approval at that moment.
+
+## R12. Lab recipes
+
+Each recipe is written in `packages/ynab-lab/src/scenarios.ts` before its rule's code, with a `pending`
+verdict, as in feature 002:
+
+| Id    | Question                                                                                                                                                                                                                                                           |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| L-106 | Matching at 10 and at 11 days apart. Two candidates for one import. A split, and a reconciled transaction, as candidates.                                                                                                                                          |
+| L-107 | Match: the live row's cleared state. Unmatch: what each side becomes (approval, cleared, import id, amount), including after the live row was edited and for an import approved before a hand match.                                                               |
+| L-108 | IS against CONTAINS on different payees. Rules after combining payees. Case, accents and composed against decomposed text, in rules and in name matching.                                                                                                          |
+| L-109 | Choosing a payee in a new transaction: are amount and memo filled? Which category is suggested after a split, a transfer, a Ready to Assign inflow, an uncategorised use and a backdated entry? How many recent categories are offered, and are repeats collapsed? |
+| L-110 | Income v Expense and Spending Trends averages over a 3-month range with a partial current month. Whether Trends lists inflow categories apart. With two cards charged interest: one Credit Card Interest category or one per card, and whether the API lists it.   |
+| L-111 | Net Worth with a future-dated transaction and a closed account.                                                                                                                                                                                                    |
+| L-112 | Closing a checking account with a positive balance, a card in debt, a loan and a tracking account: the adjustment's payee, category, debt type, cleared state and effect.                                                                                          |
+| L-113 | Replacing a liability tracking account with a loan account: the old account's name.                                                                                                                                                                                |
+| L-114 | Duplicating an imported, reconciled, flagged transaction, a transfer and a loan transaction with a debt type: the copies. Moving a reconciled transaction, a transfer (to a third account and into tracking) and a matched one.                                    |
+| L-115 | Undo of a manual assignment: what Recent Moves shows.                                                                                                                                                                                                              |
+| L-116 | Fresh Start on the Lab plan, with the owner's approval: the archive's name and what was carried.                                                                                                                                                                   |
+| L-117 | An imported transaction's cleared state on arrival. A zero-amount file row. An import into a closed account. Whether an API import dated before the reconciled cut-off, or before the starting balance, is created.                                                |
+| L-118 | C-16: income onto a card in debt and onto a loan, read on the Ready to Assign breakdown.                                                                                                                                                                           |
+| L-119 | C-18: a 50.00 target every 2 weeks: underfunded and the auto-assign preview.                                                                                                                                                                                       |
+| L-120 | C-19: a weekly target whose partial week does not divide on the step.                                                                                                                                                                                              |
+| L-121 | The web app's Reflect figures for all four reports over each preset range (SC-003).                                                                                                                                                                                |
+
+Imports go through the API with import ids, which the household's automation uses and which the Lab
+CLI can send. File-based import is observed in the web app with a synthetic OFX file, never a real
+statement.
+
+## R13. Migration
+
+- **Decision**: the migration carries:
+  - `import_id`, `import_payee_name`, `import_payee_name_original`, `matched_transaction_id` and
+    `approved`;
+  - each matched partner, read through the API's delta, which also lists deleted transactions:
+    **hypothesis**, settled by the real-plan oracle on the migration's first run (constitution VI puts
+    YNAB's own data above the Lab), against the 34 matches;
+  - the IS rules implied by every imported transaction whose payee's name differs from its imported
+    name, the latest correction winning ([RENAME]).
+
+  YNAB's API publishes no renaming rule and no "don't rename" setting. The implied IS rules cover the
+  corrections the data shows. CONTAINS rules, hand-made IS rules and "don't rename" payees cannot be
+  read, so they cannot be listed: the cutover checklist has the owner copy them from YNAB's Manage
+  Payees. Reconciliation prints that limitation beside the implied count.
+
+- **Fallback**: a match whose partner the delta does not return is carried with its
+  `matchedTransactionId` and no MatchedPartner; `unmatchTransaction` refuses it (`match.partnerUnknown`).
+  Reconciliation reports how many.
+- **Reconciliation** compares every carried field. Re-sending every import id creates nothing
+  (SC-001).
+
+## R14. Decision record
+
+Decision 0009, in MADR shape, supersedes 0006's feature table:
+
+| Feature | Scope                                                |
+| ------- | ---------------------------------------------------- |
+| 001     | Ontology, engine, migration (done)                   |
+| 002     | Engine complete (done)                               |
+| 003     | This feature                                         |
+| 004     | Daily-use app                                        |
+| 005     | Scheduled transactions: screens                      |
+| 006     | Targets and auto-assign: screens                     |
+| 007     | Reconciliation, reports, imports and payees: screens |
+| 008     | Public API with tokens                               |
+
+Cutover follows 007. 008 moves before cutover under 0004's condition, which now applies: the
+household's automation enters transactions through YNAB's API today. 0009 is written before this
+feature's PR opens and linked from `CLAUDE.md`.
+
+## R15. Checklist resolutions (domain checklist review, 2026-12-20)
+
+- **CSV mapping per account**: `Account.importSettings` (json, optional) keeps the last mapping and
+  options per account, as [FBI]'s "Remember setting for this account". **Settled.**
+- **OFX/QFX/QIF options**: `parseOfx` and `parseQif` take `importMemos`, `swapPayeeMemo` and
+  `swapInflowOutflow` ([FBI]). **Settled.**
+- **Flag, category, cleared and approved of an import**: an API row's `flag_color`, `category_id`,
+  `cleared` and `approved` are kept when given, as the API
+  accepts both on create (**settled** by api.ynab.com); a file row brings neither (**settled** by the
+  formats), so it gets no flag and the payee's most recent category (R6).
+- **Closing a loan or tracking account**: the adjustment carries no category; on a loan its debt type is
+  `balanceAdjustment` (YR-38). **Hypothesis**, Lab L-112.
+- **Import into a closed account**: refused (`import.closedAccount`). **Hypothesis**, Lab L-117.
+- **Undoing a rejection or deletion** restores the transaction and lifts its BlockedImportId, as an undo
+  restores every fact the step changed (R10).
+- **Deleting an account**: every refusal of features 001 and 002 stands (`deleteAccount` in
+  `actions/accounts.ts`), except the account's own starting balance, which is deleted with it, along
+  with its payment category, transfer payee, BlockedImportIds and `importSettings`.
+- **Starting date**: the date of the account's starting balance transaction (its Starting Balance payee).
+- **Malformed files**: every parser takes the file's bytes and returns rows or `import.format` listing
+  every bad line; nothing partial. Bytes invalid in the chosen encoding, or an OFX `CHARSET` the parser
+  does not support, refuse the file as `import.format` (no replacement characters: a payee text altered
+  in decoding would break renaming rules). Encoding: OFX 1.x's `CHARSET` header, OFX 2.x's XML prolog, else UTF-8
+  with a BOM tolerated. **Kept ours**: YNAB's behaviour on a malformed file is not documented, and a
+  partial import would leave a statement half in and invite duplicates.
+- **Credit card interest**: YNAB creates a hidden system category, Credit Card Interest, that cannot be
+  deleted ([CATS]). **Conflict** with the independent analysis (docs/03 §5.3, client
+  `isCreditCardInterestCategory()`), which reads as one per card; [CATS] names one. `Category.kind` gains
+  `creditCardInterest`, with no per-plan limit so either reading fits. A new plan gets one, hidden, in
+  the internal group ([CATS]). The migration recognises YNAB's by its hidden system group and name,
+  checked on the first run. One per plan or per card, and whether the API lists it: **hypotheses**, Lab
+  L-110. A credit account carries no debt type (YR-38), so the category is the only marker.
+- **Case folding**: NFC normalisation, then `String.prototype.toLowerCase()` (Unicode default,
+  locale-independent), accents significant: "café" does not match "CAFE"; a decomposed "é" matches a
+  composed one. **Hypothesis**, Lab L-108.
+- **Concurrent imports**: the server applies operations in order; the second import of an id is skipped
+  and reported, and both operations remain in the log (constitution V's audit record).
+- **Undo scope**: every Action a person takes, except Fresh Start, membership changes and the
+  migration's writes. Undoing an import removes what it created and reverses its merges without
+  blocking ids: an undo is not a rejection.
+- **Fresh Start carries**: settings, flag names, members, open accounts, groups and categories with
+  their hidden state, targets, schedules, expected income, notes, payees and renaming rules; closed
+  accounts are not carried. Notes are carried ([FRESH]); that they are the account and category notes, not month notes, and
+  members, rules and closed accounts are **hypotheses**, Lab L-116.
+- **Archive name** interim: "<name> Archived on YYYY MM DD", from the archived real plan's export name.
