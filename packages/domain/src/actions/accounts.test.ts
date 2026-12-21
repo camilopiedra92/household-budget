@@ -545,6 +545,52 @@ describe("deleting an account with only its starting balance (US4-AS4, US4-AS5, 
     expect(after.blockedImportIds).toEqual([]);
   });
 
+  it("deletes a split or matched starting balance with its parts and partner (review F1)", () => {
+    const base = plan();
+    const state: PlanState = {
+      ...base,
+      transactions: base.transactions.map((t) =>
+        t.id === uuid(63) ? { ...t, categoryId: null } : t,
+      ),
+      subtransactions: [1, 2].map((n) => ({
+        id: uuid(65 + n),
+        transactionId: uuid(63),
+        amount: money(50_000),
+        categoryId: "rta",
+        payeeId: null,
+        memo: null,
+        transferAccountId: null,
+        transferTransactionId: null,
+      })),
+      matchedPartners: [
+        {
+          id: uuid(68),
+          planId: "plan",
+          transactionId: uuid(63),
+          fields: {
+            date: isoDate("2026-12-01"),
+            amount: money(100_000),
+            payeeId: null,
+            categoryId: null,
+            memo: null,
+            cleared: "cleared",
+            approved: false,
+            flagColor: null,
+            importId: "YNAB:100000:2026-12-01:1",
+            importPayeeName: null,
+            importPayeeNameOriginal: null,
+          },
+          enteredBefore: { amount: money(100_000), cleared: "cleared", approved: true },
+        },
+      ],
+    };
+    const result = runAction(deleteAccount, state, { accountId: checking });
+    if (!result.ok) throw new Error(result.error.message);
+    const after = applyChanges(state, result.changes);
+    expect(after.subtransactions).toEqual([]);
+    expect(after.matchedPartners).toEqual([]);
+  });
+
   it("deletes a card with its starting debt and its payment category", () => {
     const result = runAction(deleteAccount, plan(), { accountId: card });
     if (!result.ok) throw new Error(result.error.message);

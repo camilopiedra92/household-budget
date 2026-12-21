@@ -311,6 +311,18 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
     const changes: FactChange[] = [];
     const starting = startingBalanceOf(state, id);
     if (starting !== undefined) {
+      // Its parts and its matched partner go first, as deleteTransaction takes them (review F1);
+      // it has no pair, since another account's transfer refuses the delete.
+      for (const part of state.subtransactions) {
+        if (part.transactionId === starting.id) {
+          changes.push({ op: "delete", type: "Subtransaction", key: { id: part.id } });
+        }
+      }
+      for (const partner of state.matchedPartners) {
+        if (partner.transactionId === starting.id) {
+          changes.push({ op: "delete", type: "MatchedPartner", key: { id: partner.id } });
+        }
+      }
       changes.push({ op: "delete", type: "Transaction", key: { id: starting.id } });
     }
     // Its blocked import ids go with it; its import settings are its own row's (R8).
