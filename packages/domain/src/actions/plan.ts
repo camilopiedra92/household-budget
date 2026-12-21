@@ -1,9 +1,10 @@
 import * as z from "zod";
 import { f } from "../ontology/fields.ts";
-import { flagColors, objectTypes, type PlanState } from "../ontology/objects.ts";
-import type { YearMonth } from "../time/time.ts";
+import { flagColors, isOnBudget, objectTypes, type PlanState } from "../ontology/objects.ts";
+import { monthOf, type YearMonth } from "../time/time.ts";
 import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
+import { transactionChanges } from "./transactions.ts";
 
 const isCurrency = (code: string): boolean => Intl.supportedValuesOf("currency").includes(code);
 
@@ -255,4 +256,251 @@ export const removeMember = defineAction<PlanState, MemberInput>({
   apply: (state, input) => [
     { op: "delete", type: "PlanMember", key: { planId: state.plan.id, personId: input.personId } },
   ],
+});
+
+const freshStartInput = z.object({
+  newPlanId: f.id().schema,
+  name: f.text().schema,
+  /** A new id for each row `freshStartCarries` lists, keyed by its id in this plan. */
+  ids: z.record(z.string(), f.id().schema),
+  /** Each open account's Starting Balance, keyed by the account's id in this plan. */
+  startingBalanceIds: z.record(z.string(), f.id().schema),
+  /** The new plan's Starting Balance payee, used only when this plan has none. */
+  startingBalancePayeeId: f.id().schema,
+});
+type FreshStartInput = z.infer<typeof freshStartInput>;
+
+/**
+ * What a Fresh Start needs a new id for: every row it carries that has an id of its own
+ * (accounts, groups and categories not deleted, payees, renaming rules, schedules and their
+ * parts), and the open accounts, each of which gets a Starting Balance.
+ */
+export function freshStartCarries(state: PlanState): {
+  readonly rows: readonly string[];
+  readonly openAccounts: readonly string[];
+} {
+  const groups = state.categoryGroups.filter((g) => !g.deleted);
+  const live = new Set(groups.map((g) => g.id));
+  return {
+    rows: [
+      ...state.accounts.map((a) => a.id),
+      ...groups.map((g) => g.id),
+      ...state.categories.filter((c) => !c.deleted && live.has(c.groupId)).map((c) => c.id),
+      ...state.payees.map((p) => p.id),
+      ...state.payeeRenameRules.map((r) => r.id),
+      ...state.scheduledTransactions.map((s) => s.id),
+      ...state.scheduledSubtransactions.map((s) => s.id),
+    ],
+    openAccounts: state.accounts.filter((a) => !a.closed).map((a) => a.id),
+  };
+}
+
+const sameSet = (given: readonly string[], wanted: readonly string[]): boolean => {
+  const want = new Set(wanted);
+  return given.length === want.size && given.every((id) => want.has(id));
+};
+
+/** Every id a row of this plan holds: a new one must be none of them. */
+function idsInUse(state: PlanState): Set<string> {
+  const rows: readonly (readonly { readonly id: string }[])[] = [
+    state.accounts,
+    state.categoryGroups,
+    state.categories,
+    state.payees,
+    state.payeeRenameRules,
+    state.transactions,
+    state.subtransactions,
+    state.scheduledTransactions,
+    state.scheduledSubtransactions,
+    state.moneyMovements,
+    state.moneyMovementGroups,
+    state.matchedPartners,
+  ];
+  return new Set([state.plan.id, ...rows.flat().map((r) => r.id)]);
+}
+
+/**
+ * Makes a Fresh Start (YNAB's [Plan Resets and Fresh Starts],
+ * https://support.ynab.com/en_us/plan-resets-and-fresh-starts-HkXYR_c0q; register YR-76, Lab
+ * L-116). A new plan, under the name given and today's month, carries the settings, the members,
+ * every account (closed ones closed, notes and loan terms kept) with a 0.00 Starting Balance today,
+ * cleared, for each open one; the groups and categories not deleted, hidden state and notes
+ * included; targets; expected income from this month on; payees, a default learned from history
+ * forgotten; renaming rules and schedules, a closed account's included; all under new ids. No other
+ * transaction, assignment, movement, month note or snooze. This plan keeps its id as
+ * "<name> (Archived on YYYY-MM-DD)". Only the owner makes one: YNAB's client offers it only with
+ * ownership (`canLoggedInUserFreshStartActiveBudget`, wrapper.pretty.js:161181-161184). It is not
+ * undone (FR-018).
+ */
+export const freshStart = defineAction<PlanState, FreshStartInput>({
+  name: "freshStart",
+  input: freshStartInput,
+  preconditions: (state, input) => {
+    if (state.actor !== state.plan.ownerId) {
+      return { code: "plan.notOwner", message: "only the plan's owner makes a Fresh Start" };
+    }
+    const carries = freshStartCarries(state);
+    if (!sameSet(Object.keys(input.ids), carries.rows)) {
+      return { code: "input.invalid", message: "ids name every row carried, and nothing else" };
+    }
+    if (!sameSet(Object.keys(input.startingBalanceIds), carries.openAccounts)) {
+      return {
+        code: "input.invalid",
+        message: "startingBalanceIds name every open account, and nothing else",
+      };
+    }
+    const needsPayee = !state.payees.some((p) => p.kind === "startingBalance");
+    const fresh = [
+      input.newPlanId,
+      ...Object.values(input.ids),
+      ...Object.values(input.startingBalanceIds),
+      ...(needsPayee ? [input.startingBalancePayeeId] : []),
+    ];
+    const inUse = idsInUse(state);
+    if (new Set(fresh).size !== fresh.length || fresh.some((id) => inUse.has(id))) {
+      return { code: "id.taken", message: "a new id repeats, or is one this plan holds" };
+    }
+    return null;
+  },
+  apply: (state, input): FactChange[] => {
+    const planId = input.newPlanId;
+    const to = (id: string): string => {
+      const fresh = input.ids[id];
+      if (fresh === undefined) throw new Error("checked by the preconditions");
+      return fresh;
+    };
+    // A reference to a row left behind, such as a deleted category, is dropped.
+    const toOrNull = (id: string | null): string | null =>
+      id === null ? null : (input.ids[id] ?? null);
+    const thisMonth = monthOf(state.today);
+    const plan = {
+      ...state.plan,
+      id: planId,
+      name: input.name,
+      firstMonth: thisMonth,
+      lastMonth: thisMonth,
+    };
+    const accounts = state.accounts.map((a) => ({
+      ...a,
+      id: to(a.id),
+      planId,
+      lastReconciledAt: null,
+    }));
+    const groups = state.categoryGroups
+      .filter((g) => input.ids[g.id] !== undefined)
+      .map((g) => ({ ...g, id: to(g.id), planId }));
+    const categories = state.categories
+      .filter((c) => input.ids[c.id] !== undefined)
+      .map((c) => ({
+        ...c,
+        id: to(c.id),
+        planId,
+        groupId: to(c.groupId),
+        linkedAccountId: toOrNull(c.linkedAccountId),
+      }));
+    const payees = state.payees.map((p) => ({
+      ...p,
+      id: to(p.id),
+      planId,
+      transferAccountId: toOrNull(p.transferAccountId),
+      // L-116: "Current default category: Not yet set", there being no history to learn from;
+      // a category the member chose is a setting, and stays.
+      defaultCategoryId: p.categorization === "chosen" ? toOrNull(p.defaultCategoryId) : null,
+    }));
+    const startingPayee = payees.find((p) => p.kind === "startingBalance");
+    const newPayee: FactChange[] =
+      startingPayee === undefined
+        ? [
+            {
+              op: "insert",
+              type: "Payee",
+              row: {
+                id: input.startingBalancePayeeId,
+                planId,
+                name: "Starting Balance",
+                transferAccountId: null,
+                hidden: false,
+                kind: "startingBalance",
+                renameOnImport: true,
+                categorization: "history",
+                defaultCategoryId: null,
+              },
+            },
+          ]
+        : [];
+    const fresh: PlanState = {
+      ...state,
+      plan,
+      accounts,
+      categoryGroups: groups,
+      categories,
+      payees,
+      transactions: [],
+      subtransactions: [],
+    };
+    const readyToAssign = categories.find((c) => c.kind === "readyToAssignInflow")?.id ?? null;
+    const openings = state.accounts
+      .filter((a) => !a.closed)
+      .flatMap((a) =>
+        transactionChanges(fresh, {
+          transactionId: input.startingBalanceIds[a.id] ?? to(a.id),
+          accountId: to(a.id),
+          date: state.today,
+          amount: 0,
+          payeeId: startingPayee?.id ?? input.startingBalancePayeeId,
+          categoryId: isOnBudget(a.type) ? readyToAssign : null,
+          cleared: "cleared",
+          approved: true,
+        }),
+      );
+    return [
+      ...[plan].map((row): FactChange => ({ op: "insert", type: "Plan", row })),
+      ...state.members
+        .map((m) => ({ planId, personId: m.personId }))
+        .map((row): FactChange => ({ op: "insert", type: "PlanMember", row })),
+      ...accounts.map((row): FactChange => ({ op: "insert", type: "Account", row })),
+      ...groups.map((row): FactChange => ({ op: "insert", type: "CategoryGroup", row })),
+      ...categories.map((row): FactChange => ({ op: "insert", type: "Category", row })),
+      ...payees.map((row): FactChange => ({ op: "insert", type: "Payee", row })),
+      ...newPayee,
+      ...state.payeeRenameRules
+        .map((r) => ({ ...r, id: to(r.id), planId, payeeId: to(r.payeeId) }))
+        .map((row): FactChange => ({ op: "insert", type: "PayeeRenameRule", row })),
+      ...state.targets
+        .filter((t) => input.ids[t.categoryId] !== undefined)
+        .map((t) => ({ ...t, categoryId: to(t.categoryId), planId }))
+        .map((row): FactChange => ({ op: "insert", type: "Target", row })),
+      ...state.expectedIncomes
+        .filter((e) => e.month >= thisMonth)
+        .map((e) => ({ ...e, planId }))
+        .map((row): FactChange => ({ op: "insert", type: "ExpectedIncome", row })),
+      ...state.scheduledTransactions
+        .map((s) => ({
+          ...s,
+          id: to(s.id),
+          planId,
+          accountId: to(s.accountId),
+          payeeId: toOrNull(s.payeeId),
+          categoryId: toOrNull(s.categoryId),
+          transferAccountId: toOrNull(s.transferAccountId),
+        }))
+        .map((row): FactChange => ({ op: "insert", type: "ScheduledTransaction", row })),
+      ...state.scheduledSubtransactions
+        .map((s) => ({
+          ...s,
+          id: to(s.id),
+          scheduledTransactionId: to(s.scheduledTransactionId),
+          payeeId: toOrNull(s.payeeId),
+          categoryId: toOrNull(s.categoryId),
+          transferAccountId: toOrNull(s.transferAccountId),
+        }))
+        .map((row): FactChange => ({ op: "insert", type: "ScheduledSubtransaction", row })),
+      ...openings,
+      {
+        op: "update",
+        type: "Plan",
+        row: { id: state.plan.id, name: `${state.plan.name} (Archived on ${state.today})` },
+      },
+    ];
+  },
 });

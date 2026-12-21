@@ -45,7 +45,14 @@ import {
   setRenameOnImport,
   upsertPayee,
 } from "./payees.ts";
-import { addMember, openMonth, setMonthNote, updatePlanSettings } from "./plan.ts";
+import {
+  addMember,
+  freshStart,
+  freshStartCarries,
+  openMonth,
+  setMonthNote,
+  updatePlanSettings,
+} from "./plan.ts";
 import { reconcileAccount, updateLoanBalance } from "./reconciliation.ts";
 import {
   createScheduledTransaction,
@@ -285,6 +292,23 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
     expect(refusal(member, redoOperation, lastId(member))).toMatchObject({
       ok: false,
       error: { code: "input.invalid" },
+    });
+  });
+
+  it("refuses to undo a Fresh Start (FR-018, undo.unsupported)", () => {
+    const before = plan("owner");
+    const carries = freshStartCarries(before);
+    let n = 7000;
+    const started = did(before, freshStart, {
+      newPlanId: uuid(n++),
+      name: "Next",
+      ids: Object.fromEntries(carries.rows.map((id) => [id, uuid(n++)])),
+      startingBalanceIds: Object.fromEntries(carries.openAccounts.map((id) => [id, uuid(n++)])),
+      startingBalancePayeeId: uuid(n++),
+    });
+    expect(refusal(started, undoOperation, lastId(started))).toMatchObject({
+      ok: false,
+      error: { code: "undo.unsupported" },
     });
   });
 
@@ -832,6 +856,8 @@ const notUndone = [
   // Membership: who may see the plan is not undone (FR-018, undo.unsupported).
   "addMember",
   "removeMember",
+  // A Fresh Start: the archive and the new plan are both kept (FR-018, undo.unsupported).
+  "freshStart",
   // The reversals themselves: an undo is taken back by redo, a redo by undo.
   "undoOperation",
   "redoOperation",

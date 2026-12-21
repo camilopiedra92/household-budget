@@ -225,6 +225,11 @@ const held = new WeakMap<Transaction, Map<string, PlanContents>>();
  * database now stores them. Every write in a transaction is an Action on its envelope's plan
  * (FR-004), and `applyOne` calls this after each, so a held plan never falls behind.
  */
+/** Whether a change creates a plan, or a row of a plan other than this one. */
+const writesElsewhere = (change: FactChange, planId: string): boolean =>
+  change.op === "insert" &&
+  (change.type === "Plan" || ("planId" in change.row && change.row.planId !== planId));
+
 export function keepCurrent(
   tx: Transaction,
   planId: string | null,
@@ -233,6 +238,12 @@ export function keepCurrent(
   const plans = held.get(tx);
   const stored = planId === null ? undefined : plans?.get(planId);
   if (plans === undefined || planId === null || stored === undefined) return;
+  // A Fresh Start writes another plan's rows, which this copy must not take in: the next
+  // Action on this plan reads it again from the database instead.
+  if (changes.some((c) => writesElsewhere(c, planId))) {
+    plans.delete(planId);
+    return;
+  }
   plans.set(planId, applyChanges(stored, changes.map(asStored)));
 }
 

@@ -218,7 +218,7 @@ on the Lab plan, SC-003 (L-121).
 
 **Independent Test**: on a test plan, the new and archived plans hold what FR-019 lists.
 
-- [ ] T044 [US7] Add `freshStart` in `packages/domain/src/actions/plan.ts` (R11)
+- [x] T044 [US7] Add `freshStart` in `packages/domain/src/actions/plan.ts` (R11)
       Cases (`plan.test.ts`): US7-AS1 the carried list (every account, closed ones closed, a 0.00 cleared Starting Balance dated today for each open one, groups and categories with hidden state, targets, schedules a closed account's included, account and category notes, loan terms, payees and their renaming rules, settings, flag names, expected income, members), all under new ids and the given name; no other transactions and no assignments; US7-AS2 old plan keeps its id, renamed "<name> (Archived on YYYY-MM-DD)" (L-116); US7-AS3 no plan copy exists
 - [ ] T045 [US7] Add `planReset` in `packages/domain/src/actions/plan.ts`
       Cases (`plan.test.ts`): US7-AS4 resetAssigned from the furthest month back, then resetAvailable on the current month, card payment categories kept; EC:cash overspending stays

@@ -45,6 +45,7 @@ export const errorCodes = [
   "undo.changed",
   "undo.done",
   "undo.unsupported",
+  "plan.notOwner",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 
