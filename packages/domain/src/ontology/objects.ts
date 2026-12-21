@@ -408,7 +408,8 @@ export const objectTypes = {
       planId: f.ref("Plan"),
       transactionId: f.ref("Transaction"),
       fields: f.json(matchedFields),
-      enteredBefore: f.json(enteredBefore),
+      /** Null for a migrated match: YNAB's API does not publish it (R13, YR-86). */
+      enteredBefore: optional(f.json(enteredBefore)),
     },
     { unique: [{ fields: ["transactionId"] }] },
   ),

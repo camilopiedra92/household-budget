@@ -1,7 +1,7 @@
 import { freshDatabase } from "@ynab-v2/store/testing";
 import { RateLimited } from "@ynab-v2/ynab-api";
 import { describe, expect, it } from "vitest";
-import type { MoneyMovement, PlanDetail } from "ynab";
+import type { MoneyMovement, PlanDetail, TransactionDetail } from "ynab";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -27,6 +27,8 @@ function fakeYnab() {
     // The delta's own knowledge, where a test makes YNAB move between the two reads.
     deltaKnowledge: null as number | null,
     failure: null as Error | null,
+    /** What YNAB's list since server knowledge 0 adds: matched partners, deleted rows. */
+    history: [] as TransactionDetail[],
   };
   const reader: YnabReader = {
     plan: (_planId, knowledge) => {
@@ -47,6 +49,8 @@ function fakeYnab() {
         serverKnowledge: state.knowledge,
       } as unknown as Awaited<ReturnType<YnabReader["months"]>>),
     currencyFormat: () => Promise.resolve(state.full.currency_format ?? null),
+    everyTransaction: () =>
+      Promise.resolve({ transactions: state.history, serverKnowledge: state.knowledge }),
   };
   return { state, reader };
 }

@@ -508,7 +508,8 @@ export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({
       {
         op: "update",
         type: "Transaction",
-        row: { ...live, ...partner.enteredBefore, ...notImported },
+        // A migrated match keeps the live row's state: YNAB does not publish its prior one (YR-86).
+        row: { ...live, ...(partner.enteredBefore ?? {}), ...notImported },
       },
       {
         op: "insert",

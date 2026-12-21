@@ -67,13 +67,13 @@ group, created the first time a card transaction uses it (L-110).
 
 ### MatchedPartner (new)
 
-| Field           | Type            | Rule                                                                                                                                                     |
-| --------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`            | id              | The imported row's own id.                                                                                                                               |
-| `planId`        | ref Plan        | So a plan's facts load together.                                                                                                                         |
-| `transactionId` | ref Transaction | The live transaction it is folded into. Unique.                                                                                                          |
-| `fields`        | json            | The imported row as it was when matched: date, amount, payee, category, memo, cleared, approved, flag, import id, imported payee name and original text. |
-| `enteredBefore` | json            | The live transaction's prior amount, cleared state and approval, restored on unmatch even where edited since (FR-005, L-107).                            |
+| Field           | Type            | Rule                                                                                                                                                             |
+| --------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | id              | The imported row's own id.                                                                                                                                       |
+| `planId`        | ref Plan        | So a plan's facts load together.                                                                                                                                 |
+| `transactionId` | ref Transaction | The live transaction it is folded into. Unique.                                                                                                                  |
+| `fields`        | json            | The imported row as it was when matched: date, amount, payee, category, memo, cleared, approved, flag, import id, imported payee name and original text.         |
+| `enteredBefore` | json, nullable  | The live transaction's prior amount, cleared state and approval, restored on unmatch even where edited since (FR-005, L-107); null for a migrated match (YR-86). |
 
 - An API row's match leaves its import id here alone, not on the live row; duplicates are found
   among both (L-122).

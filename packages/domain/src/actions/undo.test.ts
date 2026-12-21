@@ -35,7 +35,13 @@ import {
   rejectTransactions,
   unmatchTransaction,
 } from "./imports.ts";
-import { recordMigrationRun } from "./migration.ts";
+import {
+  recordBlockedImportIds,
+  recordImportFields,
+  recordInterestCategory,
+  recordMatchedPartner,
+  recordMigrationRun,
+} from "./migration.ts";
 import {
   combinePayees,
   deletePayee,
@@ -448,6 +454,10 @@ const migrationOnlyActions = [
   "recordMoneyMovementGroup",
   "recordMoneyMovement",
   "openMonth",
+  "recordInterestCategory",
+  "recordBlockedImportIds",
+  "recordImportFields",
+  "recordMatchedPartner",
 ];
 
 /**
@@ -834,6 +844,44 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
     ).toMatchObject({ ok: false, error: { code: "undo.unsupported" } });
   };
   migrationStep(recordMigrationRun, { ynabPlanId: id(140), serverKnowledge: 7, ranAt: at });
+  migrationStep(recordInterestCategory, { categoryId: id(150), name: word(), hidden: false });
+  migrationStep(recordBlockedImportIds, {
+    blocked: [{ accountId: checking, importId: "YNAB:-1000:2026-11-02:1" }],
+    blockedAt: at,
+  });
+  const entered = migrating.transactions.find(
+    // One the scenario entered: the facts builder's own rows carry no UUID ids.
+    (t) =>
+      t.id.startsWith(id(0).slice(0, 24)) &&
+      t.accountId === checking &&
+      t.importId === null &&
+      t.matchedTransactionId === null,
+  );
+  if (entered === undefined) throw new Error("the scenario enters a transaction in checking");
+  migrationStep(recordImportFields, {
+    transactionId: entered.id,
+    importId: "YNAB:-1000:2026-11-03:1",
+    importPayeeName: word(),
+    importPayeeNameOriginal: null,
+    matchedTransactionId: id(151),
+  });
+  migrationStep(recordMatchedPartner, {
+    partnerId: id(151),
+    transactionId: entered.id,
+    fields: {
+      date: "2026-11-03",
+      amount: -1000,
+      payeeId: null,
+      categoryId: null,
+      memo: null,
+      cleared: "uncleared",
+      approved: false,
+      flagColor: null,
+      importId: "YNAB:-1000:2026-11-03:1",
+      importPayeeName: null,
+      importPayeeNameOriginal: null,
+    },
+  });
   migrationStep(recordMoneyMovementGroup, { groupId: id(141), month, createdAt: at });
   migrationStep(recordMoneyMovement, {
     movementId: id(142),

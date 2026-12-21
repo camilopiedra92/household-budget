@@ -67,6 +67,17 @@ describe("YNAB reader (T040, FR-027)", () => {
     ]);
   });
 
+  it("reads every transaction YNAB ever held, matched partners and deleted rows among them (R13)", async () => {
+    // Observed 2026-12-21 on a real plan: only the list read since server knowledge 0 returns
+    // the imports folded into a match and the deleted transactions; the whole read returns neither.
+    const { fetch, requests } = recordingYnab();
+    const reader = createYnabReader({ token, fetch });
+    expect(await reader.everyTransaction(plan)).toEqual({ transactions: [], serverKnowledge: 7 });
+    expect(
+      requests.map((r) => new URL(r.url).searchParams.get("last_knowledge_of_server")),
+    ).toEqual(["0"]);
+  });
+
   it("links each split part to its other side from the transactions list, which the plan read leaves out", async () => {
     // Observed 2026-12-12: GET /plans/{id} sends subtransactions without transfer_transaction_id;
     // GET /plans/{id}/transactions sends it.
