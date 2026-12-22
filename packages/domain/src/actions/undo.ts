@@ -3,8 +3,7 @@ import { f } from "../ontology/fields.ts";
 import { objectTypes, type ObjectTypeName, type PlanState } from "../ontology/objects.ts";
 import { isMigration } from "./actor.ts";
 import { applyChanges, rowAt, rowIndex, rowsOf } from "./apply-changes.ts";
-import { autoAssignGroupOf, undoAutoAssign } from "./auto-assign.ts";
-import { plannedAction, runAction, type FactChange } from "./define.ts";
+import { plannedAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 
 /** A fact change as the store applied it, with the prior row of anything updated or deleted. */
@@ -35,9 +34,6 @@ export interface UndoState extends PlanState {
 const undoInput = z.object({
   /** The operation, or the group of a bulk step, to reverse. */
   target: f.id().schema,
-  /** Ids for what a reversal records anew: an auto-assign's undo, its group then its movements. */
-  newIds: z.array(f.id().schema).default([]),
-  at: f.timestamp().schema,
 });
 type UndoInput = z.infer<typeof undoInput>;
 
@@ -203,28 +199,12 @@ function viewsHold(after: PlanState): boolean {
 type Reversal = readonly FactChange[] | ActionError;
 
 /**
- * Takes back the given operations (research R10). An auto-assign goes back through
- * undoAutoAssign, which records its own movements (YR-60); anything else through the inverse of
- * each change, last first, once every row they touched is still as they left it and the result
- * keeps every reference and unique rule, stars no closed account and leaves no deleted category in a
- * view (US6-AS3, constitution V).
+ * Takes back the given operations (research R10) through the inverse of each change, last first,
+ * once every row they touched is still as they left it and the result keeps every reference and
+ * unique rule, stars no closed account and leaves no deleted category in a view (US6-AS3,
+ * constitution V).
  */
-function reverse(state: UndoState, ops: readonly RecordedOperation[], input: UndoInput): Reversal {
-  const group =
-    ops.length === 1 && ops[0] !== undefined ? autoAssignGroupOf(state, ops[0].changes) : null;
-  if (group !== null) {
-    const [newGroupId, ...movementIds] = input.newIds;
-    if (newGroupId === undefined)
-      return invalid("an auto-assign's undo needs ids for its movements");
-    const result = runAction(undoAutoAssign, state, {
-      groupId: group,
-      newGroupId,
-      movementIds,
-      createdAt: input.at,
-    });
-    if (!result.ok) return result.error.code === "autoAssign.changed" ? changed : result.error;
-    return result.changes;
-  }
+function reverse(state: UndoState, ops: readonly RecordedOperation[]): Reversal {
   const atNow = rowIndex(state);
   for (const { type, key, row } of leftBehind(ops).values()) {
     const now = atNow(type, key);
@@ -260,7 +240,7 @@ function planUndo(state: UndoState, input: UndoInput): Reversal {
   if (ops.some((o) => o.actor !== state.actor)) return notOwn;
   if (reversed(state.history, input.target))
     return { code: "undo.done", message: "undone already" };
-  return reverse(state, ops, input);
+  return reverse(state, ops);
 }
 
 function planRedo(state: UndoState, input: UndoInput): Reversal {
@@ -269,7 +249,7 @@ function planRedo(state: UndoState, input: UndoInput): Reversal {
   if (undo.action !== "undoOperation") return invalid("only an undo is redone");
   if (undo.actor !== state.actor) return notOwn;
   if (reversed(state.history, undo.id)) return { code: "undo.done", message: "redone already" };
-  return reverse(state, [undo], input);
+  return reverse(state, [undo]);
 }
 
 const undoes = (input: UndoInput) => input.target;
@@ -277,7 +257,7 @@ const undoes = (input: UndoInput) => input.target;
 /**
  * Undoes a step a member took, an operation or a bulk step's group, as one step (US6, FR-018,
  * research R10; YNAB's undo, https://support.ynab.com/en_us/how-to-fix-mistakes-with-undo-and-redo-HJzO5CfA9;
- * register YR-85; a manual assignment's movement deleted, not offset, YR-72): recorded as an Operation
+ * register YR-85; an assignment's movements deleted, not offset, YR-60, YR-72): recorded as an Operation
  * that names what it undoes.
  */
 export const undoOperation = plannedAction<UndoState, UndoInput>({

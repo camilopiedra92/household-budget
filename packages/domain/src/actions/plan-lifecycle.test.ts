@@ -40,7 +40,7 @@ const undoOf = (state: PlanState, action: string, changes: readonly FactChange[]
   const result = runAction(
     undoOperation,
     { ...as(state, ana), history: [operation] },
-    { target: uuid(90), at },
+    { target: uuid(90) },
   );
   return result.ok ? "ok" : result.error.code;
 };

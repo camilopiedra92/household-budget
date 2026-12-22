@@ -24,7 +24,6 @@ export const errorCodes = [
   "schedule.stale",
   "schedule.closedAccount",
   "autoAssign.empty",
-  "autoAssign.changed",
   "reconcile.account",
   "transaction.reconciled",
   // Feature 003 (contracts/actions.md, New error codes).

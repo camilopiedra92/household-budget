@@ -203,7 +203,6 @@ it("refuses to star a closed account by undoing the star's removal (T022)", () =
       { ...state, history },
       {
         target: uuid(90),
-        at: "2026-12-20T10:00:00.000Z",
       },
     );
   const removed = applyChanges(before, removal.changes);
@@ -220,7 +219,7 @@ it("undoes a rename after another member moved the account (research R6)", () =>
   const undone = runAction(
     undoOperation,
     { ...moved, actor: before.actor, history: [operation] },
-    { target: uuid(90), at: "2026-12-20T10:00:00.000Z" },
+    { target: uuid(90) },
   );
   if (!undone.ok) throw new Error(undone.error.message);
   const after = applyChanges(moved, undone.changes);
@@ -241,7 +240,7 @@ it("removes the star on closing, and undoing the closing brings it back (Lab L-1
   const undone = runAction(
     undoOperation,
     { ...closed, history: [recorded(before, "closeAccount", closing.changes)] },
-    { target: uuid(90), at: "2026-12-20T12:00:00.000Z" },
+    { target: uuid(90) },
   );
   if (!undone.ok) throw new Error(undone.error.message);
   expect(starred(applyChanges(closed, undone.changes))).toEqual([one, two]);

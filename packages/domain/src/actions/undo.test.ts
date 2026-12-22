@@ -19,7 +19,7 @@ import {
   updateAccount,
 } from "./accounts.ts";
 import { moveAccount, moveStarredAccount, setAccountStar } from "./account-order.ts";
-import { applyAutoAssign, planReset, undoAutoAssign } from "./auto-assign.ts";
+import { applyAutoAssign, planReset } from "./auto-assign.ts";
 import { moveTransactions, duplicateTransactions } from "./bulk.ts";
 import {
   createCategory,
@@ -133,12 +133,10 @@ const lastId = (state: UndoState): string => {
 /** The plan's facts and history rows, without the operation log. */
 const factsOf = (state: UndoState) =>
   Object.fromEntries(Object.entries(state).filter(([key]) => key !== "history"));
-const undo = (state: UndoState, target = lastId(state), newIds: string[] = []) =>
-  did(state, undoOperation, { target, newIds, at });
-const redo = (state: UndoState, target = lastId(state), newIds: string[] = []) =>
-  did(state, redoOperation, { target, newIds, at });
+const undo = (state: UndoState, target = lastId(state)) => did(state, undoOperation, { target });
+const redo = (state: UndoState, target = lastId(state)) => did(state, redoOperation, { target });
 const refusal = (state: UndoState, action: typeof undoOperation, target: string) =>
-  runAction(action, state, { target, at });
+  runAction(action, state, { target });
 
 const entry = {
   transactionId: uuid(10),
@@ -184,21 +182,84 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
     });
   });
 
-  it("undoes an auto-assign through undoAutoAssign, as one step, and redoes it (US6-AS2, YR-60)", () => {
+  const autoAssign = {
+    month: "2026-12",
+    option: "underfunded",
+    scope: { kind: "month" },
+    groupId: uuid(60),
+    movementIds: [uuid(61)],
+    createdAt: at,
+  };
+  const assignFood = (state: UndoState, amount: number, movement: number, month = "2026-12") =>
+    did(state, assign, {
+      categoryId: food,
+      month,
+      amount,
+      movementId: uuid(movement),
+      movedAt: at,
+    });
+
+  it("undoes an auto-assign by deleting its movements and group, and redo brings both back (feature 005, US1-AS1, US1-AS2, L-176, L-202)", () => {
     const before = plan();
-    const after = did(before, applyAutoAssign, {
-      month: "2026-12",
-      option: "underfunded",
-      scope: { kind: "month" },
-      groupId: uuid(60),
-      movementIds: [uuid(61)],
+    const after = did(before, applyAutoAssign, autoAssign);
+    expect(after.moneyMovements).toHaveLength(before.moneyMovements.length + 1);
+    const undone = undo(after);
+    expect(factsOf(undone)).toEqual(factsOf(before));
+    expect(factsOf(redo(undone))).toEqual(factsOf(after));
+  });
+
+  it("undoes a Plan Reset in every month it touched, and redoes it (feature 005, US1-AS3)", () => {
+    const before = assignFood(plan(), 40_000, 62, "2027-02");
+    const after = did(before, planReset, {
+      groupId: uuid(63),
+      movementIds: [uuid(64), uuid(65)],
       createdAt: at,
     });
-    const undone = undo(after, lastId(after), [uuid(62), uuid(63)]);
-    expect(undone.assignments).toEqual(before.assignments);
-    expect(undone.moneyMovements.map((m) => m.groupId)).toEqual([uuid(60), uuid(62)]);
-    const redone = redo(undone, lastId(undone), [uuid(64), uuid(65)]);
-    expect(redone.assignments).toEqual(after.assignments);
+    expect(after.moneyMovements.filter((m) => m.groupId === uuid(63)).map((m) => m.month)).toEqual([
+      "2027-02",
+      "2026-12",
+    ]);
+    const undone = undo(after);
+    expect(asSets(undone)).toEqual(asSets(before));
+    expect(asSets(redo(undone))).toEqual(asSets(after));
+  });
+
+  it("refuses an auto-assign's undo while a category holds another amount (feature 005, US1-AS4)", () => {
+    const before = plan();
+    const after = did(before, applyAutoAssign, autoAssign);
+    const target = lastId(after);
+    const edited = assignFood(after, 70_000, 66);
+    expect(refusal(edited, undoOperation, target)).toMatchObject({
+      ok: false,
+      error: { code: "undo.changed" },
+    });
+    // Set back to what the auto-assign left, it is undone as if it had not changed.
+    const back = undo(assignFood(edited, 100_000, 67), target);
+    expect(back.assignments).toEqual(before.assignments);
+    expect(back.moneyMovements.map((m) => m.id)).toEqual([uuid(66), uuid(67)]);
+  });
+
+  it("undoes an auto-assign over later steps on other facts, and one that lowered an amount (feature 005)", () => {
+    const before = plan();
+    const after = did(before, applyAutoAssign, { ...autoAssign, option: "resetAssigned" });
+    const later = assignFood(did(after, recordTransaction, entry), 30_000, 68, "2027-01");
+    const undone = undo(later, lastId(after));
+    expect(undone.assignments.filter((a) => a.month === "2026-12")).toEqual(before.assignments);
+    expect(undone.moneyMovements.map((m) => m.id)).toEqual([uuid(68)]);
+  });
+
+  it("refuses to put money back in a category deleted since (feature 005, US1-AS5)", () => {
+    const after = did(plan(), applyAutoAssign, { ...autoAssign, option: "resetAssigned" });
+    const target = lastId(after);
+    const deleted = did(after, deleteCategory, {
+      categoryId: food,
+      movementIds: [],
+      movedAt: at,
+    });
+    expect(refusal(deleted, undoOperation, target)).toMatchObject({
+      ok: false,
+      error: { code: "undo.changed" },
+    });
   });
 
   it("undoes a manual assignment by deleting its movement, and redo brings both back (US6-AS4, L-115)", () => {
@@ -393,8 +454,8 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
     const target = lastId(s);
     s = did(s, deleteCategory, { categoryId: fun, movementIds: [], movedAt: at });
     // Each undo writes back a memo or an amount; neither points anything at Fun anew.
-    expect(runAction(undoOperation, s, { target: memo, at })).toMatchObject({ ok: true });
-    expect(runAction(undoOperation, s, { target, at })).toMatchObject({ ok: true });
+    expect(runAction(undoOperation, s, { target: memo })).toMatchObject({ ok: true });
+    expect(runAction(undoOperation, s, { target })).toMatchObject({ ok: true });
   });
 
   it("refuses a second undo and a second redo (undo.done)", () => {
@@ -823,12 +884,6 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
     movementIds: [id(93), id(94)],
     createdAt: at,
   });
-  step(undoAutoAssign, {
-    groupId: id(92),
-    newGroupId: id(95),
-    movementIds: [id(96), id(97)],
-    createdAt: at,
-  });
   step(planReset, {
     groupId: id(300),
     movementIds: Array.from({ length: 40 }, (_, n) => id(301 + n)),
@@ -1091,51 +1146,11 @@ const asSets = (state: UndoState) =>
     ]),
   );
 
-/** Auto-assign's undo records reversing movements in a new group (register YR-60, YR-72). */
-const reversedByMovements = new Set(["applyAutoAssign", "undoAutoAssign", "planReset"]);
-const movementHistory = ["moneyMovements", "moneyMovementGroups"] as const;
-
-/**
- * Whether `actual` holds the facts `expected` does. After an auto-assign's undo or redo, the
- * movement history is the step's own, plus rows with the reversal's new ids and nothing else.
- */
-function expectFacts(
-  actual: UndoState,
-  expected: UndoState,
-  step: Step,
-  newIds: string[],
-  phase: string,
-) {
-  const label = `${step.name}, ${phase}`;
-  if (!reversedByMovements.has(step.name)) {
-    expect(asSets(actual), label).toEqual(asSets(expected));
-    return;
-  }
-  const rest = (state: UndoState) =>
-    Object.fromEntries(
-      Object.entries(asSets(state)).filter(([key]) => !movementHistory.some((k) => k === key)),
-    );
-  expect(rest(actual), label).toEqual(rest(expected));
-  for (const key of movementHistory) {
-    const kept = actual[key].filter((row) => !newIds.includes(row.id));
-    expect(kept.map(canonical).sort(), `${label}: ${key}`).toEqual(
-      step.after[key].map(canonical).sort(),
-    );
-  }
-}
-
-let fresh = 900_000;
-/** Ids for what a reversal records anew: an auto-assign's or a reset's undo, its group then its movements. */
-const freshIds = () => Array.from({ length: 41 }, () => uuid((fresh += 1)));
-
 /** Undoes the step, back to the facts before it, then redoes it, to the facts after it (SC-004). */
 function undoThenRedo(step: Step): void {
-  const undoIds = freshIds();
-  const undone = undo(step.after, lastId(step.after), undoIds);
-  expectFacts(undone, step.before, step, undoIds, "undone");
-  const redoIds = freshIds();
-  const redone = redo(undone, lastId(undone), redoIds);
-  expectFacts(redone, step.after, step, [...undoIds, ...redoIds], "redone");
+  const undone = undo(step.after);
+  expect(asSets(undone), `${step.name}, undone`).toEqual(asSets(step.before));
+  expect(asSets(redo(undone)), `${step.name}, redone`).toEqual(asSets(step.after));
 }
 
 /**

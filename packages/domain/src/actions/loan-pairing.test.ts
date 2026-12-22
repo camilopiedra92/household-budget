@@ -304,7 +304,7 @@ describe("a paired loan closed, deleted or changed (FR-001, FR-005)", () => {
     const undone = runAction(
       undoOperation,
       { ...now, history: [{ id: uuid(99), ...step }] },
-      { target: uuid(99), at: "2026-12-20T10:00:00.000Z" },
+      { target: uuid(99) },
     );
     if (!undone.ok) throw new Error(undone.error.message);
     return applyChanges(now, undone.changes);

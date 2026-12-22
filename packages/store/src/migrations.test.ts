@@ -343,7 +343,7 @@ describe("0019: one expected income for each plan (feature 004, US2-AS3, researc
           operationId: uuid(++next),
           planId: uuid(plan),
           actor: person,
-          input: { target: uuid(plan * 100 + step), newIds: [], at },
+          input: { target: uuid(plan * 100 + step) },
         },
       );
       return result.ok ? "applied" : result.error.code;
@@ -534,7 +534,7 @@ describe("0021: a place for every account (feature 004, FR-016, research R12)", 
           operationId,
           planId: plan,
           actor: person,
-          input: { target: uuid(target), newIds: [], at },
+          input: { target: uuid(target) },
         },
       );
       return result.ok ? next : result.error.code;

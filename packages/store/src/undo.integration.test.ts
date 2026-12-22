@@ -53,10 +53,8 @@ async function setup() {
   };
   const ok = <I>(action: Action<PlanState, I>, input: unknown, extra: Partial<Envelope> = {}) =>
     send(action, planStateLoader, input, extra);
-  const undo = (target: string, newIds: string[] = []) =>
-    send(undoOperation, undoStateLoader, { target, newIds, at });
-  const redo = (target: string, newIds: string[] = []) =>
-    send(redoOperation, undoStateLoader, { target, newIds, at });
+  const undo = (target: string) => send(undoOperation, undoStateLoader, { target });
+  const redo = (target: string) => send(redoOperation, undoStateLoader, { target });
   await applyAction(database.db, createPlan, () => Promise.resolve(null), {
     operationId: nextOp(),
     planId: plan,
