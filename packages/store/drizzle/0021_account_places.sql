@@ -22,8 +22,9 @@ SELECT "id", "plan_id", row_number() OVER (
 ) - 1
 FROM "accounts";--> statement-breakpoint
 -- An account created or deleted before places existed is undone and redone with one (research R12):
--- after each recorded insert of an Account, its place, the live one or 0 when the account is gone;
--- before each recorded deletion, the deletion of a place 0. Every other change stays as it was.
+-- after each recorded insert of an Account, its place; before each recorded deletion, that place's
+-- deletion. The place is the live one, or 0 when the account is gone, the same in every step of one
+-- account, as undo compares it. Every other change stays as it was.
 UPDATE "operations" AS o
 SET "changes" = (
   SELECT jsonb_agg(x."change" ORDER BY e.i, x."n")
@@ -49,7 +50,10 @@ SET "changes" = (
       'prior', jsonb_build_object(
         'accountId', c->'prior'->'id',
         'planId', c->'prior'->'planId',
-        'sortOrder', 0,
+        'sortOrder', COALESCE((
+          SELECT p."sort_order" FROM "account_places" AS p
+          WHERE p."account_id"::text = c->'prior'->>'id'
+        ), 0),
         'starOrder', NULL
       )
     )

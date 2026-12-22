@@ -129,7 +129,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
       Cases (`domain/actions/account-order.test.ts`, `domain/engine/accountSections.test.ts`): US5-AS1 to AS5, the star shared by the plan (L-141); a move after itself, a closed account moved or starred, a starred move with either account not starred, refused; SC-004 round trips of each Action; EC: two offline moves of one section applied in turn, the later winning; starring twice records nothing; ties fall to the id; a rename undone after another member's move; a migration closing a starred card removes the star
 - [x] T021 [US5] Carry places in `freshStart` in `packages/domain/src/actions/plan.ts`
       Cases (`domain/actions/plan.test.ts`): FR-016 order and stars carried; the old plan unchanged
-- [ ] T022 [US5] Close US5 with review
+- [x] T022 [US5] Close US5 with review
 
 **Parallel example**: none inside the story.
 
@@ -139,7 +139,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 
 **Goal**: preset and saved views. **Independent Test**: one category in each state; read each view.
 
-- [ ] T023 [US6] Move the underfunded and overfunded rules out of `packages/domain/src/engine/autoAssign.ts` into `packages/domain/src/engine/funding.ts`, and add `presetViews` in `packages/domain/src/engine/views.ts`
+- [x] T023 [US6] Move the underfunded and overfunded rules out of `packages/domain/src/engine/autoAssign.ts` into `packages/domain/src/engine/funding.ts`, and add `presetViews` in `packages/domain/src/engine/views.ts`
       Cases (`domain/engine/views.test.ts`): US6-AS1 for each preset; US6-AS2; a card's whole uncovered debt against auto-assign's remaining one (R7, L-151); Uncategorized in Overspent and Money Available only; an upcoming transaction; `autoAssign.test.ts` stays green untouched
 - [ ] T024 [US6] Add data-model.md `SavedView.name`, `SavedView.nameKey`, `SavedView.sortOrder`, `SavedViewCategory.viewId`, `SavedViewCategory.categoryId`, `PresetViewPlace.preset` and `PresetViewPlace.sortOrder` to `packages/domain/src/ontology/objects.ts` with their SQL migration; `createSavedView`, `updateSavedView`, `deleteSavedView` in `packages/domain/src/actions/saved-views.ts`; the four places in `createPlan`
       Cases (`domain/actions/saved-views.test.ts`, `store/migrations.test.ts`): US6-AS3 to AS5; names of 50 and 51 characters, trimmed; "All" and each preset refused; a repeated, internal or deleted category refused; renamed to a taken name refused, to its own in another case kept; EC: a category in two views; SC-004 round trips of each Action; an empty view kept; undo of a deletion with 12 others brings it back, and with its name taken is refused; the upgrade gives each plan four places

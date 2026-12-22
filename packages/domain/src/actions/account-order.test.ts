@@ -13,7 +13,7 @@ import {
 } from "./accounts.ts";
 import { migrationActor } from "./actor.ts";
 import { applyChanges, rowAt } from "./apply-changes.ts";
-import { runAction, type Action } from "./define.ts";
+import { runAction, type Action, type FactChange } from "./define.ts";
 import { undoOperation, type UndoState } from "./undo.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -178,22 +178,44 @@ describe("starred accounts (feature 004, US5, FR-015, L-141)", () => {
   });
 });
 
+/** An operation as the store records it: each change with the row it replaced. */
+const recorded = (before: PlanState, action: string, changes: readonly FactChange[]) => ({
+  id: uuid(90),
+  action,
+  actor: before.actor,
+  groupId: null,
+  undoes: null,
+  changes: changes.map((c) => {
+    const prior = rowAt(before, c.type, c.op === "delete" ? c.key : c.row);
+    if (prior === undefined) throw new Error("these steps only update");
+    return { ...c, prior };
+  }),
+});
+
+it("refuses to star a closed account by undoing the star's removal, until it is reopened (T022)", () => {
+  const before = star(plan(), one);
+  const removal = runAction(setAccountStar, before, { accountId: one, starred: false });
+  if (!removal.ok) throw new Error(removal.error.message);
+  const history = [recorded(before, "setAccountStar", removal.changes)];
+  const undo = (state: PlanState) =>
+    runAction(
+      undoOperation,
+      { ...state, history },
+      {
+        target: uuid(90),
+        at: "2026-12-20T10:00:00.000Z",
+      },
+    );
+  const removed = applyChanges(before, removal.changes);
+  expect(undo(close(removed, one))).toMatchObject({ ok: false, error: { code: "undo.changed" } });
+  expect(undo(removed)).toMatchObject({ ok: true });
+});
+
 it("undoes a rename after another member moved the account (research R6)", () => {
   const before: UndoState = { ...plan(), history: [] };
   const rename = runAction(updateAccount, before, { accountId: one, name: "Everyday" });
   if (!rename.ok) throw new Error(rename.error.message);
-  const operation = {
-    id: uuid(90),
-    action: "updateAccount",
-    actor: before.actor,
-    groupId: null,
-    undoes: null,
-    changes: rename.changes.map((c) => {
-      const prior = rowAt(before, c.type, c.op === "delete" ? c.key : c.row);
-      if (prior === undefined) throw new Error("a rename only updates");
-      return { ...c, prior };
-    }),
-  };
+  const operation = recorded(before, "updateAccount", rename.changes);
   const moved = move({ ...applyChanges(before, rename.changes), actor: "person-2" }, one, three);
   const undone = runAction(
     undoOperation,

@@ -174,8 +174,8 @@ Evidence is cited by register row (`docs/ynab-reference.md`, YR-87 to YR-97) and
 - **Decision**: SQL migrations from 0018 on, one per change. New facts live in new types (R6, R7, R8), so no
   recorded row of the operation log changes shape, except expected income's.
 - **Accounts in the log**: every recorded insert of an Account gains the insert of its AccountPlace after it,
-  with the live row's values, or place 0 and no star when the account is gone, and every recorded deletion gains the deletion of a place before it (place 0,
-  not starred). So an account created or deleted before the upgrade is still undone and redone, and never
+  and every recorded deletion the deletion of that place before it: the live row's place, or 0 when the
+  account is gone, never starred. It is the same in every step of one account, as undo compares it. So an account created or deleted before the upgrade is still undone and redone, and never
   without its place.
 - **Expected income in the log**: rows recorded for the month that is kept (of a plan with no figure, the
   month of its last recorded step) lose their `month`, so undo still

@@ -605,6 +605,26 @@ describe("0021: a place for every account (feature 004, FR-016, research R12)", 
     expect([(await facts()).accounts, (await facts()).accountPlaces]).toEqual([[], []]);
   });
 
+  it("undoes the creation of an account whose deletion, undone before, was redone and undone again (T022)", async () => {
+    const live = account(10, "beta");
+    const { run, facts } = await upgraded(
+      [account(11, "Alpha"), live],
+      [
+        { action: "createAccount", changes: [inserted(live)] },
+        { action: "deleteAccount", changes: [deleted(live)] },
+        { action: "undoOperation", changes: [inserted(live)], undoes: 1 },
+      ],
+    );
+    const before = await facts();
+    const redone = await run(redoOperation, 102);
+    expect(redone).toEqual(expect.any(Number));
+    // An undone step taken back by a redo is undone again by its own id.
+    expect(await run(undoOperation, 101)).toEqual(expect.any(Number));
+    expect(await facts()).toEqual(before);
+    expect(await run(undoOperation, 100)).toEqual(expect.any(Number));
+    expect((await facts()).accountPlaces.map((p) => p.accountId)).toEqual([uuid(11)]);
+  });
+
   it("redoes a deletion undone before, and leaves every other change as it was", async () => {
     const live = account(10, "beta");
     const renamed = { op: "update", type: "Account", row: live, prior: live };
