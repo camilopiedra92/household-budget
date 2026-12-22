@@ -1,8 +1,7 @@
 import { add, ZERO, type Money } from "../money/money.ts";
-import { stepOf } from "../money/precision.ts";
-import { roundHalfAwayToStep } from "../money/rounding.ts";
 import type { PlanFacts } from "../ontology/objects.ts";
 import type { IsoDate } from "../time/time.ts";
+import { atStep } from "./atStep.ts";
 
 export interface AccountBalance {
   readonly cleared: Money;
@@ -22,18 +21,16 @@ export function accountBalances(facts: PlanFacts, asOf: IsoDate): Map<string, Ac
   const balances = new Map<string, AccountBalance>(
     facts.accounts.map((a) => [a.id, { cleared: ZERO, uncleared: ZERO, total: ZERO }]),
   );
-  const step = stepOf(facts.plan.currencyDecimals);
-  for (const t of facts.transactions) {
+  for (const t of atStep(facts).transactions) {
     if (t.date > asOf) continue;
-    const amount = roundHalfAwayToStep(t.amount, 1, step);
     const current = balances.get(t.accountId);
     if (current === undefined) throw new Error(`transaction ${t.id} is on an unknown account`);
     const context = `account ${t.accountId}`;
     const isCleared = t.cleared !== "uncleared";
     balances.set(t.accountId, {
-      cleared: isCleared ? add(current.cleared, amount, context) : current.cleared,
-      uncleared: isCleared ? current.uncleared : add(current.uncleared, amount, context),
-      total: add(current.total, amount, context),
+      cleared: isCleared ? add(current.cleared, t.amount, context) : current.cleared,
+      uncleared: isCleared ? current.uncleared : add(current.uncleared, t.amount, context),
+      total: add(current.total, t.amount, context),
     });
   }
   return balances;

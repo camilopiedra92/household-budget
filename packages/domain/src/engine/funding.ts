@@ -3,6 +3,7 @@ import type { PlanFacts, RowOf } from "../ontology/objects.ts";
 import { addMonths, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
 import { accountBalances } from "./accountBalances.ts";
 import { categoryFlows } from "./activity.ts";
+import { atStep } from "./atStep.ts";
 import { fundedSpending, type CategoryMonth, type Figures } from "./monthFigures.ts";
 import { upcoming } from "./schedules.ts";
 import { targetFigures, type TargetFigures } from "./targets.ts";
@@ -53,7 +54,7 @@ export function fundingOf(
 ): Funding {
   const cellsOf = (m: YearMonth) => figures.months.find((f) => f.month === m)?.categories;
   return {
-    facts,
+    facts: atStep(facts),
     today,
     month,
     cells: cellsOf(month) ?? new Map<string, CategoryMonth>(),
@@ -85,7 +86,7 @@ export function totalOverfunded(
   cell: CategoryMonth,
 ): Money {
   const target = ctx.targets.get(category.id);
-  const figures = ctx.goals.get(category.id);
+  const figures = ctx.goals.get(category.id)?.apps;
   const balance = cardBalance(ctx, category);
   const cardDebt = balance === null ? null : balance < 0 ? neg(balance) : ZERO;
   const ask = figures?.needThisMonth ?? ZERO;
@@ -177,7 +178,7 @@ export function totalUnderfunded(
   // cannot be snoozed (client `canGoalBeSnoozed`).
   if (card && ctx.month >= monthOf(ctx.today) && (goal === undefined || payOffDue))
     part = cardUnderfunded(ctx, category, cell, debt);
-  else part = goal?.appsUnderfunded ?? ZERO;
+  else part = goal?.apps.underfunded ?? ZERO;
   const coming = ctx.coming.get(category.id)?.amount ?? ZERO;
   const after = add(add(cell.available, part), coming, "underfunded");
   return after < 0 ? add(part, neg(after), "underfunded") : part;

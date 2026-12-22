@@ -1,7 +1,7 @@
 import { sum, ZERO, type Money } from "../money/money.ts";
 import { roundHalfAwayToStep } from "../money/rounding.ts";
 import type { YearMonth } from "../time/time.ts";
-import type { CategoryMonth, Figures } from "./monthFigures.ts";
+import { cashPayments, type CategoryMonth, type Figures } from "./monthFigures.ts";
 
 export interface CategoryAverages {
   readonly assignedLastMonth: Money;
@@ -9,7 +9,7 @@ export interface CategoryAverages {
   /** The month's activity, YNAB's outflows: negative when money went out. */
   readonly spentLastMonth: Money;
   readonly averageSpent: Money;
-  /** A card payment category's payments (minus the transfers into the card); else zero. */
+  /** A card payment category's payments from the plan's cash (Lab L-174), negative; else zero. */
   readonly paidLastMonth: Money;
   readonly averagePaid: Money;
 }
@@ -40,14 +40,13 @@ export function categoryAverages(
     // zero (analysis doc 03 §8) but its assigned ones as assigned (Lab L-102, YR-58).
     const payment = last?.payment === true;
     const spent = (r: CategoryMonth) => (payment ? ZERO : r.activity);
-    const paid = (r: CategoryMonth) => r.paymentsMade;
     result.set(id, {
       assignedLastMonth: last?.assigned ?? ZERO,
       averageAssigned: mean(window, (r) => r.assigned, step),
       spentLastMonth: last ? spent(last) : ZERO,
       averageSpent: mean(window, spent, step),
-      paidLastMonth: last ? paid(last) : ZERO,
-      averagePaid: mean(window, paid, step),
+      paidLastMonth: last ? cashPayments(last) : ZERO,
+      averagePaid: mean(window, cashPayments, step),
     });
   }
   return result;

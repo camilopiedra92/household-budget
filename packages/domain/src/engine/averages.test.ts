@@ -77,4 +77,33 @@ describe("a category's averages (T025, FR-016, research R8)", () => {
     });
     expect(averages.get("a")).toMatchObject({ paidLastMonth: 0, averagePaid: 0 });
   });
+
+  // Lab L-174 (2026-12-22): Lab Card B, paid 3.17 from checking, 4.17 from a tracking account and
+  // 6.75 by Lab Card A in December, shows 3.17 as January's paid last month and average paid.
+  it("counts only payments from the plan's cash, not another card's nor a tracking account's (Lab L-174)", () => {
+    const pay = (from: string, amount: number) =>
+      [
+        [from, "2026-12-22", -amount, null, { transferAccountId: "card" }],
+        ["card", "2026-12-22", amount, null, { transferAccountId: from }],
+      ] satisfies Parameters<ReturnType<typeof planFacts>["transaction"]>[];
+    let plan = planFacts("2026-12")
+      .account("checking", "checking")
+      .account("other", "creditCard")
+      .account("card", "creditCard")
+      .account("tracking", "otherAsset")
+      .categoryNamed("a")
+      .transaction("card", "2026-12-22", -20_170, "a");
+    for (const [from, amount] of [
+      ["checking", 3_170],
+      ["tracking", 4_170],
+      ["other", 6_750],
+    ] as const)
+      for (const leg of pay(from, amount)) plan = plan.transaction(...leg);
+    const averages = categoryAverages(
+      monthFigures(plan.build(), isoDate("2026-12-22")),
+      yearMonth("2027-01"),
+      10,
+    );
+    expect(averages.get("pay-card")).toMatchObject({ paidLastMonth: -3_170, averagePaid: -3_170 });
+  });
 });

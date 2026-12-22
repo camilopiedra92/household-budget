@@ -47,7 +47,7 @@ function totalOf(facts: PlanFacts, today: IsoDate, month: YearMonth): Money {
     const counts =
       isMonthlyUndated(target) || target.cadence === WEEKLY
         ? amountIn(target, month)
-        : figure.needThisMonth;
+        : figure.apps.needThisMonth;
     total = add(total, counts, "cost to be me");
   }
   return total;

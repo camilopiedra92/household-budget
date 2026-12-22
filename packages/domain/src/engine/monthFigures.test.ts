@@ -84,4 +84,20 @@ describe("month figures: range and rollover (H1, research R8)", () => {
     };
     expect(cell(monthFigures(tombstoned, today), "2026-03", "gone")).toBeUndefined();
   });
+
+  // Lab plan, read 2026-12-22: L-90 B's −1.503, −1.502 and −1.501 make −4.500, not −4.506 nor
+  // −4.510 (8 of 8 such category months of its two snapshots; YR-79).
+  it("counts each amount at the plan's step, as YNAB's months count one off it (YR-79)", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .categoryNamed("a")
+      .transaction("checking", "2026-12-01", 100_005, "rta")
+      .transaction("checking", "2026-12-01", -1_501, "a")
+      .transaction("checking", "2026-12-02", -1_502, "a")
+      .transaction("checking", "2026-12-03", -1_503, "a")
+      .build();
+    const december = monthFigures(facts, isoDate("2026-12-22")).months[0];
+    expect(december?.categories.get("a")).toMatchObject({ activity: -4_500, available: -4_500 });
+    expect(december?.readyToAssign).toBe(100_010);
+  });
 });
