@@ -671,3 +671,211 @@ it("0022: gives every plan the four movable presets' places (feature 004, R7)", 
     ),
   );
 });
+
+describe("0023: movements without the amount they left (feature 005, research R3)", () => {
+  const [person, plan, group, food] = [uuid(9), uuid(1), uuid(2), uuid(3)];
+  const at = "2026-12-20T10:00:00.000Z";
+  const month = "2026-12";
+  /** A movement into Food, or out of it, as an operation recorded it before. */
+  const moved = (n: number, amount: number, left: number | null, inGroup: string | null) => ({
+    op: "insert",
+    type: "MoneyMovement",
+    row: {
+      id: uuid(n),
+      planId: plan,
+      month,
+      fromCategoryId: amount < 0 ? food : null,
+      toCategoryId: amount < 0 ? null : food,
+      amount: Math.abs(amount),
+      movedAt: at,
+      note: null,
+      groupId: inGroup,
+      performedBy: person,
+      source: inGroup === null ? "manual_assign" : "auto_assign_underfunded",
+      assignedAfter: left,
+    },
+  });
+  const grouped = (n: number) => ({
+    op: "insert",
+    type: "MoneyMovementGroup",
+    row: { id: uuid(n), planId: plan, month, note: null, createdAt: at, performedBy: person },
+  });
+  const cell = { planId: plan, categoryId: food, month };
+  const assigned = (amount: number, prior: number | null) => ({
+    op: prior === null ? "insert" : "update",
+    type: "Assignment",
+    row: { ...cell, amount },
+    ...(prior === null ? {} : { prior: { ...cell, amount: prior } }),
+  });
+  /** Food assigned 20 by hand, then 80 more by an auto-assign. */
+  const steps = [
+    { action: "assign", changes: [assigned(20_000, null), moved(40, 20_000, null, null)] },
+    {
+      action: "applyAutoAssign",
+      changes: [grouped(50), assigned(100_000, 20_000), moved(51, 80_000, 100_000, uuid(50))],
+    },
+  ];
+  /** That auto-assign undone the way it was before: by a group of opposite movements. */
+  const oldUndo = {
+    action: "undoOperation",
+    undoes: 1,
+    changes: [grouped(60), assigned(20_000, 100_000), moved(61, -80_000, 20_000, uuid(60))],
+  };
+
+  async function upgraded(
+    recorded: readonly { action: string; changes: unknown; undoes?: number }[],
+    left: number,
+  ) {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0023");
+    await client.exec("SET session_replication_role = replica");
+    await client.query(
+      `insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+       values ($1, 'Home', $2, 'COP', 2, $3, 'DD/MM/YYYY', '{}', 'UTC', '2026-01', '2026-12')`,
+      [
+        plan,
+        person,
+        JSON.stringify({
+          isoCode: "COP",
+          decimalSeparator: ",",
+          groupSeparator: ".",
+          currencySymbol: "$",
+          symbolFirst: true,
+          displaySymbol: true,
+        }),
+      ],
+    );
+    await client.exec(`
+      insert into category_groups (id, plan_id, name, hidden, sort_order, kind, deleted)
+        values ('${group}', '${plan}', 'Needs', false, 0, 'standard', false);
+      insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, deleted)
+        values ('${food}', '${plan}', '${group}', 'Food', false, 0, 'standard', false);
+      insert into assignments (plan_id, category_id, month, amount)
+        values ('${plan}', '${food}', '${month}', ${String(left)});
+    `);
+    for (const [i, { action, changes, undoes }] of recorded.entries()) {
+      await client.query(
+        `insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence, undoes)
+         values ($1, $2, $3, $4, '{}', $5, $6, $7, $8)`,
+        [
+          uuid(100 + i),
+          plan,
+          action,
+          person,
+          JSON.stringify(changes),
+          at,
+          i + 1,
+          undoes === undefined ? null : uuid(100 + undoes),
+        ],
+      );
+      if (!Array.isArray(changes)) continue;
+      for (const c of changes as (ReturnType<typeof moved> | ReturnType<typeof grouped>)[]) {
+        if (c.op !== "insert") continue;
+        if (c.type === "MoneyMovementGroup")
+          await client.query(
+            `insert into money_movement_groups (id, plan_id, month, created_at, performed_by) values ($1, $2, $3, $4, $5)`,
+            [c.row.id, plan, month, at, person],
+          );
+        if (c.type === "MoneyMovement") {
+          const m = (c as ReturnType<typeof moved>).row;
+          await client.query(
+            `insert into money_movements (id, plan_id, month, from_category_id, to_category_id, amount, moved_at, group_id, performed_by, source, assigned_after)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            [
+              m.id,
+              plan,
+              month,
+              m.fromCategoryId,
+              m.toCategoryId,
+              m.amount,
+              at,
+              m.groupId,
+              person,
+              m.source,
+              m.assignedAfter,
+            ],
+          );
+        }
+      }
+    }
+    await apply(client, (f) => f >= "0023");
+    await client.exec("SET session_replication_role = origin");
+    const db = drizzle({ client });
+    let next = 9000;
+    const run = async (action: typeof undoOperation, target: number) => {
+      const result = await applyAction(
+        db,
+        action,
+        undoStateLoader(() => new Date(at)),
+        {
+          operationId: uuid(++next),
+          planId: plan,
+          actor: person,
+          input: { target: uuid(target) },
+        },
+      );
+      return result.ok ? next : result.error.code;
+    };
+    const held = async () => {
+      const facts = await loadPlanFacts(db, plan);
+      const { rows } = await client.query<{ id: string }>(
+        "select id from money_movements order by id",
+      );
+      return { assigned: facts.assignments.map((a) => a.amount), moves: rows.map((r) => r.id) };
+    };
+    return { client, run, held };
+  }
+
+  it("keeps every movement, and each step recorded before is undone and redone (US1-AS6)", async () => {
+    const { run, held } = await upgraded(steps, 100_000);
+    const before = { assigned: [100_000], moves: [uuid(40), uuid(51)] };
+    expect(await held()).toEqual(before);
+    const auto = await run(undoOperation, 101);
+    expect(await held()).toEqual({ assigned: [20_000], moves: [uuid(40)] });
+    const manual = await run(undoOperation, 100);
+    expect(await held()).toEqual({ assigned: [], moves: [] });
+    await run(redoOperation, Number(manual));
+    await run(redoOperation, Number(auto));
+    expect(await held()).toEqual(before);
+  });
+
+  it("redoes an auto-assign undone before, its reversing movements gone (US1-AS7)", async () => {
+    const { run, held } = await upgraded([...steps, oldUndo], 20_000);
+    expect((await held()).moves).toEqual([uuid(40), uuid(51), uuid(61)]);
+    expect(await run(redoOperation, 102)).toEqual(expect.any(Number));
+    expect(await held()).toEqual({ assigned: [100_000], moves: [uuid(40), uuid(51)] });
+  });
+
+  it("takes only that key from the log, in rows and priors, and leaves the rest as it was", async () => {
+    const { row, ...rest } = moved(70, 5_000, 25_000, null);
+    const { assignedAfter, ...bare } = row;
+    const other = { op: "delete", type: "MonthNote", key: { month }, prior: { assignedAfter } };
+    const { client } = await upgraded(
+      [
+        {
+          action: "x",
+          changes: [
+            { ...rest, op: "update", row: { id: row.id, note: "n" }, prior: row },
+            { op: "delete", type: "MoneyMovement", key: { id: row.id }, prior: row },
+            other,
+          ],
+        },
+        { action: "createPerson", changes: {} },
+        { action: "x", changes: [] },
+      ],
+      1_000,
+    );
+    const { rows } = await client.query<{ changes: unknown }>(
+      "select changes from operations order by sequence",
+    );
+    expect(rows.map((r) => r.changes)).toEqual([
+      [
+        { ...rest, op: "update", row: { id: row.id, note: "n" }, prior: bare },
+        { op: "delete", type: "MoneyMovement", key: { id: row.id }, prior: bare },
+        other,
+      ],
+      {},
+      [],
+    ]);
+  });
+});

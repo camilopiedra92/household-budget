@@ -146,7 +146,6 @@ function groupChanges(
         source: move.source,
         groupId,
         performedBy: state.actor,
-        assignedAfter: assigned.get(cell(move))?.amount ?? null,
       }),
     );
   }

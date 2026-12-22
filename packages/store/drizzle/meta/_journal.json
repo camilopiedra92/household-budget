@@ -162,6 +162,13 @@
       "when": 1797949604033,
       "tag": "0022_saved_views",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797966305317,
+      "tag": "0023_movement_without_amount_left",
+      "breakpoints": true
     }
   ]
 }

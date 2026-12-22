@@ -119,7 +119,6 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
           groupId: null,
           performedBy: null,
           source: "manual_assign" as const,
-          assignedAfter: null,
         },
       ],
     } as PlanState;
