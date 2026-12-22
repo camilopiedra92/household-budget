@@ -7,7 +7,7 @@ import {
 } from "@ynab-v2/domain";
 import { applyAction, planStateLoader } from "@ynab-v2/store";
 import { freshDatabase } from "@ynab-v2/store/testing";
-import { RateLimited } from "@ynab-v2/ynab-api";
+import { RateLimited, YnabApiError } from "@ynab-v2/ynab-api";
 import { describe, expect, it } from "vitest";
 import type { MoneyMovement, PlanDetail, TransactionDetail } from "ynab";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -399,6 +399,25 @@ describe("pnpm ynab-snapshot (T044, contracts/migration-cli.md)", () => {
 });
 
 describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
+  it("exits 2 for a plan id YNAB does not know, whatever its form", async () => {
+    const { db, ynab } = await setup();
+    const exportDir = await exportFolder(7);
+    for (const ynabPlanId of ["typo", "0195c5a0-0000-7000-8000-0000000000ff"])
+      expect(
+        await reconcileCommand(
+          { ynabPlanId, exportDir },
+          {
+            reader: {
+              ...ynab.reader,
+              plan: () => Promise.reject(new YnabApiError("404.2", "Resource not found")),
+            },
+            db,
+            clock: () => now,
+          },
+        ),
+      ).toEqual({ code: 2, stdout: "", stderr: "Resource not found" });
+  });
+
   it("refuses to judge when YNAB changed since the export (exit 3)", async () => {
     const { ynab, run, db } = await setup();
     await run();
