@@ -229,3 +229,38 @@ describe("0017: a Payee row recorded whole before those settings, and shapes 001
     expect(row).toEqual(schemaOf("Payee").parse(row));
   });
 });
+
+describe("0018: one live category for each loan (data-model Category.linkedAccountId)", () => {
+  /** A database before 0018 with a loan, closed or not, and its categories: live, or deleted. */
+  async function before(...deleted: boolean[]): Promise<PGlite> {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0018");
+    await client.exec("SET session_replication_role = replica");
+    await client.exec(
+      `insert into accounts (id, plan_id, name, type, closed) values ('${uuid(2)}', '${uuid(1)}', 'Car', 'autoLoan', true)`,
+    );
+    for (const [i, gone] of deleted.entries()) {
+      await client.exec(
+        `insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, linked_account_id, deleted)
+         values ('${uuid(10 + i)}', '${uuid(1)}', '${uuid(3)}', 'C', false, 0, 'standard', '${uuid(2)}', ${String(gone)})`,
+      );
+    }
+    return client;
+  }
+  const upgrade = (client: PGlite) => apply(client, (f) => f.startsWith("0018"));
+
+  it("stops, naming the loan, when a plan has two", async () => {
+    await expect(upgrade(await before(false, false))).rejects.toThrow(
+      `Loan ${uuid(2)} has more than one paired category`,
+    );
+  });
+
+  it("keeps a closed loan's pairing, and counts no deleted category", async () => {
+    const client = await before(false, true, true);
+    await upgrade(client);
+    const { rows } = await client.query<{ linked: string }>(
+      "select linked_account_id as linked from categories",
+    );
+    expect(rows.map((r) => r.linked)).toEqual([uuid(2), uuid(2), uuid(2)]);
+  });
+});

@@ -127,6 +127,13 @@
       "when": 1797878961111,
       "tag": "0017_payee_priors_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797946830426,
+      "tag": "0018_one_category_per_loan",
+      "breakpoints": true
     }
   ]
 }

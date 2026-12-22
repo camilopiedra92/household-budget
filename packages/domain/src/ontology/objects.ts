@@ -298,8 +298,12 @@ export const objectTypes = {
           fields: ["planId", "kind"],
           when: { kind: ["readyToAssignInflow", "uncategorized", "creditCardInterest"] },
         },
-        // FR-006: exactly one payment category per credit card or line of credit.
-        { fields: ["linkedAccountId"], when: { kind: ["creditCardPayment"] } },
+        // Exactly one payment category per credit card or line of credit (feature 001, FR-006), and
+        // at most one live category paired with a loan (feature 004, research R3; YR-89).
+        {
+          fields: ["linkedAccountId"],
+          when: { kind: ["creditCardPayment", "standard"], deleted: [false] },
+        },
       ],
     },
   ),

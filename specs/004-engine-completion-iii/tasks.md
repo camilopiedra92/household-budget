@@ -59,7 +59,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 
 **Independent Test**: pair, pay, unpair, re-pair and close loans in a synthetic plan and compare with the Lab.
 
-- [ ] T003 [US1] Widen the unique rule of data-model.md `Category.linkedAccountId` in `packages/domain/src/ontology/objects.ts`, with migration 0022's content as this story's SQL migration in `packages/store/drizzle/`
+- [x] T003 [US1] Widen the unique rule of data-model.md `Category.linkedAccountId` in `packages/domain/src/ontology/objects.ts`, with migration 0022's content as this story's SQL migration in `packages/store/drizzle/`
       Cases (`store/schema.test.ts`, `store/migrations.test.ts`): a second live standard category on one loan is refused by the store; a deleted one is not counted; the upgrade stops with its message on a plan that has two; a card still has one payment category; a loan already closed and paired stays paired
 - [ ] T004 [US1] Move `pairLoanCategory` to `packages/domain/src/actions/loan-pairing.ts`, add `from` and `unpairLoanCategory`, and pair from the loan in `replaceWithLoanAccount`
       Cases (`domain/actions/loan-pairing.test.ts`): US1-AS5 and US1-AS6 both ways (L-138), snoozes included; unpairing a loan not paired, a card; from `category` refused for a new category, one with no target and one with a target of another kind (L-152); a closed loan unpaired; undo of an unpairing after the loan was paired elsewhere refused; SC-004 round trips
