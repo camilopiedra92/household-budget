@@ -14,6 +14,7 @@ export class FactsBuilder {
   private readonly facts: {
     plan: RowOf<"Plan">;
     accounts: RowOf<"Account">[];
+    accountPlaces: RowOf<"AccountPlace">[];
     categoryGroups: RowOf<"CategoryGroup">[];
     categories: RowOf<"Category">[];
     payees: RowOf<"Payee">[];
@@ -51,6 +52,7 @@ export class FactsBuilder {
         lastMonth: firstMonth as YearMonth,
       },
       accounts: [],
+      accountPlaces: [],
       categoryGroups: [
         {
           id: "internal",
@@ -118,6 +120,12 @@ export class FactsBuilder {
       lastReconciledAt: null,
       loanDetails: null,
       importSettings: null,
+    });
+    this.facts.accountPlaces.push({
+      accountId: id,
+      planId: "plan",
+      sortOrder: this.facts.accountPlaces.length,
+      starOrder: null,
     });
     if (type === "creditCard" || type === "lineOfCredit") {
       this.facts.categories.push({

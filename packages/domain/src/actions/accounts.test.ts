@@ -129,6 +129,7 @@ describe("account Actions (FR-005, FR-006, contracts/actions.md)", () => {
       "delete MoneyMovement",
       "delete Category",
       "delete Payee",
+      "delete AccountPlace",
       "delete Account",
     ]);
   });

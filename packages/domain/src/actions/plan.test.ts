@@ -5,6 +5,7 @@ import { stateOf } from "../engine/state.ts";
 import * as domain from "../index.ts";
 import type { PlanState } from "../ontology/objects.ts";
 import { closeAccount, createAccount, updateAccount } from "./accounts.ts";
+import { setAccountStar } from "./account-order.ts";
 import { applyChanges } from "./apply-changes.ts";
 import {
   createCategory,
@@ -250,6 +251,15 @@ describe("freshStart (US7, R11, YR-76, L-116)", () => {
       adjustmentPayeeId: uuid(222),
     });
     state = run(state, updateAccount, { accountId: checking, note: "Everyday" });
+    const { accountPlaces } = state;
+    state = {
+      ...state,
+      accountPlaces: accountPlaces.map((p) =>
+        p.accountId === checking ? { ...p, sortOrder: 7 } : p,
+      ),
+    };
+    state = run(state, setAccountStar, { accountId: card, starred: true });
+    state = run(state, setAccountStar, { accountId: checking, starred: true });
     state = run(state, reconcileAccount, {
       accountId: checking,
       adjustmentTransactionId: uuid(225),
@@ -339,6 +349,16 @@ describe("freshStart (US7, R11, YR-76, L-116)", () => {
     expect(Object.keys(accounts).sort()).toEqual(state.accounts.map((a) => a.name).sort());
     expect(accounts["Old savings"]).toMatchObject({ closed: true });
     expect(Object.values(accounts).filter((a) => a["note"] === "Everyday")).toHaveLength(1);
+    // Each account keeps its place and its star, and this plan's are untouched (feature 004, FR-016).
+    expect(inserted(changes, "AccountPlace")).toEqual(
+      state.accountPlaces.map((p) => ({
+        ...p,
+        accountId: freshId(state, p.accountId),
+        planId: uuid(4999),
+      })),
+    );
+    expect(state.accountPlaces.filter((p) => p.starOrder !== null)).toHaveLength(2);
+    expect(changes.filter((c) => c.type === "AccountPlace" && c.op !== "insert")).toEqual([]);
     // Nothing is reconciled in the new plan yet.
     expect(state.accounts.some((a) => a.lastReconciledAt !== null)).toBe(true);
     expect(Object.values(accounts).map((a) => a["lastReconciledAt"])).not.toContainEqual(

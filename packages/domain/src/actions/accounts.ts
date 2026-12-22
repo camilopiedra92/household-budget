@@ -15,6 +15,7 @@ import {
 import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type Action, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
+import { newPlace, reopenedPlace, unstarred } from "./account-order.ts";
 import { checkRef } from "./refs.ts";
 import { checkAmount, transactionChanges, transactionEdit } from "./transactions.ts";
 import { applyChanges } from "./apply-changes.ts";
@@ -176,6 +177,7 @@ export const createAccount = defineAction<PlanState, z.infer<typeof createInput>
           importSettings: null,
         },
       },
+      newPlace(state, input.accountId, input.type),
       {
         op: "insert",
         type: "Payee",
@@ -326,7 +328,9 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
     if (input.lastReconciledAt !== undefined) row.lastReconciledAt = input.lastReconciledAt;
     const changes: FactChange[] = [{ op: "update", type: "Account", row }];
     // A loan YNAB closed is unpaired there too (L-140), and its API publishes no pairing to carry.
-    if (row.closed && !account.closed) changes.push(...unpairing(state, account.id));
+    if (row.closed && !account.closed)
+      changes.push(...unpairing(state, account.id), ...unstarred(state, account.id));
+    if (!row.closed && account.closed) changes.push(reopenedPlace(state, account));
     // A card's payment category carries the card's name: renaming the card renames it, the
     // only way it changes (lab 2026-12-12, docs/ynab-reference.md YR-34).
     const payment = state.categories.find(
@@ -351,7 +355,7 @@ export const updateAccount = defineAction<PlanState, z.infer<typeof updateInput>
 const deleteInput = z.object({ accountId: f.id().schema });
 
 /**
- * Deletes an account with its own transfer payee, its starting balance when that is its only
+ * Deletes an account with its place, its own transfer payee, its starting balance when that is its only
  * transaction, its blocked import ids and, for credit, its payment category and that category's
  * money movements; a loan's paired category stays, unpaired (contracts/actions.md; US4-AS4, FR-015, research R8, YNAB's [CLOSE]:
  * https://support.ynab.com/en_us/how-to-close-or-delete-an-account-in-ynab-ry_409Gko). Refused
@@ -444,6 +448,7 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
       if (payee.transferAccountId === id)
         changes.push({ op: "delete", type: "Payee", key: { id: payee.id } });
     }
+    changes.push({ op: "delete", type: "AccountPlace", key: { accountId: id } });
     changes.push({ op: "delete", type: "Account", key: { id } });
     return changes;
   },
@@ -604,7 +609,7 @@ function checkClosed(state: PlanState, accountId: string, closed: boolean): Acti
  * payee Manual Balance Adjustment, memo "Closed Account"; on a budget account, a card in debt
  * included, categorised to Ready to Assign, so the money leaves the plan; on a tracking or loan
  * account uncategorised, a loan's with debt type balanceAdjustment, and its category unpaired
- * (Lab L-140) (FR-014, research R8, Lab L-111
+ * (Lab L-140); a starred account loses its star (feature 004, US5-AS4) (FR-014, research R8, Lab L-111
  * and L-112, register YR-69; https://support.ynab.com/en_us/how-to-close-or-delete-an-account-in-ynab-ry_409Gko). Kept ours: an
  * account holding only its starting balance closes too, where YNAB's web app offers Delete (R8).
  */
@@ -620,6 +625,7 @@ export const closeAccount = defineAction<PlanState, z.infer<typeof closeInput>>(
     const close: FactChange[] = [
       { op: "update", type: "Account", row: { ...account, closed: true } },
       ...unpairing(state, account.id),
+      ...unstarred(state, account.id),
     ];
     if (balance === 0) return close;
     const adjustment = {
@@ -678,7 +684,7 @@ export const setAccountBalance = defineAction<PlanState, z.infer<typeof setBalan
 
 const reopenInput = z.object({ accountId: f.id().schema });
 
-/** Reopens a closed account, its history as it was, unless an open account took its name (R8). */
+/** Reopens a closed account, last in its section and its history as it was, unless an open account took its name (R8). */
 export const reopenAccount = defineAction<PlanState, z.infer<typeof reopenInput>>({
   name: "reopenAccount",
   input: reopenInput,
@@ -691,7 +697,10 @@ export const reopenAccount = defineAction<PlanState, z.infer<typeof reopenInput>
   apply: (state, input): FactChange[] => {
     const account = state.accounts.find((a) => a.id === input.accountId);
     if (account === undefined) throw new Error("checked by the preconditions");
-    return [{ op: "update", type: "Account", row: { ...account, closed: false } }];
+    return [
+      { op: "update", type: "Account", row: { ...account, closed: false } },
+      reopenedPlace(state, account),
+    ];
   },
 });
 

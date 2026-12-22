@@ -18,6 +18,7 @@ import {
   setLoanTerms,
   updateAccount,
 } from "./accounts.ts";
+import { moveAccount, moveStarredAccount, setAccountStar } from "./account-order.ts";
 import { applyAutoAssign, planReset, undoAutoAssign } from "./auto-assign.ts";
 import { moveTransactions, duplicateTransactions } from "./bulk.ts";
 import {
@@ -647,6 +648,12 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
     transferPayeeId: id(58),
   });
   step(deleteAccount, { accountId: unused });
+  // Starred, moved, one star removed; cash keeps its star until it closes.
+  step(setAccountStar, { accountId: savings, starred: true });
+  step(setAccountStar, { accountId: card, starred: true });
+  step(setAccountStar, { accountId: cash, starred: true });
+  step(moveStarredAccount, { accountId: cash, afterAccountId: null });
+  step(setAccountStar, { accountId: card, starred: false });
   step(updateAccount, { accountId: savings, name: `${word()} Reserve`, note: memo() });
   step(rememberImportSettings, {
     accountId: savings,
@@ -934,6 +941,7 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
     adjustmentPayeeId: id(137),
   });
   step(reopenAccount, { accountId: cash });
+  step(moveAccount, { accountId: cash, afterAccountId: null });
   step(setAccountBalance, {
     accountId: cash,
     balance: 123_450,

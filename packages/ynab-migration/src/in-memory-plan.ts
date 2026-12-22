@@ -26,6 +26,7 @@ export function applySteps(
       const empty = {
         plan: plan.row,
         accounts: [],
+        accountPlaces: [],
         categoryGroups: [],
         categories: [],
         payees: [],

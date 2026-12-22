@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { schemaOf, undoOperation } from "@ynab-v2/domain";
+import { redoOperation, schemaOf, undoOperation } from "@ynab-v2/domain";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
 import { applyAction } from "./apply.ts";
@@ -450,5 +450,179 @@ describe("0019: one expected income for each plan (feature 004, US2-AS3, researc
       [{ op: "delete", type: "ExpectedIncome", key: { planId: uuid(1) }, prior: bare(6_000) }],
       [other],
     ]);
+  });
+});
+
+describe("0021: a place for every account (feature 004, FR-016, research R12)", () => {
+  const person = uuid(9);
+  const plan = uuid(1);
+  const at = "2026-12-20T10:00:00.000Z";
+  const account = (n: number, name: string, type = "checking", closed = false) => ({
+    id: uuid(n),
+    planId: plan,
+    name,
+    type,
+    closed,
+    note: null,
+    lastReconciledAt: null,
+    loanDetails: null,
+    importSettings: null,
+  });
+  type Account = ReturnType<typeof account>;
+  const inserted = (row: Account) => ({ op: "insert", type: "Account", row });
+  const deleted = (prior: Account) => ({
+    op: "delete",
+    type: "Account",
+    key: { id: prior.id },
+    prior,
+  });
+
+  async function upgraded(
+    accounts: Account[],
+    steps: { action: string; changes: unknown; undoes?: number }[],
+  ) {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0021");
+    await client.exec("SET session_replication_role = replica");
+    await client.query(
+      `insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+       values ($1, 'Home', $2, 'COP', 2, $3, 'DD/MM/YYYY', '{}', 'UTC', '2026-01', '2026-12')`,
+      [
+        plan,
+        person,
+        JSON.stringify({
+          isoCode: "COP",
+          decimalSeparator: ",",
+          groupSeparator: ".",
+          currencySymbol: "$",
+          symbolFirst: true,
+          displaySymbol: true,
+        }),
+      ],
+    );
+    for (const a of accounts)
+      await client.query(
+        `insert into accounts (id, plan_id, name, type, closed) values ($1, $2, $3, $4, $5)`,
+        [a.id, a.planId, a.name, a.type, a.closed],
+      );
+    for (const [i, { action, changes, undoes }] of steps.entries())
+      await client.query(
+        `insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence, undoes)
+         values ($1, $2, $3, $4, '{}', $5, $6, $7, $8)`,
+        [
+          uuid(100 + i),
+          plan,
+          action,
+          person,
+          JSON.stringify(changes),
+          at,
+          i + 1,
+          undoes === undefined ? null : uuid(100 + undoes),
+        ],
+      );
+    await apply(client, (f) => f >= "0021");
+    await client.exec("SET session_replication_role = origin");
+    const db = drizzle({ client });
+    let next = 9000;
+    const run = async (action: typeof undoOperation, target: number) => {
+      const operationId = uuid(++next);
+      const result = await applyAction(
+        db,
+        action,
+        undoStateLoader(() => new Date(at)),
+        {
+          operationId,
+          planId: plan,
+          actor: person,
+          input: { target: uuid(target), newIds: [], at },
+        },
+      );
+      return result.ok ? next : result.error.code;
+    };
+    const facts = () => loadPlanFacts(db, plan);
+    return { client, run, facts };
+  }
+
+  it("orders each section by name, then id, with no star", async () => {
+    const { facts } = await upgraded(
+      [
+        account(10, "beta"),
+        account(11, "Alpha", "savings"),
+        account(12, "Zed", "creditCard"),
+        account(13, "Amex", "lineOfCredit"),
+        account(14, "House", "mortgage"),
+        account(15, "Car", "otherAsset"),
+        account(17, "Old", "cash", true),
+        account(16, "Old", "cash", true),
+      ],
+      [],
+    );
+    const places = Object.fromEntries(
+      (await facts()).accountPlaces.map((p) => [p.accountId, [p.sortOrder, p.starOrder]]),
+    );
+    expect(places).toEqual({
+      [uuid(11)]: [0, null],
+      [uuid(10)]: [1, null],
+      [uuid(16)]: [2, null],
+      [uuid(17)]: [3, null],
+      [uuid(13)]: [0, null],
+      [uuid(12)]: [1, null],
+      [uuid(14)]: [0, null],
+      [uuid(15)]: [0, null],
+    });
+  });
+
+  it("undoes and redoes an account's creation from before, with its place", async () => {
+    const live = account(10, "beta");
+    const { run, facts } = await upgraded(
+      [account(11, "Alpha"), live],
+      [{ action: "createAccount", changes: [inserted(live)] }],
+    );
+    const before = await facts();
+    const undone = await run(undoOperation, 100);
+    expect((await facts()).accountPlaces.map((p) => p.accountId)).toEqual([uuid(11)]);
+    await run(redoOperation, Number(undone));
+    expect(await facts()).toEqual(before);
+  });
+
+  it("undoes a deletion from before, then the creation before it, and redoes both (R12)", async () => {
+    const gone = account(10, "beta");
+    const { run, facts } = await upgraded(
+      [],
+      [
+        { action: "createAccount", changes: [inserted(gone)] },
+        { action: "deleteAccount", changes: [deleted(gone)] },
+      ],
+    );
+    const back = await run(undoOperation, 101);
+    expect((await facts()).accountPlaces).toEqual([
+      { accountId: gone.id, planId: plan, sortOrder: 0, starOrder: null },
+    ]);
+    const none = await run(undoOperation, 100);
+    expect([(await facts()).accounts, (await facts()).accountPlaces]).toEqual([[], []]);
+    await run(redoOperation, Number(none));
+    expect(await run(redoOperation, Number(back))).toEqual(expect.any(Number));
+    expect([(await facts()).accounts, (await facts()).accountPlaces]).toEqual([[], []]);
+  });
+
+  it("redoes a deletion undone before, and leaves every other change as it was", async () => {
+    const live = account(10, "beta");
+    const renamed = { op: "update", type: "Account", row: live, prior: live };
+    const other = { op: "delete", type: "MonthNote", key: { month: "2026-12" } };
+    const { client, run, facts } = await upgraded(
+      [account(11, "Alpha"), live],
+      [
+        { action: "updateAccount", changes: [renamed, other] },
+        { action: "deleteAccount", changes: [deleted(live)] },
+        { action: "undoOperation", changes: [inserted(live)], undoes: 1 },
+        { action: "createPerson", changes: {} },
+      ],
+    );
+    const { rows } = await client.query<{ changes: unknown }>(
+      "select changes from operations order by sequence",
+    );
+    expect([rows[0]?.changes, rows[3]?.changes]).toEqual([[renamed, other], {}]);
+    expect(await run(redoOperation, 102)).toEqual(expect.any(Number));
+    expect((await facts()).accountPlaces.map((p) => p.accountId)).toEqual([uuid(11)]);
   });
 });

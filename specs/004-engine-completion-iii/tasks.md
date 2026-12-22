@@ -123,11 +123,11 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 
 **Goal**: order and stars. **Independent Test**: reorder and star, then read the lists.
 
-- [ ] T019 [US5] Add data-model.md `AccountPlace.accountId`, `AccountPlace.sortOrder` and `AccountPlace.starOrder` to `packages/domain/src/ontology/objects.ts` with its SQL migration, written by `createAccount` and removed by `deleteAccount` in `packages/domain/src/actions/accounts.ts`
+- [x] T019 [US5] Add data-model.md `AccountPlace.accountId`, `AccountPlace.sortOrder` and `AccountPlace.starOrder` to `packages/domain/src/ontology/objects.ts` with its SQL migration, written by `createAccount` and removed by `deleteAccount` in `packages/domain/src/actions/accounts.ts`
       Cases (`store/migrations.test.ts`, `domain/actions/account-order.test.ts`): FR-016's first order; an account created, and one deleted, before the upgrade undone and redone with its place, and one created and deleted before it taken back both steps (R12); US5-AS5 for a new account; every account of a built plan has one place
-- [ ] T020 [US5] Add `moveAccount`, `setAccountStar` and `moveStarredAccount` in `packages/domain/src/actions/account-order.ts`, close and reopen in `packages/domain/src/actions/accounts.ts`, and `accountSections` in `packages/domain/src/engine/accountSections.ts`
+- [x] T020 [US5] Add `moveAccount`, `setAccountStar` and `moveStarredAccount` in `packages/domain/src/actions/account-order.ts`, close and reopen in `packages/domain/src/actions/accounts.ts`, and `accountSections` in `packages/domain/src/engine/accountSections.ts`
       Cases (`domain/actions/account-order.test.ts`, `domain/engine/accountSections.test.ts`): US5-AS1 to AS5, the star shared by the plan (L-141); a move after itself, a closed account moved or starred, a starred move with either account not starred, refused; SC-004 round trips of each Action; EC: two offline moves of one section applied in turn, the later winning; starring twice records nothing; ties fall to the id; a rename undone after another member's move; a migration closing a starred card removes the star
-- [ ] T021 [US5] Carry places in `freshStart` in `packages/domain/src/actions/plan.ts`
+- [x] T021 [US5] Carry places in `freshStart` in `packages/domain/src/actions/plan.ts`
       Cases (`domain/actions/plan.test.ts`): FR-016 order and stars carried; the old plan unchanged
 - [ ] T022 [US5] Close US5 with review
 

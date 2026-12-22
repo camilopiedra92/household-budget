@@ -126,6 +126,7 @@ async function readFacts(db: Database | Transaction, planId: string): Promise<Pl
   return {
     plan,
     accounts: parseRows("Account", await rowsOf(db, "Account", planId)),
+    accountPlaces: parseRows("AccountPlace", await rowsOf(db, "AccountPlace", planId)),
     categoryGroups: parseRows("CategoryGroup", await rowsOf(db, "CategoryGroup", planId)),
     categories: parseRows("Category", await rowsOf(db, "Category", planId)),
     payees: parseRows("Payee", await rowsOf(db, "Payee", planId)),

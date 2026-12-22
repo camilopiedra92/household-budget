@@ -387,7 +387,7 @@ function idsInUse(state: PlanState): Set<string> {
  * Makes a Fresh Start (YNAB's [Plan Resets and Fresh Starts],
  * https://support.ynab.com/en_us/plan-resets-and-fresh-starts-HkXYR_c0q; register YR-76, Lab
  * L-116). A new plan, under the name given and today's month, carries the settings, the members,
- * every account (closed ones closed, notes and loan terms kept) with a 0.00 Starting Balance today,
+ * every account (closed ones closed, notes, loan terms, order and stars kept) with a 0.00 Starting Balance today,
  * cleared, for each open one; the groups and categories not deleted, hidden state and notes
  * included; targets; expected income; payees, a default learned from history
  * forgotten; renaming rules and schedules, a closed account's included; all under new ids. No other
@@ -522,6 +522,9 @@ export const freshStart = defineAction<PlanState, FreshStartInput>({
         .map((m) => ({ planId, personId: m.personId }))
         .map((row): FactChange => ({ op: "insert", type: "PlanMember", row })),
       ...accounts.map((row): FactChange => ({ op: "insert", type: "Account", row })),
+      ...state.accountPlaces
+        .map((p) => ({ ...p, accountId: to(p.accountId), planId }))
+        .map((row): FactChange => ({ op: "insert", type: "AccountPlace", row })),
       ...groups.map((row): FactChange => ({ op: "insert", type: "CategoryGroup", row })),
       ...categories.map((row): FactChange => ({ op: "insert", type: "Category", row })),
       ...payees.map((row): FactChange => ({ op: "insert", type: "Payee", row })),

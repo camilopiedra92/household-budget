@@ -6,6 +6,7 @@ export type PlanContents = Omit<PlanState, "today" | "actor">;
 
 const collections = {
   Account: "accounts",
+  AccountPlace: "accountPlaces",
   CategoryGroup: "categoryGroups",
   Category: "categories",
   Target: "targets",

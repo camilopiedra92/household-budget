@@ -340,6 +340,8 @@ export function factsFromSync(
     // A snooze changes only the apps' underfunded, which this check does not compare.
     targetSnoozes: [],
     expectedIncomes: [],
+    // No figure compared reads an account's place.
+    accountPlaces: [],
     scheduledTransactions: entities.be_scheduled_transactions.map((s) => {
       const frequency = frequencyOf.get(s.frequency);
       if (frequency === undefined) throw new Error(`unknown frequency ${s.frequency}`);

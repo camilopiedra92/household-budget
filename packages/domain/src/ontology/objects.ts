@@ -261,6 +261,22 @@ export const objectTypes = {
       unique: [{ fields: ["planId", "name"], when: { closed: [false] } }],
     },
   ),
+  /**
+   * Where an account stands among its section's, and among the starred when it is (feature 004,
+   * FR-014, FR-015; YR-93, L-141). A type of its own so that moving accounts changes no Account row,
+   * which an undo of a rename compares whole (research R6). A tie falls to the account's id.
+   */
+  AccountPlace: objectType(
+    "AccountPlace",
+    {
+      accountId: f.ref("Account"),
+      planId: f.ref("Plan"),
+      sortOrder: f.int(),
+      /** Only on an open cash or credit account: closing removes it. */
+      starOrder: optional(f.int()),
+    },
+    { key: ["accountId"] },
+  ),
   CategoryGroup: objectType("CategoryGroup", {
     id: f.id(),
     planId: f.ref("Plan"),
@@ -615,6 +631,8 @@ export type RowOf<N extends ObjectTypeName> = {
 export interface PlanFacts {
   readonly plan: RowOf<"Plan">;
   readonly accounts: readonly RowOf<"Account">[];
+  /** One for each account (data-model AccountPlace). */
+  readonly accountPlaces: readonly RowOf<"AccountPlace">[];
   readonly categoryGroups: readonly RowOf<"CategoryGroup">[];
   readonly categories: readonly RowOf<"Category">[];
   readonly payees: readonly RowOf<"Payee">[];
