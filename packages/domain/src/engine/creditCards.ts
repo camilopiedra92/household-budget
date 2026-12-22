@@ -2,7 +2,7 @@ import { allocate } from "../money/allocate.ts";
 import { add, neg, sub, sum, ZERO, type Money } from "../money/money.ts";
 import { creditAccountTypes, isOnBudget, type PlanFacts } from "../ontology/objects.ts";
 import { monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
-import type { CategoryFlow } from "./activity.ts";
+import { categoryFlows, type CategoryFlow } from "./activity.ts";
 import { byId } from "./entryOrder.ts";
 
 /**
@@ -325,5 +325,27 @@ function dayTotal(day: CardDay): Money {
       ...day.transfers.map((t) => t.amount),
     ],
     "card",
+  );
+}
+
+/**
+ * What a card charged in interest in a month, as a positive amount: its outflows in the Credit Card
+ * Interest category, split parts included and inflows ignored (feature 004, FR-022, research R11;
+ * register YR-97; https://support.ynab.com/en_us/credit-card-activity-an-overview-Sk2mLluA9).
+ */
+export function cardInterestCharges(facts: PlanFacts, accountId: string, month: YearMonth): Money {
+  const interest = facts.categories.find((c) => c.kind === "creditCardInterest")?.id;
+  const charges = categoryFlows(facts).filter(
+    (flow) =>
+      flow.categoryId === interest &&
+      flow.accountId === accountId &&
+      monthOf(flow.date) === month &&
+      flow.amount < 0,
+  );
+  return neg(
+    sum(
+      charges.map((flow) => flow.amount),
+      "interest charges",
+    ),
   );
 }

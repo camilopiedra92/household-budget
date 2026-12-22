@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isoDate } from "../time/time.ts";
+import { isoDate, yearMonth } from "../time/time.ts";
+import { cardInterestCharges } from "./creditCards.ts";
 import { planFacts, type FactsBuilder } from "./facts-builder.ts";
 import { monthFigures } from "./monthFigures.ts";
 
@@ -865,4 +866,33 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect([r.paymentActivity("A"), r.paymentAvailable("A")]).toEqual([0, 0]);
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([15_000, 15_000]);
   });
+});
+
+it("adds up a card's interest charges of the month, split parts included and inflows ignored (feature 004, US7-AS4, YR-97)", () => {
+  const built = planFacts("2026-11")
+    .account("card", "creditCard")
+    .account("other", "creditCard")
+    .account("idle", "creditCard")
+    .categoryNamed("interest")
+    .categoryNamed("food")
+    .transaction("card", "2026-12-03", -10_000, "interest")
+    .transaction("card", "2026-12-04", -25_000, null, { id: "s" })
+    .split("s", [
+      { amount: -5_000, category: "interest" },
+      { amount: -20_000, category: "food" },
+    ])
+    .transaction("card", "2026-12-05", 3_000, "interest")
+    .transaction("card", "2026-11-30", -7_000, "interest")
+    .transaction("other", "2026-12-03", -9_000, "interest")
+    .build();
+  const facts = {
+    ...built,
+    categories: built.categories.map((c) =>
+      c.id === "interest" ? { ...c, kind: "creditCardInterest" as const } : c,
+    ),
+  };
+  const charges = (account: string) => cardInterestCharges(facts, account, yearMonth("2026-12"));
+  expect([charges("card"), charges("other"), charges("idle")]).toEqual([15_000, 9_000, 0]);
+  // A plan whose cards never charged any has no such category.
+  expect(cardInterestCharges(built, "card", yearMonth("2026-12"))).toBe(0);
 });
