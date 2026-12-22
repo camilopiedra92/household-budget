@@ -11,7 +11,7 @@ export interface CostToBeMe {
   readonly total: Money;
   /** Next month's total, given only when it is higher than this month's. */
   readonly nextMonth: { readonly month: YearMonth; readonly total: Money } | null;
-  /** The household's expected income for the month, if recorded; never in Ready to Assign. */
+  /** The household's expected income, one for every month (YR-87), if recorded; never in Ready to Assign. */
   readonly expectedIncome: Money | null;
 }
 
@@ -59,11 +59,10 @@ export function costToBeMe(facts: PlanFacts, today: IsoDate): CostToBeMe {
   const next = addMonths(month, 1);
   const total = totalOf(facts, today, month);
   const nextTotal = totalOf(facts, today, next);
-  const income = facts.expectedIncomes.find((e) => e.month === month);
   return {
     month,
     total,
     nextMonth: nextTotal > total ? { month: next, total: nextTotal } : null,
-    expectedIncome: income?.amount ?? null,
+    expectedIncome: facts.expectedIncomes[0]?.amount ?? null,
   };
 }

@@ -94,10 +94,10 @@ describe("Object Types (data-model.md)", () => {
     expect(accepts("ExpectedIncome", "amount", -1)).toBe(false);
   });
 
-  it("keys a target by its category, a snooze by category and month, expected income by plan and month", () => {
+  it("keys a target by its category, a snooze by category and month, expected income by plan", () => {
     expect(objectTypes.Target.key).toEqual(["categoryId"]);
     expect(objectTypes.TargetSnooze.key).toEqual(["categoryId", "month"]);
-    expect(objectTypes.ExpectedIncome.key).toEqual(["planId", "month"]);
+    expect(objectTypes.ExpectedIncome.key).toEqual(["planId"]);
   });
 
   it("ScheduledTransaction.frequency accepts exactly YNAB's 13 frequencies", () => {

@@ -471,7 +471,6 @@ export const freshStart = defineAction<PlanState, FreshStartInput>({
         .map((t) => ({ ...t, categoryId: to(t.categoryId), planId }))
         .map((row): FactChange => ({ op: "insert", type: "Target", row })),
       ...state.expectedIncomes
-        .filter((e) => e.month >= thisMonth)
         .map((e) => ({ ...e, planId }))
         .map((row): FactChange => ({ op: "insert", type: "ExpectedIncome", row })),
       ...state.scheduledTransactions

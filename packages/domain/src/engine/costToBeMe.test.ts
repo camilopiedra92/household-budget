@@ -107,18 +107,18 @@ describe("the month's total of targets, YNAB's Cost to Be Me (T015, FR-011, rese
     expect(costToBeMe(same, today).nextMonth).toBeNull();
   });
 
-  it("reports the month's expected income, which never enters Ready to Assign", () => {
+  it("reports the plan's expected income in every month, and never in Ready to Assign (feature 004, US2-AS1, L-136)", () => {
     const built = base()
       .account("checking", "checking")
       .transaction("checking", "2026-12-01", 1_000_000, "rta")
       .build();
     const facts: PlanFacts = {
       ...built,
-      expectedIncomes: [
-        { planId: "plan", month: yearMonth("2026-12"), amount: 3_000_000 as never },
-      ],
+      expectedIncomes: [{ planId: "plan", amount: 3_000_000 as never }],
     };
-    expect(costToBeMe(facts, today).expectedIncome).toBe(3_000_000);
+    // Entered in December, still there in January and a year on.
+    for (const day of ["2026-12-12", "2027-01-01", "2027-12-31"])
+      expect(costToBeMe(facts, isoDate(day)).expectedIncome, day).toBe(3_000_000);
     expect(costToBeMe(built, today).expectedIncome).toBeNull();
     const ready = (f: PlanFacts) =>
       monthFigures(f, today).months.find((m) => m.month === "2026-12")?.readyToAssign;

@@ -338,9 +338,10 @@ export const objectTypes = {
   ),
   ExpectedIncome: objectType(
     "ExpectedIncome",
-    // Never enters Ready to Assign (FR-011, research R4).
-    { planId: f.ref("Plan"), month: f.month(), amount: f.nonNegativeMoney() },
-    { key: ["planId", "month"] },
+    // One figure for the plan, whatever the month (feature 004, FR-007; YR-87, Lab L-136), which
+    // never enters Ready to Assign (FR-011, research R4).
+    { planId: f.ref("Plan"), amount: f.nonNegativeMoney() },
+    { key: ["planId"] },
   ),
   Payee: objectType(
     "Payee",

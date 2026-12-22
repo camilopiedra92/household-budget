@@ -1,8 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { schemaOf } from "@ynab-v2/domain";
+import { schemaOf, undoOperation } from "@ynab-v2/domain";
+import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
+import { applyAction } from "./apply.ts";
+import { loadPlanFacts, undoStateLoader } from "./load.ts";
 
 const folder = path.join(import.meta.dirname, "..", "drizzle");
 const files = readdirSync(folder)
@@ -262,5 +265,168 @@ describe("0018: one live category for each loan (data-model Category.linkedAccou
       "select linked_account_id as linked from categories",
     );
     expect(rows.map((r) => r.linked)).toEqual([uuid(2), uuid(2), uuid(2)]);
+  });
+});
+
+describe("0019: one expected income for each plan (feature 004, US2-AS3, research R12)", () => {
+  const person = uuid(9);
+  const at = "2026-12-20T10:00:00.000Z";
+  const row = (plan: number, month: string, amount: number) => ({
+    planId: uuid(plan),
+    month,
+    amount,
+  });
+  type Change = Record<string, unknown>;
+  const set = (plan: number, month: string, amount: number): Change => ({
+    op: "insert",
+    type: "ExpectedIncome",
+    row: row(plan, month, amount),
+  });
+  const change = (plan: number, month: string, from: number, to: number): Change => ({
+    op: "update",
+    type: "ExpectedIncome",
+    row: row(plan, month, to),
+    prior: row(plan, month, from),
+  });
+  const clear = (plan: number, month: string, amount: number): Change => ({
+    op: "delete",
+    type: "ExpectedIncome",
+    key: { planId: uuid(plan), month },
+    prior: row(plan, month, amount),
+  });
+
+  /** A database upgraded from 0018 with each plan's stored figures and its recorded steps. */
+  async function upgraded(plans: Record<number, { rows: [string, number][]; steps: Change[] }>) {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0019");
+    await client.exec("SET session_replication_role = replica");
+    for (const [n, { rows, steps }] of Object.entries(plans)) {
+      await client.query(
+        `insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+         values ($1, 'Home', $2, 'COP', 2, $3, 'DD/MM/YYYY', '{}', 'UTC', '2026-01', '2026-12')`,
+        [
+          uuid(Number(n)),
+          person,
+          JSON.stringify({
+            isoCode: "COP",
+            decimalSeparator: ",",
+            groupSeparator: ".",
+            currencySymbol: "$",
+            symbolFirst: true,
+            displaySymbol: true,
+          }),
+        ],
+      );
+      for (const [month, amount] of rows)
+        await client.query(`insert into expected_incomes values ($1, $2, $3)`, [
+          uuid(Number(n)),
+          month,
+          amount,
+        ]);
+      for (const [i, step] of steps.entries())
+        await client.query(
+          `insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence)
+           values ($1, $2, 'setExpectedIncome', $3, '{}', $4, $5, $6)`,
+          [uuid(Number(n) * 100 + i), uuid(Number(n)), person, JSON.stringify([step]), at, i + 1],
+        );
+    }
+    await apply(client, (f) => f >= "0019");
+    await client.exec("SET session_replication_role = origin");
+    const db = drizzle({ client });
+    let next = 9000;
+    const undo = async (plan: number, step: number) => {
+      const result = await applyAction(
+        db,
+        undoOperation,
+        undoStateLoader(() => new Date(at)),
+        {
+          operationId: uuid(++next),
+          planId: uuid(plan),
+          actor: person,
+          input: { target: uuid(plan * 100 + step), newIds: [], at },
+        },
+      );
+      return result.ok ? "applied" : result.error.code;
+    };
+    const incomeOf = async (plan: number) =>
+      (await loadPlanFacts(db, uuid(plan))).expectedIncomes.map((e) => Number(e.amount));
+    return { client, undo, incomeOf };
+  }
+
+  it("keeps the latest month's figure, a future one included, and leaves other plans theirs", async () => {
+    const { incomeOf } = await upgraded({
+      1: {
+        rows: [
+          ["2026-12", 5_000],
+          ["2027-03", 7_000],
+          ["2025-01", 9_000],
+        ],
+        steps: [],
+      },
+      2: { rows: [["2026-11", 4_000]], steps: [] },
+      3: { rows: [], steps: [] },
+    });
+    expect([await incomeOf(1), await incomeOf(2), await incomeOf(3)]).toEqual([
+      [7_000],
+      [4_000],
+      [],
+    ]);
+  });
+
+  it("undoes the kept month's steps, and refuses another month's", async () => {
+    const { undo, incomeOf } = await upgraded({
+      1: {
+        rows: [
+          ["2026-11", 7_000],
+          ["2026-12", 6_000],
+        ],
+        steps: [
+          set(1, "2026-11", 7_000),
+          set(1, "2026-12", 5_000),
+          change(1, "2026-12", 5_000, 6_000),
+        ],
+      },
+    });
+    expect(await undo(1, 0)).toBe("undo.changed");
+    expect(await undo(1, 2)).toBe("applied");
+    expect(await incomeOf(1)).toEqual([5_000]);
+    expect(await undo(1, 1)).toBe("applied");
+    expect(await incomeOf(1)).toEqual([]);
+  });
+
+  it("undoes the clearing of another month only while the plan has no figure", async () => {
+    const { undo, incomeOf } = await upgraded({
+      1: { rows: [["2026-12", 5_000]], steps: [clear(1, "2026-11", 4_000)] },
+      2: { rows: [], steps: [clear(2, "2026-11", 4_000)] },
+    });
+    expect(await undo(1, 0)).toBe("undo.changed");
+    expect(await incomeOf(1)).toEqual([5_000]);
+    expect(await undo(2, 0)).toBe("applied");
+    expect(await incomeOf(2)).toEqual([4_000]);
+  });
+
+  it("removes the month from the kept month's rows alone, and leaves every other change", async () => {
+    const other = { op: "update", type: "MonthNote", row: { month: "2026-12" } };
+    const { client } = await upgraded({
+      1: {
+        rows: [["2026-12", 6_000]],
+        steps: [
+          set(1, "2026-11", 1_000),
+          change(1, "2026-12", 5_000, 6_000),
+          clear(1, "2026-12", 6_000),
+          other,
+        ],
+      },
+    });
+    const { rows } = await client.query<{ changes: unknown }>(
+      "select changes from operations order by sequence",
+    );
+    const bare = (amount: number) => ({ planId: uuid(1), amount });
+    expect(rows.map((r) => r.changes)).toEqual([
+      [set(1, "2026-11", 1_000)],
+      [{ op: "update", type: "ExpectedIncome", row: bare(6_000), prior: bare(5_000) }],
+      [{ op: "delete", type: "ExpectedIncome", key: { planId: uuid(1) }, prior: bare(6_000) }],
+      [other],
+    ]);
   });
 });

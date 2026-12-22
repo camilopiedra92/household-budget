@@ -790,7 +790,10 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
   step(snoozeTarget, { categoryId: fun, month, snoozed: true, snoozedAt: at });
   step(snoozeTarget, { categoryId: fun, month, snoozed: false });
   step(removeTarget, { categoryId: fun });
-  step(setExpectedIncome, { month, amount: amount() });
+  // Set, changed, and cleared.
+  step(setExpectedIncome, { amount: 1_000_000 });
+  step(setExpectedIncome, { amount: 2_000_000 });
+  step(setExpectedIncome, { amount: 0 });
   step(setTarget, { categoryId: saving, kind: "monthlySavings", amount: amount(), month });
   step(applyAutoAssign, {
     month,

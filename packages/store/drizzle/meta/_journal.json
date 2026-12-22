@@ -134,6 +134,13 @@
       "when": 1797946830426,
       "tag": "0018_one_category_per_loan",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797947826987,
+      "tag": "0019_one_expected_income",
+      "breakpoints": true
     }
   ]
 }

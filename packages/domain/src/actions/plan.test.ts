@@ -281,8 +281,7 @@ describe("freshStart (US7, R11, YR-76, L-116)", () => {
       categorization: "chosen",
       categoryId: food,
     });
-    state = run(state, setExpectedIncome, { month: "2027-01", amount: 900_000 });
-    state = run(state, setExpectedIncome, { month: "2026-11", amount: 1_000 });
+    state = run(state, setExpectedIncome, { amount: 900_000 });
     state = run(state, setMonthNote, { month: "2026-12", note: "Trip" });
     state = run(state, addMember, { personId: member });
     state = run(state, createCategoryGroup, { groupId: uuid(231), name: "Trips" });
@@ -362,9 +361,7 @@ describe("freshStart (US7, R11, YR-76, L-116)", () => {
     expect(inserted(changes, "PayeeRenameRule")).toEqual([
       expect.objectContaining({ payeeId: freshId(state, shop), operand: "CORNER" }),
     ]);
-    expect(inserted(changes, "ExpectedIncome")).toEqual([
-      expect.objectContaining({ month: "2027-01", amount: 900_000 }),
-    ]);
+    expect(inserted(changes, "ExpectedIncome")).toEqual([{ planId: uuid(4999), amount: 900_000 }]);
     expect(inserted(changes, "PlanMember")).toEqual([{ planId: uuid(4999), personId: member }]);
     for (const left of ["Assignment", "MoneyMovement", "MonthNote", "TargetSnooze"] as const) {
       expect(inserted(changes, left)).toEqual([]);
