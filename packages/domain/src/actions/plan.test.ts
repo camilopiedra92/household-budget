@@ -3,9 +3,10 @@ import { runAction } from "./define.ts";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import * as domain from "../index.ts";
-import type { PlanState } from "../ontology/objects.ts";
+import { movablePresets, type PlanState } from "../ontology/objects.ts";
 import { closeAccount, createAccount, updateAccount } from "./accounts.ts";
 import { setAccountStar } from "./account-order.ts";
+import { createSavedView, moveView } from "./saved-views.ts";
 import { applyChanges } from "./apply-changes.ts";
 import {
   createCategory,
@@ -259,6 +260,20 @@ describe("freshStart (US7, R11, YR-76, L-116)", () => {
       ),
     };
     state = run(state, setAccountStar, { accountId: card, starred: true });
+    state = {
+      ...state,
+      presetViewPlaces: movablePresets.map((preset, n) => ({
+        planId: state.plan.id,
+        preset,
+        sortOrder: 3 - n,
+      })),
+    };
+    state = run(state, createSavedView, {
+      viewId: uuid(270),
+      name: "Bills",
+      categoryIds: [food, uuid(210)],
+    });
+    state = run(state, moveView, { view: uuid(270), after: "snoozed" });
     state = run(state, setAccountStar, { accountId: checking, starred: true });
     state = run(state, reconcileAccount, {
       accountId: checking,
@@ -359,6 +374,27 @@ describe("freshStart (US7, R11, YR-76, L-116)", () => {
     );
     expect(state.accountPlaces.filter((p) => p.starOrder !== null)).toHaveLength(2);
     expect(changes.filter((c) => c.type === "AccountPlace" && c.op !== "insert")).toEqual([]);
+    // Its views hold the new plan's categories, in the one order (FR-020).
+    expect(inserted(changes, "SavedView")).toEqual([
+      {
+        id: freshId(state, uuid(270)),
+        planId: uuid(4999),
+        name: "Bills",
+        nameKey: "bills",
+        sortOrder: 1,
+      },
+    ]);
+    expect(inserted(changes, "SavedViewCategory")).toEqual(
+      [food, uuid(210)].map((id) => ({
+        viewId: freshId(state, uuid(270)),
+        categoryId: freshId(state, id),
+        planId: uuid(4999),
+      })),
+    );
+    expect(inserted(changes, "PresetViewPlace")).toEqual(
+      state.presetViewPlaces.map((p) => ({ ...p, planId: uuid(4999) })),
+    );
+    expect(state.presetViewPlaces.map((p) => p.sortOrder).sort()).toEqual([0, 2, 3, 4]);
     // Nothing is reconciled in the new plan yet.
     expect(state.accounts.some((a) => a.lastReconciledAt !== null)).toBe(true);
     expect(Object.values(accounts).map((a) => a["lastReconciledAt"])).not.toContainEqual(
@@ -479,6 +515,13 @@ describe("freshStart (US7, R11, YR-76, L-116)", () => {
     expect(runAction(freshStart, state, { ...full, newPlanId: checking })).toMatchObject({
       ok: false,
       error: { code: "id.taken" },
+    });
+    // A view is one of the rows it names (feature 004, FR-020).
+    const noView = Object.fromEntries(Object.entries(full.ids).filter(([k]) => k !== uuid(270)));
+    expect(Object.keys(noView)).toHaveLength(Object.keys(full.ids).length - 1);
+    expect(runAction(freshStart, state, { ...full, ids: noView })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
     });
     const repeated = { ...full.ids, [first ?? ""]: full.newPlanId };
     expect(runAction(freshStart, state, { ...full, ids: repeated })).toMatchObject({

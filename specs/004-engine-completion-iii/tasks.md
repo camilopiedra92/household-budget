@@ -146,7 +146,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 - [x] T025 [US6] Add `moveView` in `packages/domain/src/actions/saved-views.ts`, and `viewOrder` and `savedViewCategories` in `packages/domain/src/engine/views.ts`
       Cases (`domain/actions/saved-views.test.ts`, `domain/engine/views.test.ts`): US6-AS6; US6-AS2 for a saved view; ties; All, Overspent and itself refused; SC-004 round trip; EC: two offline edits of the order, and of one view, applied in turn, the later winning
       Cases (`store/actions.integration.test.ts`): EC: both edits of the order in the log, for accounts and for views
-- [ ] T026 [US6] Remove a deleted category from its views in `packages/domain/src/actions/categories.ts` and `packages/domain/src/actions/accounts.ts`, and carry views and preset places in `freshStart` in `packages/domain/src/actions/plan.ts`
+- [x] T026 [US6] Remove a deleted category from its views in `packages/domain/src/actions/categories.ts` and `packages/domain/src/actions/accounts.ts`, and carry views and preset places in `freshStart` in `packages/domain/src/actions/plan.ts`
       Cases (`domain/actions/categories.test.ts`, `accounts.test.ts`, `plan.test.ts`): US6-AS7 by a person and by a migration; a card deleted whose payment category is in a view; undo of each; undo refused once the view is gone (R7); FR-020 with the new plan's categories and the shared order of saved and preset views kept, and an id missing for a view refused
 - [ ] T027 [US6] Close US6 with review
 

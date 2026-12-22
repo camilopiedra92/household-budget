@@ -348,7 +348,7 @@ type FreshStartInput = z.infer<typeof freshStartInput>;
 /**
  * What a Fresh Start needs a new id for: every row it carries that has an id of its own
  * (accounts, groups and categories not deleted, payees, renaming rules, schedules and their
- * parts), and the open accounts, each of which gets a Starting Balance.
+ * parts, saved views), and the open accounts, each of which gets a Starting Balance.
  */
 export function freshStartCarries(state: PlanState): {
   readonly rows: readonly string[];
@@ -365,6 +365,7 @@ export function freshStartCarries(state: PlanState): {
       ...state.payeeRenameRules.map((r) => r.id),
       ...state.scheduledTransactions.map((s) => s.id),
       ...state.scheduledSubtransactions.map((s) => s.id),
+      ...state.savedViews.map((v) => v.id),
     ],
     openAccounts: state.accounts.filter((a) => !a.closed).map((a) => a.id),
   };
@@ -390,6 +391,7 @@ function idsInUse(state: PlanState): Set<string> {
     state.moneyMovements,
     state.moneyMovementGroups,
     state.matchedPartners,
+    state.savedViews,
   ];
   return new Set([state.plan.id, ...rows.flat().map((r) => r.id)]);
 }
@@ -400,7 +402,7 @@ function idsInUse(state: PlanState): Set<string> {
  * L-116). A new plan, under the name given and today's month, carries the settings, the members,
  * every account (closed ones closed, notes, loan terms, order and stars kept) with a 0.00 Starting Balance today,
  * cleared, for each open one; the groups and categories not deleted, hidden state and notes
- * included; targets; expected income; payees, a default learned from history
+ * included; saved views and the order of all views; targets; expected income; payees, a default learned from history
  * forgotten; renaming rules and schedules, a closed account's included; all under new ids. No other
  * transaction, assignment, movement, month note or snooze. This plan keeps its id as
  * "<name> (Archived on YYYY-MM-DD)". Only the owner makes one: YNAB's client offers it only with
@@ -538,6 +540,15 @@ export const freshStart = defineAction<PlanState, FreshStartInput>({
         .map((row): FactChange => ({ op: "insert", type: "AccountPlace", row })),
       ...groups.map((row): FactChange => ({ op: "insert", type: "CategoryGroup", row })),
       ...categories.map((row): FactChange => ({ op: "insert", type: "Category", row })),
+      ...state.savedViews
+        .map((v) => ({ ...v, id: to(v.id), planId }))
+        .map((row): FactChange => ({ op: "insert", type: "SavedView", row })),
+      ...state.savedViewCategories
+        .map((c) => ({ viewId: to(c.viewId), categoryId: to(c.categoryId), planId }))
+        .map((row): FactChange => ({ op: "insert", type: "SavedViewCategory", row })),
+      ...state.presetViewPlaces
+        .map((p) => ({ ...p, planId }))
+        .map((row): FactChange => ({ op: "insert", type: "PresetViewPlace", row })),
       ...payees.map((row): FactChange => ({ op: "insert", type: "Payee", row })),
       ...newPayee,
       ...state.payeeRenameRules

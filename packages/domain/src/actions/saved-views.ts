@@ -64,6 +64,12 @@ const releasing = (viewId: string, ids: readonly string[]): FactChange[] =>
 const nameInput = z.string().trim().min(1).max(50);
 const categoriesInput = z.array(f.id().schema);
 
+/** Takes a category out of every view, before it is deleted (US6-AS7). Hiding it does not. */
+export const leavingViews = (state: PlanState, categoryId: string): FactChange[] =>
+  state.savedViewCategories
+    .filter((c) => c.categoryId === categoryId)
+    .flatMap((c) => releasing(c.viewId, [categoryId]));
+
 const createInput = z.object({
   viewId: f.id().schema,
   name: nameInput,

@@ -3,7 +3,10 @@ import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import { viewOrder } from "../engine/views.ts";
 import type { PlanState } from "../ontology/objects.ts";
+import { createAccount, deleteAccount } from "./accounts.ts";
+import { migrationActor } from "./actor.ts";
 import { applyChanges, rowAt } from "./apply-changes.ts";
+import { deleteCategory } from "./categories.ts";
 import { runAction, type Action } from "./define.ts";
 import { createPlan } from "./plan.ts";
 import { createSavedView, deleteSavedView, moveView, updateSavedView } from "./saved-views.ts";
@@ -235,26 +238,78 @@ describe("the order of views (feature 004, US6-AS6, FR-018; L-150)", () => {
   });
 });
 
+/** A step, and its operation as the store records it. */
+function recorded<I>(before: PlanState, action: Action<PlanState, I>, input: unknown) {
+  const result = runAction(action, before, input);
+  if (!result.ok) throw new Error(`${action.name}: ${result.error.message}`);
+  const operation = {
+    id: uuid(900),
+    action: action.name,
+    actor: before.actor,
+    groupId: null,
+    undoes: null,
+    changes: result.changes.map((c): RecordedChange => {
+      const prior =
+        c.op === "insert" ? undefined : rowAt(before, c.type, c.op === "delete" ? c.key : c.row);
+      return prior === undefined ? c : { ...c, prior };
+    }),
+  };
+  return { after: applyChanges(before, result.changes), history: [operation] };
+}
+const undo = (state: PlanState, history: UndoState["history"]) =>
+  runAction(undoOperation, { ...state, history }, { target: uuid(900), at });
+
+describe("a category that leaves its views (feature 004, US6-AS7, research R7)", () => {
+  const two = () => saved(saved(plan(), 10, "Bills", [food, rent]), 11, "Fun", [food]);
+
+  it("goes from every view when deleted, by a person or a migration, and comes back on undo", () => {
+    for (const actor of ["person-1", migrationActor("person-1")]) {
+      const before = { ...two(), actor };
+      const { after, history } = recorded(before, deleteCategory, {
+        categoryId: food,
+        movementIds: [],
+        movedAt: at,
+      });
+      expect([held(after, 10), held(after, 11), after.savedViews.length]).toEqual([[rent], [], 2]);
+      if (actor !== "person-1") continue;
+      const undone = undo(after, history);
+      if (!undone.ok) throw new Error(undone.error.message);
+      const back = applyChanges(after, undone.changes);
+      expect([held(back, 10), held(back, 11)]).toEqual([[food, rent].sort(), [food]]);
+    }
+  });
+
+  it("stays deleted while a view it was in is gone", () => {
+    const { after, history } = recorded(two(), deleteCategory, {
+      categoryId: food,
+      movementIds: [],
+      movedAt: at,
+    });
+    const gone = step(after, deleteSavedView, { viewId: uuid(11) });
+    expect(undo(gone, history)).toMatchObject({ ok: false, error: { code: "undo.changed" } });
+  });
+
+  it("goes with its card, and comes back with it", () => {
+    const cardAccount = uuid(30);
+    const opened = step(plan(), createAccount, {
+      accountId: cardAccount,
+      name: "Visa",
+      type: "creditCard",
+      transferPayeeId: uuid(31),
+      paymentCategoryId: uuid(32),
+      paymentGroupId: uuid(33),
+    });
+    const before = saved(opened, 10, "Bills", [uuid(32), rent]);
+    const { after, history } = recorded(before, deleteAccount, { accountId: cardAccount });
+    expect(held(after, 10)).toEqual([rent]);
+    const undone = undo(after, history);
+    if (!undone.ok) throw new Error(undone.error.message);
+    expect(held(applyChanges(after, undone.changes), 10)).toEqual([rent, uuid(32)].sort());
+  });
+});
+
 describe("undoing a view's deletion (research R7)", () => {
-  /** The first view's deletion, as the store records it. */
-  function deletion(before: PlanState) {
-    const result = runAction(deleteSavedView, before, { viewId: uuid(100) });
-    if (!result.ok) throw new Error(result.error.message);
-    const operation = {
-      id: uuid(900),
-      action: "deleteSavedView",
-      actor: before.actor,
-      groupId: null,
-      undoes: null,
-      changes: result.changes.map((c): RecordedChange => {
-        const prior = c.op === "delete" ? rowAt(before, c.type, c.key) : undefined;
-        return prior === undefined ? c : { ...c, prior };
-      }),
-    };
-    return { after: applyChanges(before, result.changes), history: [operation] };
-  }
-  const undo = (state: PlanState, history: UndoState["history"]) =>
-    runAction(undoOperation, { ...state, history }, { target: uuid(900), at });
+  const deletion = (before: PlanState) => recorded(before, deleteSavedView, { viewId: uuid(100) });
 
   it("brings it back whole with 12 others, a 13th, and none is created until there is room", () => {
     const before = withViews(12);

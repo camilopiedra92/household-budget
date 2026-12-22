@@ -593,6 +593,7 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
   step(updateCategory, { categoryId: rent, note: memo(), sortOrder: 3 });
   // Two views: one renamed and given other categories, one deleted.
   step(createSavedView, { viewId: id(180), name: `${word()} Fixed`, categoryIds: [rent, fun] });
+  step(createSavedView, { viewId: id(182), name: `${word()} Later`, categoryIds: [gone, rent] });
   step(createSavedView, { viewId: id(181), name: `${word()} Treats`, categoryIds: [fun] });
   step(updateSavedView, {
     viewId: id(180),

@@ -17,6 +17,7 @@ import { defineAction, type Action, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { newPlace, reopenedPlace, unstarred } from "./account-order.ts";
 import { checkRef } from "./refs.ts";
+import { leavingViews } from "./saved-views.ts";
 import { checkAmount, transactionChanges, transactionEdit } from "./transactions.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { pairLoanCategory, unpairing } from "./loan-pairing.ts";
@@ -441,6 +442,7 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
           changes.push({ op: "delete", type: "MoneyMovement", key: { id: m.id } });
         }
       }
+      changes.push(...leavingViews(state, payment.id));
       changes.push({ op: "delete", type: "Category", key: { id: payment.id } });
     }
     changes.push(...unpairing(state, id));

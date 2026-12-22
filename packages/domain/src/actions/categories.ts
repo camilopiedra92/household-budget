@@ -5,6 +5,7 @@ import type { PlanState } from "../ontology/objects.ts";
 import { isMigration } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import { checkRef } from "./refs.ts";
+import { leavingViews } from "./saved-views.ts";
 
 /** Groups that are not tombstones: a deleted group is answered as a missing one. */
 const liveGroups = (state: PlanState) => state.categoryGroups.filter((g) => !g.deleted);
@@ -353,8 +354,9 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
     const defaults: FactChange[] = state.payees
       .filter((p) => p.defaultCategoryId === id)
       .map((p) => ({ op: "update", type: "Payee", row: { ...p, defaultCategoryId: target } }));
-    if (isMigration(state.actor)) return [tombstone, ...defaults];
-    const changes: FactChange[] = [...defaults];
+    const views = leavingViews(state, id);
+    if (isMigration(state.actor)) return [...views, tombstone, ...defaults];
+    const changes: FactChange[] = [...views, ...defaults];
     // A match's import keeps its category for an unmatch to re-create; it follows the
     // transactions to the replacement, or to none (branch review F2). The migration keeps YNAB's.
     for (const p of state.matchedPartners) {
