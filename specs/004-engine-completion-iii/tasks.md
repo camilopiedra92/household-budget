@@ -174,8 +174,10 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
       Cases: five presets on the 6,000-transaction plan in under 1.1 s
 - [x] T032 Add the cutover checklist's lines (R13) in `packages/ynab-migration/src/cli.ts`
       Cases (`migration/cli.test.ts`): the checklist names loans, expected income, accounts and views
-- [ ] T033 Migrate and reconcile both real plans on a copy of the local database, and validate `specs/004-engine-completion-iii/quickstart.md` end to end, correcting what a run contradicts
+- [x] T033 Migrate and reconcile both real plans on a copy of the local database, and validate `specs/004-engine-completion-iii/quickstart.md` end to end, correcting what a run contradicts
       Cases: SC-002 0 differences and 0 changes on the second run; SC-006 on that copy
+- [x] T036 Fund a category's card purchases by date instead of in proportion, in `packages/domain/src/engine/creditCards.ts`: a bug of feature 001 that T033 found in the active real plan (SC-002, YR-4)
+      Cases (`domain/engine/creditCards.test.ts`): Lab L-154 to L-173
 - [x] T034 Write `docs/decisions/0011-engine-completion-iii-before-the-app.md` (MADR) superseding 0009's feature table and placing each rule of the 2026-12-22 review (R14, SC-008), with why new plan data gets types of its own (R6, R12), and link it from `CLAUDE.md`
 - [ ] T035 Close the feature
 

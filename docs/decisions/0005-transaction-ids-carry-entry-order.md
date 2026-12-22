@@ -38,6 +38,10 @@ each turned a test red (2026-12-12).
   give a stable order, but not YNAB's.
 - Two devices entering equal outflows offline on one card and date are ordered by their
   clocks. YNAB's own behaviour for that case was not observed.
-- For migrated history, ties follow YNAB's ids rather than YNAB's entry order. Tie order moves
+- 2026-12-22 (feature 004): the same order by id now also breaks ties between equal purchases a category
+  cannot fund in full, and there YNAB follows its own ids, not entry (register YR-4, L-160). That tie moves
+  money between two cards' payment categories, so keeping YNAB's ids in a migration matters.
+- For migrated history, ties follow YNAB's ids rather than YNAB's entry order. Among one card's outflows,
+  tie order moves
   only the per-category cash/credit split, which YNAB's export does not hold: the
   reconciliation (0 differences on both real plans after this change) cannot confirm it.

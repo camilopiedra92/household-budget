@@ -1,4 +1,3 @@
-import { allocate } from "../money/allocate.ts";
 import { add, neg, sub, sum, ZERO, type Money } from "../money/money.ts";
 import { creditAccountTypes, isOnBudget, type PlanFacts } from "../ontology/objects.ts";
 import { monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
@@ -42,13 +41,19 @@ interface Outflow {
 interface CardDay {
   readonly date: IsoDate;
   readonly outflows: Outflow[];
-  readonly inflows: Money[];
+  readonly inflows: { readonly categoryId: string; readonly amount: Money }[];
   readonly readyToAssign: Money[];
   readonly transfers: { readonly amount: Money; readonly other: string }[];
 }
 
 const positive = (m: Money): Money => (m > 0 ? m : ZERO);
 const min = (a: Money, b: Money): Money => (a < b ? a : b);
+
+/** A date's outflows largest first, equal ones by transaction then part id (YR-35, YR-4). */
+const byLargest = (a: Outflow, b: Outflow): number =>
+  (a.amount === b.amount ? 0 : a.amount > b.amount ? -1 : 1) ||
+  byId(a.transactionId, b.transactionId) ||
+  byId(a.pieceId, b.pieceId);
 
 export class CardLedger {
   private readonly days = new Map<string, CardDay[]>();
@@ -95,7 +100,8 @@ export class CardLedger {
           transactionId: flow.transactionId,
           pieceId: flow.pieceId,
         });
-      } else if (flow.amount > 0) day.inflows.push(flow.amount);
+      } else if (flow.amount > 0)
+        day.inflows.push({ categoryId: flow.categoryId, amount: flow.amount });
     }
     // A categorised transfer (to a tracking or loan account) is already a flow. A split part
     // that is a transfer counts as the whole transfer it would be (YR-10, Lab L-50, L-51);
@@ -161,7 +167,10 @@ export class CardLedger {
         );
         const parts = day.outflows.map((o) => unfunded.get(o) ?? ZERO);
         const unfundedOut = sum(parts, `card ${card}`);
-        const inflow = sum(day.inflows, `card ${card}`);
+        const inflow = sum(
+          day.inflows.map((i) => i.amount),
+          `card ${card}`,
+        );
         // The date's outflows first make debt beyond the card's opening balance; unfunded
         // spending takes it first and the funded rest moves (L-24 to L-27). Then the date's
         // inflows pay the debt down, and the payment category gives back what they paid
@@ -181,13 +190,7 @@ export class CardLedger {
         // ours; docs/decisions/0005).
         const creditDay = min(unfundedOut, newDebt);
         let cashLeft = sub(unfundedOut, creditDay, `card ${card}`);
-        const largestFirst = [...day.outflows.entries()].sort(([, a], [, b]) =>
-          a.amount !== b.amount
-            ? a.amount > b.amount
-              ? -1
-              : 1
-            : byId(a.transactionId, b.transactionId) || byId(a.pieceId, b.pieceId),
-        );
+        const largestFirst = [...day.outflows.entries()].sort(([, a], [, b]) => byLargest(a, b));
         for (const [index, o] of largestFirst) {
           const part = parts[index] ?? ZERO;
           const cash = min(part, cashLeft);
@@ -283,34 +286,58 @@ export class CardLedger {
   }
 
   /**
-   * Each card outflow's unfunded part in the month: a category funds its card spending from
-   * its money for the month, and what it cannot fund is `min(spending, max(0, −available))`,
-   * shared over its card outflows in proportion (YR-4, H3b).
+   * Each card outflow's unfunded part in the month, whatever its card (YR-4, Lab L-154 to L-173).
+   * A refund on a card first funds that card's own purchases in the category up to its date, the
+   * earliest first, even when cash spending took all the money (L-172). The category's money for
+   * the month, what its refunds left included, then funds its cash spending (L-162), and with the
+   * rest what is unfunded by date, a date's largest first: `max(0, −available)` stays unfunded,
+   * or all of it when cash spending is short too.
    */
   private unfundedParts(month: YearMonth, available: (id: string) => Money): Map<Outflow, Money> {
-    const byCategory = new Map<string, Outflow[]>();
-    for (const list of this.days.values()) {
-      for (const day of list) {
-        if (monthOf(day.date) !== month) continue;
-        for (const o of day.outflows) {
-          const group = byCategory.get(o.categoryId) ?? [];
-          group.push(o);
-          byCategory.set(o.categoryId, group);
+    interface Dated extends Outflow {
+      readonly card: string;
+      readonly date: IsoDate;
+      readonly outflow: Outflow;
+    }
+    const purchases = new Map<string, Dated[]>();
+    const refunds: { card: string; date: IsoDate; categoryId: string; amount: Money }[] = [];
+    for (const [card, list] of this.days) {
+      for (const { date, outflows, inflows } of list) {
+        if (monthOf(date) !== month) continue;
+        for (const outflow of outflows) {
+          const group = purchases.get(outflow.categoryId) ?? [];
+          group.push({ ...outflow, card, date, outflow });
+          purchases.set(outflow.categoryId, group);
         }
+        for (const inflow of inflows) refunds.push({ ...inflow, card, date });
       }
     }
     const parts = new Map<Outflow, Money>();
-    for (const [categoryId, outflows] of byCategory) {
-      const spent = sum(
-        outflows.map((o) => o.amount),
-        `category ${categoryId}`,
+    for (const [categoryId, group] of purchases) {
+      const context = `category ${categoryId}`;
+      group.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : byLargest(a, b)));
+      for (const p of group) parts.set(p.outflow, p.amount);
+      /** Funds a purchase's unfunded part from `money`, and returns what is left of it. */
+      const fund = (p: Dated, money: Money): Money => {
+        const unfunded = parts.get(p.outflow) ?? ZERO;
+        const taken = min(unfunded, money);
+        parts.set(p.outflow, sub(unfunded, taken, context));
+        return sub(money, taken, context);
+      };
+      // Each card's days are in date order, and so are its refunds.
+      for (const refund of refunds) {
+        if (refund.categoryId !== categoryId) continue;
+        let left = refund.amount;
+        for (const p of group)
+          if (p.card === refund.card && p.date <= refund.date) left = fund(p, left);
+      }
+      const unrefunded = sum(
+        group.map((p) => parts.get(p.outflow) ?? ZERO),
+        context,
       );
-      const short = min(spent, positive(neg(available(categoryId))));
-      const shares = allocate(
-        short,
-        outflows.map((o) => o.amount),
-      );
-      for (const [index, o] of outflows.entries()) parts.set(o, shares[index] ?? ZERO);
+      const short = min(unrefunded, positive(neg(available(categoryId))));
+      let money = sub(unrefunded, short, context);
+      for (const p of group) money = fund(p, money);
     }
     return parts;
   }
@@ -320,7 +347,7 @@ function dayTotal(day: CardDay): Money {
   return sum(
     [
       ...day.outflows.map((o) => neg(o.amount)),
-      ...day.inflows,
+      ...day.inflows.map((i) => i.amount),
       ...day.readyToAssign,
       ...day.transfers.map((t) => t.amount),
     ],

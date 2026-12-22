@@ -108,7 +108,7 @@ describe("funding and the payment category (US1-AS1, US1-AS2, FR-011)", () => {
     expect(r.credit("X")).toBe(30_000);
   });
 
-  it("shares funding over two cards in proportion to their spending (L-6, H3b)", () => {
+  it("lets a refund on a card at 0 fund the other card's purchase, as cash does (L-6)", () => {
     const r = read(
       plan()
         .assign("X", "2026-12", 50_000)
@@ -118,6 +118,215 @@ describe("funding and the payment category (US1-AS1, US1-AS2, FR-011)", () => {
     expect([r.paymentActivity("A"), r.paymentActivity("B"), r.available("X")]).toEqual([
       70_000, 0, -10_000,
     ]);
+  });
+});
+
+describe("one category short of money for purchases on two cards (YR-4, Lab L-154 to L-173)", () => {
+  type Entry = readonly [account: string, day: number, amount: number, category?: string];
+  const cases: {
+    readonly lab: string;
+    readonly assigned: Readonly<Record<string, number>>;
+    readonly entries: readonly Entry[];
+    /** Card A's and B's payment activity, then next month's Ready to Assign. */
+    readonly expected: readonly [a: number, b: number, next: number];
+  }[] = [
+    {
+      lab: "a small last purchase alone goes unfunded (synthetic, as the active real plan showed)",
+      assigned: { P: 790_000 },
+      entries: [
+        ["B", 1, -500_000],
+        ["A", 7, -280_000],
+        ["B", 11, -15_000],
+      ],
+      expected: [280_000, 510_000, -790_000],
+    },
+    {
+      lab: "L-154: by date, though the larger is later",
+      assigned: { P: 100_000 },
+      entries: [
+        ["A", 1, -60_000],
+        ["B", 5, -80_000],
+      ],
+      expected: [60_000, 40_000, -100_000],
+    },
+    {
+      lab: "L-155: by date, though entered in the other order",
+      assigned: { P: 100_000 },
+      entries: [
+        ["B", 5, -80_000],
+        ["A", 1, -60_000],
+      ],
+      expected: [60_000, 40_000, -100_000],
+    },
+    {
+      lab: "L-156, L-157: on one date, the largest first",
+      assigned: { P: 100_000 },
+      entries: [
+        ["A", 5, -60_000],
+        ["B", 5, -80_000],
+      ],
+      expected: [20_000, 80_000, -100_000],
+    },
+    {
+      lab: "L-158: by date, not by card",
+      assigned: { P: 90_000 },
+      entries: [
+        ["A", 1, -50_000],
+        ["B", 3, -50_000],
+        ["A", 5, -50_000],
+      ],
+      expected: [50_000, 40_000, -90_000],
+    },
+    {
+      lab: "L-161: a refund cancels its own card's earlier purchase",
+      assigned: { P: 50_000 },
+      entries: [
+        ["A", 1, -80_000],
+        ["B", 5, -80_000],
+        ["B", 9, 30_000],
+      ],
+      expected: [50_000, 0, -50_000],
+    },
+    {
+      lab: "L-162: cash spending is funded before any card's, whatever its date",
+      assigned: { P: 100_000 },
+      entries: [
+        ["A", 1, -80_000],
+        ["checking", 3, -60_000],
+        ["B", 5, -40_000],
+      ],
+      expected: [40_000, 0, -100_000],
+    },
+    {
+      lab: "L-164: a refund before any purchase of its card funds the next purchase",
+      assigned: { P: 50_000, Q: 100_000 },
+      entries: [
+        ["B", 1, -100_000, "Q"],
+        ["B", 2, 30_000],
+        ["A", 3, -80_000],
+        ["B", 5, -80_000],
+      ],
+      expected: [80_000, 70_000, -150_000],
+    },
+    {
+      lab: "L-165: a refund to cash funds the earliest purchase",
+      assigned: { P: 50_000 },
+      entries: [
+        ["A", 1, -80_000],
+        ["B", 5, -80_000],
+        ["checking", 9, 30_000],
+      ],
+      expected: [80_000, 0, -50_000],
+    },
+    {
+      lab: "L-166: a refund cancels the earliest of its card's purchases",
+      assigned: { P: 50_000 },
+      entries: [
+        ["B", 1, -40_000],
+        ["A", 3, -40_000],
+        ["B", 5, -40_000],
+        ["B", 9, 30_000],
+      ],
+      expected: [40_000, 10_000, -50_000],
+    },
+    {
+      lab: "L-167: as L-166, refunded before the other card's purchase",
+      assigned: { P: 50_000 },
+      entries: [
+        ["B", 1, -40_000],
+        ["B", 2, 30_000],
+        ["A", 3, -40_000],
+        ["B", 5, -40_000],
+      ],
+      expected: [40_000, 10_000, -50_000],
+    },
+    {
+      lab: "L-169: a refund funds its card's earliest purchase, not the largest",
+      assigned: { P: 60_000 },
+      entries: [
+        ["B", 1, -20_000],
+        ["A", 2, -50_000],
+        ["B", 3, -60_000],
+        ["B", 9, 20_000],
+      ],
+      expected: [50_000, 10_000, -60_000],
+    },
+    {
+      lab: "L-170: as L-161, the refund on its purchase's date",
+      assigned: { P: 50_000 },
+      entries: [
+        ["A", 3, -80_000],
+        ["B", 5, -80_000],
+        ["B", 5, 30_000],
+      ],
+      expected: [50_000, 0, -50_000],
+    },
+    {
+      lab: "L-171: what a refund leaves funds the next purchase",
+      assigned: { P: 50_000, Q: 100_000 },
+      entries: [
+        ["B", 1, -100_000, "Q"],
+        ["B", 1, -20_000],
+        ["B", 2, 30_000],
+        ["A", 3, -80_000],
+        ["B", 5, -80_000],
+      ],
+      expected: [60_000, 90_000, -150_000],
+    },
+    {
+      lab: "L-172: a refund funds its card's purchase though cash took all the money",
+      assigned: {},
+      entries: [
+        ["checking", 1, -50_000],
+        ["A", 2, -40_000],
+        ["B", 3, -40_000],
+        ["B", 9, 30_000],
+      ],
+      expected: [0, 0, -50_000],
+    },
+    {
+      lab: "L-173: a refund in another category funds nothing here",
+      assigned: { P: 50_000 },
+      entries: [
+        ["A", 1, -80_000],
+        ["B", 5, -80_000],
+        ["B", 9, 30_000, "Q"],
+      ],
+      expected: [50_000, -30_000, -80_000],
+    },
+  ];
+  it.each(cases)("$lab", ({ assigned, entries, expected }) => {
+    let b = plan();
+    for (const [id, amount] of Object.entries(assigned)) b = b.assign(id, "2026-12", amount);
+    for (const [account, day, amount, category = "P"] of entries)
+      b = b.transaction(account, `2026-12-${String(day).padStart(2, "0")}`, amount, category);
+    const r = read(b);
+    expect([r.paymentActivity("A"), r.paymentActivity("B"), r.nextReadyToAssignDelta]).toEqual(
+      expected,
+    );
+  });
+
+  it.each([
+    ["1", "2", [50_000, 10_000]],
+    ["2", "1", [10_000, 50_000]],
+  ])("funds the lower id first of equal purchases on a date (L-160, L-168)", (a, b, expected) => {
+    const r = read(
+      plan()
+        .assign("P", "2026-12", 60_000)
+        .transaction("A", "2026-12-05", -50_000, "P", { id: a })
+        .transaction("B", "2026-12-05", -50_000, "P", { id: b }),
+    );
+    expect([r.paymentActivity("A"), r.paymentActivity("B")]).toEqual(expected);
+  });
+
+  it("leaves the later purchase short when one card spent its credit first (L-163)", () => {
+    const r = read(
+      transfer(plan().assign("P", "2026-12", 40_000), "checking", "A", 50_000, "2026-12-01")
+        .transaction("A", "2026-12-03", -60_000, "P")
+        .transaction("A", "2026-12-05", -40_000, "P"),
+    );
+    expect([r.paymentActivity("A"), r.cash("P"), r.credit("P")]).toEqual([-50_000, 10_000, 50_000]);
+    expect(r.nextReadyToAssignDelta).toBe(-50_000);
   });
 });
 
