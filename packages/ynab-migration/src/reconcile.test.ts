@@ -603,6 +603,44 @@ describe("comparePublished: YNAB's own figures against the engine's (T041, FR-02
     ).toEqual([[`category ${id(22)}`, "category", "missing", "present"]]);
   });
 
+  it("finds no difference in a plan with two Credit Card Interest categories, their figures joined", () => {
+    const interest = (n: number, figures: object) => ({
+      ...category(n, id(10), "Credit Card Interest", { internal: true }),
+      ...figures,
+    });
+    const none = { budgeted: 0, activity: 0, balance: 0 };
+    const charged = (amount: number) => ({ budgeted: 0, activity: amount, balance: amount });
+    const twice = read((p) => {
+      p.categories?.push(interest(24, none), interest(25, none));
+      p.transactions?.push(
+        tx(88, 31, -1_000, { category_id: id(24) }) as never,
+        tx(89, 31, -2_000, { category_id: id(25) }) as never,
+      );
+      p.months?.[0]?.categories.push(interest(24, charged(-1_000)), interest(25, charged(-2_000)));
+    });
+    const facts = applySteps(
+      planToSteps(
+        {
+          plan: twice,
+          serverKnowledge: 7,
+          moneyMovements: [],
+          moneyMovementGroups: [],
+          transactionHistory: [],
+        },
+        { ownerId: id(1), timeZone: "America/Bogota", now: "2026-11-20T15:00:00.000Z" },
+      ),
+      `migration:ynab:${id(1)}`,
+      "2026-11-20",
+    );
+    const interests = [id(24), id(25)].map((c) => `category ${c}`);
+    expect(
+      comparePublished(facts, twice, today).filter(
+        (d) => interests.includes(d.subject) && d.month === "2026-11",
+      ),
+    ).toEqual([]);
+    expect(compareFacts(facts, twice).filter((d) => d.subject.includes("Interest"))).toEqual([]);
+  });
+
   it("reports once a month YNAB shows that the engine does not cover", () => {
     const later = read((p) => {
       p.months?.push(
@@ -1097,6 +1135,16 @@ describe("compareImports: an import against YNAB's (T016, SC-002)", () => {
 
   it("finds no difference when every imported field and match is YNAB's", () => {
     expect(compareImports(ours(), ynab(), account, entered)).toEqual([]);
+  });
+
+  // The Lab plan of 2026-12-22 (L-126): the API lists an undone match beside its live import.
+  it("reads a match YNAB undid as undone, its import standing alone (YR-77)", () => {
+    const read = ynab();
+    read.transactions = [
+      ...(read.transactions ?? []),
+      tx(66, 31, -5_000, { import_id: "YNAB:-7000:2026-11-06:1", matched_transaction_id: id(903) }),
+    ] as NonNullable<PlanDetail["transactions"]>;
+    expect(compareImports(ours(), read, account, entered)).toEqual([]);
   });
 
   it("names a differing field, and an import only one side holds", () => {
