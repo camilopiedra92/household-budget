@@ -179,7 +179,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 - [x] T036 Fund a category's card purchases by date instead of in proportion, in `packages/domain/src/engine/creditCards.ts`: a bug of feature 001 that T033 found in the active real plan (SC-002, YR-4)
       Cases (`domain/engine/creditCards.test.ts`): Lab L-154 to L-173
 - [x] T034 Write `docs/decisions/0011-engine-completion-iii-before-the-app.md` (MADR) superseding 0009's feature table and placing each rule of the 2026-12-22 review (R14, SC-008), with why new plan data gets types of its own (R6, R12), and link it from `CLAUDE.md`
-- [ ] T035 Close the feature
+- [x] T035 Close the feature
 
 ---
 
