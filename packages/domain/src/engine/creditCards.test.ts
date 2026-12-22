@@ -866,6 +866,84 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
     expect([r.readyToAssignDelta, r.nextReadyToAssignDelta]).toEqual([0, 0]);
   });
 
+  /** Card B's purchase of 20 in X, fully assigned, before that date's transfers (L-187 to L-198). */
+  const funded = () =>
+    plan().assign("X", "2026-12", 20_000).transaction("B", "2026-12-12", -20_000, "X");
+
+  it("a card paying another one covers that date's purchase first (C-7, L-187, L-188)", () => {
+    const within = read(transfer(funded(), "A", "B", 7_000));
+    expect([within.paymentActivity("A"), within.paymentActivity("B")]).toEqual([0, 20_000]);
+    expect(within.readyToAssignDelta).toBe(-20_000);
+    const beyond = read(transfer(funded(), "A", "B", 25_000));
+    expect([beyond.paymentActivity("A"), beyond.paymentActivity("B")]).toEqual([0, 20_000]);
+    expect(beyond.readyToAssignDelta).toBe(-15_000);
+  });
+
+  it("what a card sends on a date leaves before what pays it, in either order (C-7, L-193, L-194)", () => {
+    const paidFirst = transfer(transfer(funded(), "checking", "A", 10_000), "A", "B", 10_000);
+    const sentFirst = transfer(transfer(funded(), "A", "B", 10_000), "checking", "A", 10_000);
+    for (const r of [read(paidFirst), read(sentFirst)]) {
+      expect([r.paymentActivity("A"), r.paymentActivity("B")]).toEqual([-10_000, 20_000]);
+      expect(r.readyToAssignDelta).toBe(-20_000);
+    }
+  });
+
+  it("a date's payments into a card pay it smallest first, in either order (C-7, L-195 to L-198)", () => {
+    const pay = (...payments: [string, number][]) => {
+      const r = read(payments.reduce((b, [from, n]) => transfer(b, from, "B", n), funded()));
+      return [r.readyToAssignDelta, r.paymentActivity("B")];
+    };
+    const checkingFirst = [-20_000, 0];
+    expect(pay(["tracking", 18_000], ["checking", 12_000])).toEqual(checkingFirst);
+    expect(pay(["checking", 12_000], ["tracking", 18_000])).toEqual(checkingFirst);
+    const trackingFirst = [-10_000, -10_000];
+    expect(pay(["tracking", 12_000], ["checking", 18_000])).toEqual(trackingFirst);
+    expect(pay(["checking", 18_000], ["tracking", 12_000])).toEqual(trackingFirst);
+  });
+
+  it("what a card sends on a date takes its credit largest first, in either order (C-7, L-199, L-200)", () => {
+    const send = (...sent: [string, number][]) => {
+      const start = plan()
+        .transaction("A", "2026-12-01", 10_000, "P")
+        .transaction("B", "2026-12-01", -20_000, "X");
+      const r = read(sent.reduce((b, [to, n]) => transfer(b, "A", to, n, "2026-12-05"), start));
+      return [r.readyToAssignDelta, r.paymentActivity("B")];
+    };
+    expect(send(["B", 8_000], ["checking", 12_000])).toEqual([2_000, 0]);
+    expect(send(["checking", 12_000], ["B", 8_000])).toEqual([2_000, 0]);
+    expect(send(["checking", 8_000], ["B", 12_000])).toEqual([8_000, -10_000]);
+    expect(send(["B", 12_000], ["checking", 8_000])).toEqual([8_000, -10_000]);
+  });
+
+  // Equal ones follow YNAB's own ids (L-190 ran twice, with two results), so ours do too: the
+  // facts' order never decides.
+  it("gives equal transfers of one date the same result in any list order (C-7, L-189 to L-192)", () => {
+    const facts = transfer(
+      transfer(funded(), "tracking", "B", 15_000),
+      "checking",
+      "B",
+      15_000,
+    ).build();
+    const sent = transfer(
+      transfer(plan().transaction("A", "2026-12-01", 10_000, "P"), "A", "B", 10_000, "2026-12-05"),
+      "A",
+      "checking",
+      10_000,
+      "2026-12-05",
+    ).build();
+    for (const f of [facts, sent])
+      expect(
+        monthFigures({ ...f, transactions: [...f.transactions].reverse() }, today).months.map(
+          (m) => [m.readyToAssign, m.categories.get("pay-B")?.activity],
+        ),
+      ).toEqual(
+        monthFigures(f, today).months.map((m) => [
+          m.readyToAssign,
+          m.categories.get("pay-B")?.activity,
+        ]),
+      );
+  });
+
   it("a card's credit sent into a card in debt pays it like cash (C-7, L-43)", () => {
     const r = read(
       transfer(
