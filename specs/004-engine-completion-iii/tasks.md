@@ -202,3 +202,8 @@ T001 with T002. Inside each story: none (feature-cadence: one slice at a time, i
 2. US2 corrects a rule before anyone depends on it; US3 to US6 add what the app's first screens read.
 3. Every story closes with its review before the next begins; the feature closes with the full checks,
    converge and one whole-branch review.
+
+## Phase 11: Convergence
+
+- [x] T037 Name Lab L-147 in the tests that replay it, in `packages/domain/src/actions/account-order.test.ts`: closing a starred account removes the star, and undoing the closing brings it back (today only the every-Action sweep of `undo.test.ts` covers the second half, unnamed) per SC-001 (partial)
+- [ ] T038 (owner's list) Decide whether undo may pair a closed loan: unpair, close, then undo the unpairing leaves the closed loan paired, and still paired once reopened, where `reverse` in `packages/domain/src/actions/undo.ts` refuses the same for a star (`starsHold`); accept it with the reason in research R3, or refuse it with `undo.changed` per FR-005 (partial)

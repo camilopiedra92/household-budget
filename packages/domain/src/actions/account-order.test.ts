@@ -227,3 +227,22 @@ it("undoes a rename after another member moved the account (research R6)", () =>
   expect(after.accounts.find((a) => a.id === one)?.name).toBe(one);
   expect(cashOf(after)).toEqual([two, three, one]);
 });
+
+it("removes the star on closing, and undoing the closing brings it back (Lab L-147)", () => {
+  const before = star(star(plan(), one), two);
+  const closing = runAction(closeAccount, before, {
+    accountId: one,
+    adjustmentTransactionId: uuid(50),
+    adjustmentPayeeId: uuid(51),
+  });
+  if (!closing.ok) throw new Error(closing.error.message);
+  const closed = applyChanges(before, closing.changes);
+  expect(starred(closed)).toEqual([two]);
+  const undone = runAction(
+    undoOperation,
+    { ...closed, history: [recorded(before, "closeAccount", closing.changes)] },
+    { target: uuid(90), at: "2026-12-20T12:00:00.000Z" },
+  );
+  if (!undone.ok) throw new Error(undone.error.message);
+  expect(starred(applyChanges(closed, undone.changes))).toEqual([one, two]);
+});
