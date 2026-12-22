@@ -176,7 +176,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
       Cases (`migration/cli.test.ts`): the checklist names loans, expected income, accounts and views
 - [ ] T033 Migrate and reconcile both real plans on a copy of the local database, and validate `specs/004-engine-completion-iii/quickstart.md` end to end, correcting what a run contradicts
       Cases: SC-002 0 differences and 0 changes on the second run; SC-006 on that copy
-- [ ] T034 Write `docs/decisions/0011-engine-completion-iii-before-the-app.md` (MADR) superseding 0009's feature table and placing each rule of the 2026-12-22 review (R14, SC-008), with why new plan data gets types of its own (R6, R12), and link it from `CLAUDE.md`
+- [x] T034 Write `docs/decisions/0011-engine-completion-iii-before-the-app.md` (MADR) superseding 0009's feature table and placing each rule of the 2026-12-22 review (R14, SC-008), with why new plan data gets types of its own (R6, R12), and link it from `CLAUDE.md`
 - [ ] T035 Close the feature
 
 ---

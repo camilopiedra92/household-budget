@@ -42,7 +42,8 @@ safe-integer milliunits (0001), facts stored and balances derived (0002), one on
 storage derives from (0003), what v1 holds and the order of its features (0004), transaction ids that carry entry order (0005), every engine rule before the app,
 which supersedes 0004's feature order (0006), where YNAB's client code stands in the order of
 evidence (0007), exact rational loan maths with no float (0008), every rule outside the budgeting maths before
-the app, which supersedes 0006's feature table (0009), and undo and redo from the stored operation
-log (0010).
+the app, which supersedes 0006's feature table (0009), undo and redo from the stored operation
+log (0010), and what a last review found missing, before the app, which supersedes 0009's feature table and
+gives new plan data types of its own (0011).
 
 @.specify/memory/constitution.md

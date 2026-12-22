@@ -1,6 +1,7 @@
 # 0009. The rules outside the budgeting maths, too, before the app
 
-- Status: accepted, 2026-12-20 (the owner's scope for feature 003). Supersedes the feature table of
+- Status: accepted, 2026-12-20 (the owner's scope for feature 003); feature table superseded by
+  [0011](0011-engine-completion-iii-before-the-app.md). Supersedes the feature table of
   [0006](0006-every-engine-rule-before-the-app.md); 0006's reasons and 0004's scope stand.
   Feature 003, [research R14](../../specs/003-engine-completion-ii/research.md#r14-decision-record).
 
