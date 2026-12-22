@@ -17,8 +17,8 @@
 - [x] T002 [US1] Remove `undoAutoAssign`, `newIds`, `at` and `autoAssign.changed` in packages/domain/src/actions/auto-assign.ts, undo.ts and errors.ts (FR-005); no case of its own: the sweep names every exported Action
 - [x] T003 [US1] Remove `assignedAfter` from the ontology and its rows in packages/domain/src/ontology/objects.ts, and migrate the table and the operation log in packages/store/drizzle/0023_*.sql
       Cases (packages/store/src/migrations.test.ts): US1-AS6 movements kept, an assignment and an auto-assign recorded before undone and redone; US1-AS7 an old undo redone, its reversing movements gone; the log's other keys untouched
-- [ ] T004 [US1] Record the rule: YR-60, YR-72, YR-76, YR-85, L-176 and L-202 in docs/ynab-reference.md; amend docs/decisions/0010 and 0011
-- [ ] T005 Close US1 without review
+- [x] T004 [US1] Record the rule: YR-60, YR-72, YR-76, YR-85, L-176 and L-202 in docs/ynab-reference.md; amend docs/decisions/0010 and 0011
+- [x] T005 Close US1 without review
 
 - [ ] T006 Close the feature
 
