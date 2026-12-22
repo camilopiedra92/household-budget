@@ -82,10 +82,12 @@ describe("deletions a migration replays (T042, US4 review F7 and F8)", () => {
     expect(result.changes.at(-1)).toEqual({ op: "delete", type: "Account", key: { id: loan } });
   });
 
-  it("still refuses a loan whose paired category is live", () => {
-    expect(runAction(deleteAccount, stateOf(withLoan(false)), { accountId: loan })).toMatchObject({
-      ok: false,
-      error: { code: "delete.referenced" },
+  it("deletes a loan whose paired category is live, unpairing it (feature 004, research R3)", () => {
+    const result = runAction(deleteAccount, stateOf(withLoan(false)), { accountId: loan });
+    expect(result.ok && result.changes).toContainEqual({
+      op: "update",
+      type: "Category",
+      row: { id: paid, linkedAccountId: null },
     });
   });
 });

@@ -930,6 +930,27 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
     adjustmentPayeeId: id(137),
   });
   step(reopenAccount, { accountId: cash });
+  // A paired mortgage with escrow: another type and back, closed and reopened, then one deleted.
+  step(updateAccount, { accountId: mortgage, type: "personalLoan" });
+  step(updateAccount, { accountId: mortgage, type: "mortgage" });
+  step(closeAccount, {
+    accountId: mortgage,
+    adjustmentTransactionId: id(170),
+    adjustmentPayeeId: id(137),
+  });
+  step(reopenAccount, { accountId: mortgage });
+  step(createAccount, {
+    accountId: id(171),
+    name: `${word()} Short loan`,
+    type: "otherDebt",
+    transferPayeeId: id(172),
+  });
+  step(pairLoanCategory, {
+    accountId: id(171),
+    from: "loan",
+    pairedCategory: { categoryId: home },
+  });
+  step(deleteAccount, { accountId: id(171) });
 
   // A migration's own steps: refused to a person, and not undone once a migration took them.
   const person = state.actor;

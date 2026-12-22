@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import type { PlanState } from "../ontology/objects.ts";
-import { createAccount } from "./accounts.ts";
+import {
+  closeAccount,
+  createAccount,
+  deleteAccount,
+  reopenAccount,
+  updateAccount,
+} from "./accounts.ts";
 import { migrationActor } from "./actor.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { duplicateTransactions, moveTransactions } from "./bulk.ts";
@@ -183,6 +189,86 @@ describe("pairing a category with a loan account (YNAB's pair-a-category banner,
       accounts: open.accounts.map((a) => (a.id === loan ? { ...a, closed: true } : a)),
     };
     expect(linkOf(step(closed, unpairLoanCategory, { accountId: loan }))).toBeNull();
+  });
+});
+
+describe("a paired loan closed, deleted or changed (FR-001, FR-005)", () => {
+  const [loan, group, pay] = [uuid(90), uuid(91), uuid(95)];
+  const step = <I>(state: PlanState, action: Action<PlanState, I>, input: unknown): PlanState => {
+    const result = runAction(action, state, input);
+    if (!result.ok) throw new Error(`${action.name}: ${result.error.message}`);
+    return applyChanges(state, result.changes);
+  };
+  /** A loan owing 1.36, its category with money and a debt payment target. */
+  const paired = (balance = -1_360) => {
+    let s = stateOf(planFacts("2026-12").build(), "2026-12-20");
+    s = step(s, createCategoryGroup, { groupId: group, name: "Debts" });
+    s = step(s, createAccount, {
+      accountId: loan,
+      name: "Car",
+      type: "autoLoan",
+      transferPayeeId: uuid(92),
+      ...(balance === 0
+        ? {}
+        : {
+            startingBalance: { transactionId: uuid(80), payeeId: uuid(81), amount: balance },
+          }),
+    });
+    s = step(s, pairLoanCategory, {
+      accountId: loan,
+      from: "loan",
+      pairedCategory: { categoryId: pay, groupId: group, name: "Car payment" },
+    });
+    return step(s, setTarget, {
+      categoryId: pay,
+      kind: "debtPayment",
+      amount: 10_000,
+      month: "2026-12",
+    });
+  };
+  const linkOf = (s: PlanState) => s.categories.find((c) => c.id === pay)?.linkedAccountId;
+  const isClosed = (s: PlanState) => s.accounts.find((a) => a.id === loan)?.closed;
+
+  it("unpairs it on closing, owing or not, and reopening does not pair it again (US1-AS7, L-140)", () => {
+    for (const balance of [-1_360, 0]) {
+      const s = paired(balance);
+      const closed = step(s, closeAccount, {
+        accountId: loan,
+        adjustmentTransactionId: uuid(82),
+        adjustmentPayeeId: uuid(83),
+      });
+      expect(isClosed(closed)).toBe(true);
+      expect(linkOf(closed)).toBeNull();
+      expect(closed.targets).toEqual(s.targets);
+      const owed = closed.transactions.filter((t) => t.accountId === loan);
+      expect(owed.reduce((sum, t) => sum + t.amount, 0)).toBe(0);
+      const open = step(closed, reopenAccount, { accountId: loan });
+      expect(isClosed(open)).toBe(false);
+      expect(linkOf(open)).toBeNull();
+    }
+  });
+
+  it("unpairs it when a migration closes it, and changes nothing of one closed already", () => {
+    const s = { ...paired(), actor: migrationActor("person-1") };
+    const closed = step(s, updateAccount, { accountId: loan, closed: true });
+    expect(linkOf(closed)).toBeNull();
+    // One closed before this feature kept its pairing, and a run over it leaves it.
+    const old = { ...s, accounts: s.accounts.map((a) => ({ ...a, closed: true })) };
+    expect(linkOf(step(old, updateAccount, { accountId: loan, closed: true }))).toBe(loan);
+    expect(linkOf(step(s, updateAccount, { accountId: loan, note: "Blue" }))).toBe(loan);
+  });
+
+  it("unpairs it when it is deleted, its category and target staying (research R3)", () => {
+    const s = step(paired(), deleteAccount, { accountId: loan });
+    expect(s.accounts.some((a) => a.id === loan)).toBe(false);
+    expect(linkOf(s)).toBeNull();
+    expect(s.targets.some((t) => t.categoryId === pay)).toBe(true);
+  });
+
+  it("keeps the pairing when its type changes (US1-AS8, L-139)", () => {
+    expect(linkOf(step(paired(), updateAccount, { accountId: loan, type: "medicalDebt" }))).toBe(
+      loan,
+    );
   });
 });
 

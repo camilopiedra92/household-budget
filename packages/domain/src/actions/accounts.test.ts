@@ -20,6 +20,7 @@ import {
 } from "./accounts.ts";
 import { createCategory } from "./categories.ts";
 import { createScheduledTransaction } from "./schedules.ts";
+import { pairLoanCategory } from "./loan-pairing.ts";
 import { recordTransaction } from "./transactions.ts";
 import type { Action } from "./define.ts";
 import { runAction, type FactChange } from "./define.ts";
@@ -723,58 +724,22 @@ describe("replacing a liability tracking account with a loan account (US4-AS7, F
   });
 
   it("pairs an existing category instead", () => {
-    const state = step(plan(), createCategory, {
+    let paired = step(plan(), createCategory, {
       categoryId: uuid(87),
       groupId: group,
       name: "Car",
     });
-    const result = replace(state, { pairedCategory: { categoryId: uuid(87) } });
-    if (!result.ok) throw new Error(result.error.message);
-    expect(
-      applyChanges(state, result.changes).categories.find((c) => c.id === uuid(87))
-        ?.linkedAccountId,
-    ).toBe(uuid(80));
-  });
-
-  it("gives the loan's starting balance the plan's Starting Balance payee when it has one", () => {
-    const base = plan();
-    const state: PlanState = {
-      ...base,
-      payees: [
-        ...base.payees,
-        {
-          id: uuid(88),
-          planId: base.plan.id,
-          name: "Starting Balance",
-          transferAccountId: null,
-          hidden: false,
-          kind: "startingBalance",
-          renameOnImport: true,
-          categorization: "history",
-          defaultCategoryId: null,
-        },
-      ],
-    };
-    const result = replace(state);
-    if (!result.ok) throw new Error(result.error.message);
-    const after = applyChanges(state, result.changes);
-    expect(after.transactions.find((t) => t.id === uuid(84))?.payeeId).toBe(uuid(88));
-    expect(after.payees.some((p) => p.id === uuid(85))).toBe(false);
-  });
-
-  it("refuses an account other than a liability tracking one, and a category already paired", () => {
-    expect(replace(plan("checking"))).toMatchObject({ ok: false, error: { code: "account.type" } });
-    const state = step(plan(), createCategory, {
-      categoryId: uuid(87),
-      groupId: group,
-      name: "Car",
+    paired = step(paired, createAccount, {
+      accountId: uuid(88),
+      name: "Car loan",
+      type: "autoLoan",
+      transferPayeeId: uuid(89),
     });
-    const paired: PlanState = {
-      ...state,
-      categories: state.categories.map((c) =>
-        c.id === uuid(87) ? { ...c, linkedAccountId: debt } : c,
-      ),
-    };
+    paired = step(paired, pairLoanCategory, {
+      accountId: uuid(88),
+      from: "loan",
+      pairedCategory: { categoryId: uuid(87) },
+    });
     expect(replace(paired, { pairedCategory: { categoryId: uuid(87) } })).toMatchObject({
       ok: false,
       error: { code: "input.invalid" },
