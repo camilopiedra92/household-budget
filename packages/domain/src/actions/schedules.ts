@@ -72,7 +72,11 @@ function checkDate(state: PlanState, date: IsoDate): ActionError | null {
  * A schedule is an entry not yet made: its account must be open (FR-007, research R6) and its
  * lines follow a transaction's rules (FR-003, FR-015, FR-016), with no pair id until entered.
  */
-function checkSchedule(state: PlanState, input: CreateInput): ActionError | null {
+function checkSchedule(
+  state: PlanState,
+  input: CreateInput,
+  stored?: CreateInput,
+): ActionError | null {
   const badAmount = checkAmount(state, input.amount);
   if (badAmount) return badAmount;
   const missing = checkRef(state.accounts, input.accountId, state.plan.id, "Account");
@@ -83,7 +87,8 @@ function checkSchedule(state: PlanState, input: CreateInput): ActionError | null
   if (account.closed && !isMigration(state.actor)) {
     return { code: "schedule.closedAccount", message: "a closed account takes no schedule" };
   }
-  return checkEntry(state, { ...input, transactionId: input.scheduledTransactionId }, account);
+  const entry = (given: CreateInput) => ({ ...given, transactionId: given.scheduledTransactionId });
+  return checkEntry(state, entry(input), account, stored && entry(stored));
 }
 
 /** A transfer's payee is the other account's transfer payee, as on a transaction (FR-015). */
@@ -224,7 +229,10 @@ export const updateScheduledTransaction = defineAction<PlanState, UpdateInput>({
     }
     const next = merged(state, held, patch);
     const badDate = next.date === held.dateNext ? null : checkDate(state, isoDate(next.date));
-    return badDate ?? checkSchedule(state, next);
+    return (
+      badDate ??
+      checkSchedule(state, next, merged(state, held, { scheduledTransactionId: held.id }))
+    );
   },
   apply: (state, patch): FactChange[] => {
     const held = findSchedule(state, patch.scheduledTransactionId);

@@ -263,6 +263,46 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
     });
   });
 
+  it("brings back a deleted payment stored before its loan was paired (feature 004, R2)", () => {
+    const [loan, group, pay] = [uuid(40), uuid(41), uuid(42)];
+    let s = did(plan(), createAccount, {
+      accountId: loan,
+      name: "Car",
+      type: "autoLoan",
+      transferPayeeId: uuid(43),
+    });
+    s = did(s, createCategoryGroup, { groupId: group, name: "Debts" });
+    s = did(s, createCategory, { categoryId: pay, groupId: group, name: "Car payment" });
+    s = did(s, createAccount, {
+      accountId: uuid(46),
+      name: "Joint",
+      type: "checking",
+      transferPayeeId: uuid(47),
+    });
+    s = did(s, recordTransaction, {
+      transactionId: uuid(44),
+      accountId: loan,
+      date: "2026-12-10",
+      amount: 5_000,
+      transferAccountId: uuid(46),
+      transferTransactionId: uuid(45),
+      categoryId: food,
+      cleared: "uncleared",
+      approved: true,
+    });
+    s = did(s, pairLoanCategory, {
+      accountId: loan,
+      from: "loan",
+      pairedCategory: { categoryId: pay },
+    });
+    const gone = did(s, deleteTransaction, { transactionId: uuid(44) });
+    expect(gone.transactions).toHaveLength(s.transactions.length - 2);
+    // The order of the rows is no fact: an undo puts them back in the order it writes them.
+    const byId = (state: UndoState) =>
+      [...state.transactions].sort((a, b) => a.id.localeCompare(b.id));
+    expect(byId(undo(gone))).toEqual(byId(s));
+  });
+
   it("refuses to undo an unpairing once the loan pays from another category (feature 004, research R3)", () => {
     const loan = uuid(34);
     const pairing = (state: UndoState, name: string, n: number) =>

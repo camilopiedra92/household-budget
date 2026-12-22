@@ -1,13 +1,20 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
 import type { PlanState } from "../ontology/objects.ts";
 import { createAccount } from "./accounts.ts";
+import { migrationActor } from "./actor.ts";
 import { applyChanges } from "./apply-changes.ts";
-import { createCategoryGroup } from "./categories.ts";
+import { duplicateTransactions, moveTransactions } from "./bulk.ts";
+import { createCategory, createCategoryGroup, deleteCategory } from "./categories.ts";
 import { runAction, type Action } from "./define.ts";
+import { importTransactions } from "./imports.ts";
 import { pairLoanCategory, unpairLoanCategory } from "./loan-pairing.ts";
+import { upsertPayee } from "./payees.ts";
+import { createScheduledTransaction, updateScheduledTransaction } from "./schedules.ts";
 import { setTarget, snoozeTarget } from "./targets.ts";
+import { recordTransaction, updateTransaction } from "./transactions.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 
@@ -176,5 +183,306 @@ describe("pairing a category with a loan account (YNAB's pair-a-category banner,
       accounts: open.accounts.map((a) => (a.id === loan ? { ...a, closed: true } : a)),
     };
     expect(linkOf(step(closed, unpairLoanCategory, { accountId: loan }))).toBeNull();
+  });
+});
+
+describe("a paired loan's payments carry its category (FR-003, FR-004, YR-88)", () => {
+  const [checking, tracking, loan, other] = [uuid(1), uuid(2), uuid(3), uuid(4)];
+  const [group, pay, food, otherPay] = [uuid(5), uuid(6), uuid(7), uuid(8)];
+  const [tx, side] = [uuid(10), uuid(11)];
+  const step = <I>(state: PlanState, action: Action<PlanState, I>, input: unknown): PlanState => {
+    const result = runAction(action, state, input);
+    if (!result.ok) throw new Error(`${action.name}: ${result.error.message}`);
+    return applyChanges(state, result.changes);
+  };
+  const pairWith = (state: PlanState, accountId: string, categoryId: string) =>
+    step(state, pairLoanCategory, { accountId, from: "loan", pairedCategory: { categoryId } });
+  /** Checking, a tracking account and two loans, none paired; categories to pay and to spend from. */
+  const unpaired = () => {
+    let s = stateOf(planFacts("2026-12").build(), "2026-12-20");
+    s = step(s, createCategoryGroup, { groupId: group, name: "Bills" });
+    for (const [id, name] of [
+      [pay, "Car payment"],
+      [food, "Food"],
+      [otherPay, "Study payment"],
+    ] as const)
+      s = step(s, createCategory, { categoryId: id, groupId: group, name });
+    for (const [n, id, name, type] of [
+      [21, checking, "Checking", "checking"],
+      [22, tracking, "House", "otherAsset"],
+      [23, loan, "Car", "autoLoan"],
+      [24, other, "Study", "studentLoan"],
+    ] as const)
+      s = step(s, createAccount, { accountId: id, name, type, transferPayeeId: uuid(n) });
+    return s;
+  };
+  const plan = () => pairWith(unpaired(), loan, pay);
+  const payment = (extra: Record<string, unknown> = {}) => ({
+    transactionId: tx,
+    accountId: checking,
+    date: "2026-12-10",
+    amount: -50_000,
+    transferAccountId: loan,
+    transferTransactionId: side,
+    cleared: "uncleared",
+    approved: true,
+    ...extra,
+  });
+  const split = (part: Record<string, unknown>) => ({
+    transactionId: tx,
+    accountId: checking,
+    date: "2026-12-10",
+    amount: -70_000,
+    cleared: "uncleared",
+    approved: true,
+    subtransactions: [
+      { subtransactionId: uuid(12), amount: -20_000, categoryId: food },
+      {
+        subtransactionId: uuid(13),
+        amount: -50_000,
+        transferAccountId: loan,
+        transferTransactionId: side,
+        ...part,
+      },
+    ],
+  });
+  const refused = { ok: false, error: { code: "loan.pairedCategory" } };
+  const accepted = { ok: true };
+
+  it("refuses a payment in another category or in none, and takes it in the loan's (US1-AS1 to AS3, L-137, L-143)", () => {
+    // Each way the same transfer is recorded: to the loan, from it, and either from its own side.
+    const ways = [
+      {},
+      { amount: 50_000 },
+      { accountId: loan, transferAccountId: checking },
+      { accountId: loan, transferAccountId: checking, amount: 50_000 },
+    ];
+    for (const way of ways) {
+      const record = (categoryId: string | null) =>
+        runAction(recordTransaction, plan(), payment({ ...way, categoryId }));
+      expect(record(food), JSON.stringify(way)).toMatchObject(refused);
+      expect(record(null), JSON.stringify(way)).toMatchObject(refused);
+      expect(record(pay), JSON.stringify(way)).toMatchObject(accepted);
+    }
+    for (const categoryId of [food, null])
+      expect(runAction(recordTransaction, plan(), split({ categoryId }))).toMatchObject(refused);
+    expect(runAction(recordTransaction, plan(), split({ categoryId: pay }))).toMatchObject(
+      accepted,
+    );
+  });
+
+  it("asks no category of a loan not paired, or of a transfer outside the budget (US1-AS4)", () => {
+    const toOther = payment({ transferAccountId: other });
+    expect(runAction(recordTransaction, plan(), toOther)).toMatchObject(accepted);
+    const deposit = payment({ accountId: tracking });
+    expect(runAction(recordTransaction, plan(), deposit)).toMatchObject(accepted);
+    // Moved to checking, it becomes a payment from the budget.
+    const s = step(plan(), recordTransaction, deposit);
+    const move = (extra: Record<string, unknown>) =>
+      runAction(updateTransaction, s, { transactionId: tx, accountId: checking, ...extra });
+    expect(move({})).toMatchObject(refused);
+    expect(move({ categoryId: pay })).toMatchObject(accepted);
+    const bulk = (categoryId: string) =>
+      runAction(moveTransactions, s, {
+        transactionIds: [tx],
+        toAccountId: checking,
+        categoryIds: { [tx]: categoryId },
+      });
+    expect(bulk(food)).toMatchObject(refused);
+    expect(bulk(pay)).toMatchObject(accepted);
+  });
+
+  it("lets a payment stored before the pairing be edited, but not into another line or a copy (FR-004)", () => {
+    const before = step(unpaired(), recordTransaction, payment({ categoryId: food }));
+    const s = pairWith(before, loan, pay);
+    for (const [here, there] of [
+      [tx, checking],
+      [side, loan],
+    ] as const) {
+      const edit = (patch: Record<string, unknown>) =>
+        runAction(updateTransaction, s, { transactionId: here, ...patch });
+      expect(edit({ memo: "Paid" }), there).toMatchObject(accepted);
+      expect(edit({ cleared: "cleared" }), there).toMatchObject(accepted);
+      expect(edit({ amount: 40_000 }), there).toMatchObject(accepted);
+      expect(edit({ categoryId: otherPay }), there).toMatchObject(refused);
+      expect(edit({ categoryId: pay }), there).toMatchObject(accepted);
+    }
+    const copy = {
+      copies: [{ transactionId: tx, copyId: uuid(30), transferCopyId: uuid(31) }],
+    };
+    expect(runAction(duplicateTransactions, s, copy)).toMatchObject(refused);
+  });
+
+  it("lets a split stored before the pairing keep its payment, whatever changes beside it (FR-004)", () => {
+    const s = pairWith(step(unpaired(), recordTransaction, split({ categoryId: food })), loan, pay);
+    const [spent, paid] = split({ categoryId: food }).subtransactions;
+    const parts = (...subtransactions: unknown[]) =>
+      runAction(updateTransaction, s, { transactionId: tx, subtransactions });
+    expect(runAction(updateTransaction, s, { transactionId: tx, memo: "Both" })).toMatchObject(
+      accepted,
+    );
+    expect(parts({ ...spent, memo: "Bread" }, paid)).toMatchObject(accepted);
+    // A new part paying the loan is a new payment, though it repeats the stored one's lines.
+    expect(
+      parts(spent, { ...paid, subtransactionId: uuid(14), transferTransactionId: uuid(15) }),
+    ).toMatchObject(refused);
+  });
+
+  it("lets an ordinary entry in a category paired since be edited, and takes no new one (FR-004)", () => {
+    const lunch = payment({
+      categoryId: pay,
+      transferAccountId: null,
+      transferTransactionId: null,
+    });
+    const s = pairWith(step(unpaired(), recordTransaction, lunch), loan, pay);
+    const edit = (patch: Record<string, unknown>) =>
+      runAction(updateTransaction, s, { transactionId: tx, ...patch });
+    expect(edit({ memo: "Lunch" })).toMatchObject(accepted);
+    expect(edit({ accountId: loan, categoryId: null })).toMatchObject(accepted);
+    expect(edit({ transferAccountId: other, transferTransactionId: side })).toMatchObject(refused);
+    expect(runAction(recordTransaction, s, { ...lunch, transactionId: uuid(16) })).toMatchObject(
+      refused,
+    );
+  });
+
+  it("follows the replacement when an old payment's category is deleted (EC)", () => {
+    const old = step(unpaired(), recordTransaction, payment({ categoryId: food }));
+    const s = step(pairWith(old, loan, pay), deleteCategory, {
+      categoryId: food,
+      reassignTo: otherPay,
+      movementIds: [],
+      movedAt: "2026-12-20T10:00:00.000Z",
+    });
+    expect(s.transactions.find((t) => t.id === tx)?.categoryId).toBe(otherPay);
+    expect(runAction(updateTransaction, s, { transactionId: tx, memo: "Paid" })).toMatchObject(
+      accepted,
+    );
+  });
+
+  it("gives a payee's default no more once its category pays a loan, and records without one", () => {
+    let s = step(unpaired(), upsertPayee, { payeeId: uuid(40), name: "Garage" });
+    const lunch = payment({
+      payeeId: uuid(40),
+      transferAccountId: null,
+      transferTransactionId: null,
+    });
+    s = step(s, recordTransaction, { ...lunch, categoryId: pay });
+    s = pairWith(s, loan, pay);
+    s = step(s, recordTransaction, { ...lunch, transactionId: uuid(41) });
+    expect(s.transactions.find((t) => t.id === uuid(41))?.categoryId).toBeNull();
+  });
+
+  it("carries what YNAB holds when a migration writes it (FR-004)", () => {
+    const s = { ...plan(), actor: migrationActor("person-1") };
+    expect(runAction(recordTransaction, s, payment({ categoryId: food }))).toMatchObject(accepted);
+    expect(runAction(recordTransaction, s, payment())).toMatchObject(accepted);
+    const spent = payment({
+      categoryId: pay,
+      transferAccountId: null,
+      transferTransactionId: null,
+    });
+    expect(runAction(recordTransaction, s, spent)).toMatchObject(accepted);
+    const toOther = payment({ transferAccountId: other, categoryId: pay });
+    expect(runAction(recordTransaction, s, toOther)).toMatchObject(accepted);
+  });
+
+  it("holds a schedule to the same rule, and lets an old one be edited (FR-003, FR-004)", () => {
+    const schedule = (categoryId: string | null) => ({
+      scheduledTransactionId: uuid(50),
+      accountId: checking,
+      frequency: "monthly",
+      date: "2027-01-05",
+      amount: -50_000,
+      transferAccountId: loan,
+      categoryId,
+    });
+    for (const categoryId of [food, null])
+      expect(runAction(createScheduledTransaction, plan(), schedule(categoryId))).toMatchObject(
+        refused,
+      );
+    expect(runAction(createScheduledTransaction, plan(), schedule(pay))).toMatchObject(accepted);
+    const s = pairWith(step(unpaired(), createScheduledTransaction, schedule(food)), loan, pay);
+    const edit = (patch: Record<string, unknown>) =>
+      runAction(updateScheduledTransaction, s, { scheduledTransactionId: uuid(50), ...patch });
+    expect(edit({ amount: -60_000 })).toMatchObject(accepted);
+    expect(edit({ categoryId: otherPay })).toMatchObject(refused);
+  });
+
+  it("imports nothing into a paired category, and leaves its payee's old default out (FR-003)", () => {
+    let s = step(unpaired(), upsertPayee, { payeeId: uuid(40), name: "Garage" });
+    const lunch = payment({
+      payeeId: uuid(40),
+      transferAccountId: null,
+      transferTransactionId: null,
+    });
+    s = pairWith(step(s, recordTransaction, { ...lunch, categoryId: pay }), loan, pay);
+    const bring = (extra: Record<string, unknown>) =>
+      runAction(importTransactions, s, {
+        accountId: checking,
+        includeBeforeReconciled: false,
+        rows: [
+          {
+            transactionId: uuid(41),
+            payeeId: uuid(42),
+            date: "2026-12-11",
+            amount: -7_000,
+            payeeText: "Garage",
+            importId: "row-1",
+            ...extra,
+          },
+        ],
+      });
+    expect(bring({ categoryId: pay })).toMatchObject(refused);
+    const plain = bring({});
+    if (!plain.ok) throw new Error(plain.error.message);
+    expect(
+      applyChanges(s, plain.changes).transactions.find((t) => t.id === uuid(41)),
+    ).toMatchObject({ payeeId: uuid(40), categoryId: null });
+  });
+
+  it("stores no new payment to a paired loan outside its category, whatever is done (property)", () => {
+    const account = fc.constantFrom(checking, tracking, loan, other);
+    const category = fc.constantFrom(null, pay, food, otherPay);
+    const write = fc.record({
+      edits: fc.boolean(),
+      at: fc.nat({ max: 5 }),
+      accountId: account,
+      transferAccountId: fc.option(account),
+      categoryId: category,
+      amount: fc.constantFrom(-50_000, 50_000),
+    });
+    const start = pairWith(
+      step(unpaired(), recordTransaction, payment({ categoryId: food })),
+      loan,
+      pay,
+    );
+    fc.assert(
+      fc.property(fc.array(write, { maxLength: 12 }), (writes) => {
+        let s = start;
+        for (const [i, { edits, at, ...given }] of writes.entries()) {
+          const pairId = given.transferAccountId === null ? null : uuid(200 + i);
+          const target = s.transactions[at % s.transactions.length];
+          const result =
+            edits && target !== undefined
+              ? runAction(updateTransaction, s, {
+                  ...given,
+                  transactionId: target.id,
+                  transferTransactionId:
+                    pairId === null ? null : (target.transferTransactionId ?? pairId),
+                })
+              : runAction(recordTransaction, s, {
+                  ...payment(given),
+                  transactionId: uuid(100 + i),
+                  transferTransactionId: pairId,
+                });
+          if (result.ok) s = applyChanges(s, result.changes);
+        }
+        for (const t of s.transactions) {
+          if (t.accountId === checking && t.transferAccountId === loan)
+            expect(t.categoryId).toBe(t.id === tx && t.categoryId === food ? food : pay);
+          if (t.categoryId === pay) expect(t.transferAccountId).toBe(loan);
+        }
+      }),
+    );
   });
 });

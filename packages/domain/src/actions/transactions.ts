@@ -69,11 +69,67 @@ const pairedCategory: ActionError = {
   message: "a loan's paired category is used only for payments to that loan",
 };
 
+const loanCategory: ActionError = {
+  code: "loan.pairedCategory",
+  message: "a payment to a paired loan carries the loan's category",
+};
+
 /** The loan a category is paired to, if any (Loan Accounts article; data-model Category.linkedAccountId). */
 function pairedLoan(state: PlanState, categoryId: string): string | null {
   const linked = state.categories.find((c) => c.id === categoryId)?.linkedAccountId ?? null;
   const account = state.accounts.find((a) => a.id === linked);
   return account !== undefined && loanAccountTypes.includes(account.type) ? account.id : null;
+}
+
+/**
+ * The category a transfer between these accounts must carry: a paired loan's, when one side is that
+ * loan and the other a budget account, whichever way the money goes (register YR-88, Lab L-137 and
+ * L-143; client `validatePaymentToLoanAccountCategory`, `wrapper.pretty.js:143822`). None otherwise.
+ */
+export function loanCategoryFor(
+  state: PlanState,
+  accountId: string,
+  otherId: string | null | undefined,
+): string | null {
+  const sides = state.accounts.filter((a) => a.id === accountId || a.id === otherId);
+  const loan = sides.find((a) => !isOnBudget(a.type));
+  if (sides.length !== 2 || loan === undefined || !sides.some((a) => isOnBudget(a.type)))
+    return null;
+  return (
+    state.categories.find(
+      (c) => c.kind === "standard" && !c.deleted && c.linkedAccountId === loan.id,
+    )?.id ?? null
+  );
+}
+
+/** A line as the pairing rule reads it: which line, between which accounts, in which category. */
+const lineKey = (accountId: string, leg: Leg) =>
+  JSON.stringify([leg.ownId, accountId, leg.transferAccountId ?? null, leg.categoryId ?? null]);
+
+/** An entry's lines: itself, or its parts. */
+const legsOf = (entry: Entry): Leg[] =>
+  entry.subtransactions === undefined
+    ? [{ ...entry, ownId: entry.transactionId }]
+    : entry.subtransactions.map((part) => ({ ...part, ownId: part.subtransactionId }));
+
+/** An entry as it is stored, for an edit of it. */
+type StoredEntry = Entry & Pick<TransactionInput, "accountId">;
+
+/**
+ * Whether the pairing rule leaves a line alone (FR-004, research R2): a migration carries YNAB's
+ * payments whatever their category, and an edit may keep a line it found stored, or an entry made
+ * before the pairing could not have its memo changed.
+ */
+function pairingExempt(
+  state: PlanState,
+  account: Account,
+  leg: Leg,
+  stored: StoredEntry | undefined,
+): boolean {
+  if (isMigration(state.actor)) return true;
+  if (stored === undefined) return false;
+  const key = lineKey(account.id, leg);
+  return legsOf(stored).some((held) => lineKey(stored.accountId, held) === key);
 }
 
 export function checkCategory(state: PlanState, categoryId: string): ActionError | null {
@@ -115,7 +171,8 @@ export function checkAmount(state: PlanState, amount: number): ActionError | nul
  * FR-015: between two budget accounts, or two off-budget ones, a transfer carries no
  * category; between a budget account and a tracking or loan account, its budget side may
  * carry one, or none: YNAB's web app saves it uncategorised, flagged "This needs a category",
- * and counts it under Uncategorized (Lab L-94; YR-10, L-41). A loan's paired category is used only for transfers into that loan.
+ * and counts it under Uncategorized (Lab L-94; YR-10, L-41). A loan's paired category is used only for
+ * transfers with that loan, and they carry no other (FR-003, YR-88), but for pairingExempt's lines.
  * FR-016 applies the same checks to each part of a split.
  */
 function checkTransferLeg(
@@ -123,6 +180,7 @@ function checkTransferLeg(
   account: Account,
   leg: Leg,
   otherId: string,
+  exempt: boolean,
 ): ActionError | null {
   if (otherId === account.id) return invalid("a transfer needs two different accounts");
   if (leg.payeeId != null)
@@ -139,23 +197,31 @@ function checkTransferLeg(
   if (leg.categoryId != null) {
     const bad = checkCategory(state, leg.categoryId);
     if (bad) return bad;
-    const loan = pairedLoan(state, leg.categoryId);
-    const offBudget = isOnBudget(account.type) ? other : account;
-    if (loan !== null && loan !== offBudget.id) return pairedCategory;
   }
-  return null;
+  if (exempt) return null;
+  const needed = loanCategoryFor(state, account.id, otherId);
+  if (needed !== null) return leg.categoryId === needed ? null : loanCategory;
+  return leg.categoryId != null && pairedLoan(state, leg.categoryId) !== null
+    ? pairedCategory
+    : null;
 }
 
-function checkLeg(state: PlanState, account: Account, leg: Leg): ActionError | null {
+function checkLeg(
+  state: PlanState,
+  account: Account,
+  leg: Leg,
+  stored?: StoredEntry,
+): ActionError | null {
+  const exempt = pairingExempt(state, account, leg, stored);
   if (leg.transferAccountId != null)
-    return checkTransferLeg(state, account, leg, leg.transferAccountId);
+    return checkTransferLeg(state, account, leg, leg.transferAccountId, exempt);
   if (leg.transferTransactionId != null) return invalid("a pair id without a transfer account");
   if (leg.categoryId != null) {
     const bad = checkCategory(state, leg.categoryId);
     if (bad) return bad;
     if (!isOnBudget(account.type))
       return invalid("a tracking or loan account's own transactions carry no category");
-    if (pairedLoan(state, leg.categoryId) !== null) return pairedCategory;
+    if (!exempt && pairedLoan(state, leg.categoryId) !== null) return pairedCategory;
   }
   if (leg.payeeId != null) {
     const missing = checkRef(state.payees, leg.payeeId, state.plan.id, "Payee");
@@ -179,7 +245,12 @@ export type Entry = Pick<
   | "subtransactions"
 >;
 
-function checkSplit(state: PlanState, input: Entry, account: Account): ActionError | null {
+function checkSplit(
+  state: PlanState,
+  input: Entry,
+  account: Account,
+  stored?: StoredEntry,
+): ActionError | null {
   const parts = input.subtransactions ?? [];
   // YNAB's API refuses one ("subtransactions are not allowed on tracking accounts", a loan
   // account alike) and its web app offers none (lab YR-33, 2026-12-12, session 7).
@@ -211,14 +282,22 @@ function checkSplit(state: PlanState, input: Entry, account: Account): ActionErr
     };
   }
   for (const part of parts) {
-    const bad = checkLeg(state, account, { ownId: part.subtransactionId, ...part });
+    const bad = checkLeg(state, account, { ownId: part.subtransactionId, ...part }, stored);
     if (bad) return bad;
   }
   return null;
 }
 
-/** Checks shared by every way of writing a transaction (FR-002, FR-004, FR-014 to FR-017). */
-export function checkTransaction(state: PlanState, input: TransactionInput): ActionError | null {
+/**
+ * Checks shared by every way of writing a transaction (FR-002, FR-004, FR-014 to FR-017). An edit
+ * gives the entry as `currentInput` reads it: a loan side stores no category and borrows the budget
+ * side's, so a stored row compared as it is would look changed.
+ */
+export function checkTransaction(
+  state: PlanState,
+  input: TransactionInput,
+  stored?: TransactionInput,
+): ActionError | null {
   const badAmount = checkAmount(state, input.amount);
   if (badAmount) return badAmount;
   // A person's entry after today is a schedule (FR-014). The migration carries what YNAB holds,
@@ -242,15 +321,20 @@ export function checkTransaction(state: PlanState, input: TransactionInput): Act
   if (legs.some((leg) => leg.transferAccountId != null && leg.transferTransactionId == null)) {
     return invalid("a transfer needs the id of its pair");
   }
-  return checkEntry(state, input, account);
+  return checkEntry(state, input, account, stored);
 }
 
 /** The checks a transaction's or a schedule's lines must pass, on an account already found. */
-export function checkEntry(state: PlanState, entry: Entry, account: Account): ActionError | null {
-  if (entry.subtransactions !== undefined) return checkSplit(state, entry, account);
+export function checkEntry(
+  state: PlanState,
+  entry: Entry,
+  account: Account,
+  stored?: StoredEntry,
+): ActionError | null {
+  if (entry.subtransactions !== undefined) return checkSplit(state, entry, account, stored);
   if (entry.transferTransactionId != null && entry.transferTransactionId === entry.transactionId)
     return invalid("a transfer's pair needs an id of its own");
-  return checkLeg(state, account, { ownId: entry.transactionId, ...entry });
+  return checkLeg(state, account, { ownId: entry.transactionId, ...entry }, stored);
 }
 
 export function transferPayee(state: PlanState, accountId: string): string {
@@ -724,7 +808,7 @@ function movedPartPair(
   state: PlanState,
   pairId: string,
   accountId: string,
-): { split: TransactionRow; input: TransactionInput } {
+): { split: TransactionRow; current: TransactionInput; input: TransactionInput } {
   const part = state.subtransactions.find((p) => p.transferTransactionId === pairId);
   const split = state.transactions.find((t) => t.id === part?.transactionId);
   if (part === undefined || split === undefined) throw new Error("not a split part's pair");
@@ -735,7 +819,7 @@ function movedPartPair(
       ? { ...p, transferAccountId: accountId, categoryId: oneBudgetSide ? p.categoryId : null }
       : p,
   );
-  return { split, input: { ...current, subtransactions } };
+  return { split, current, input: { ...current, subtransactions } };
 }
 
 /**
@@ -912,10 +996,8 @@ export const updateTransaction = defineAction<PlanState, z.infer<typeof transact
     if (isSplitPartPair(state, patch.transactionId)) {
       const pair = state.transactions.find((t) => t.id === patch.transactionId) as unknown as Row;
       if (patch.accountId !== undefined && patch.accountId !== pair["accountId"]) {
-        const moved = checkTransaction(
-          state,
-          movedPartPair(state, patch.transactionId, patch.accountId).input,
-        );
+        const { input, current } = movedPartPair(state, patch.transactionId, patch.accountId);
+        const moved = checkTransaction(state, input, current);
         if (moved) return moved;
       }
       // A field resent at its current value changes nothing, so a client may send the whole row.
@@ -944,7 +1026,7 @@ export const updateTransaction = defineAction<PlanState, z.infer<typeof transact
     }
     const tx = findTransaction(state, patch.transactionId);
     if ("code" in tx) return tx;
-    const invalidEntry = checkTransaction(state, merged(state, tx, patch));
+    const invalidEntry = checkTransaction(state, merged(state, tx, patch), currentInput(state, tx));
     if (invalidEntry) return invalidEntry;
     return correctionRule(state, tx, patch, renameRuleId).needsId && renameRuleId === undefined
       ? invalid("correcting an imported payee writes an IS rule, which needs renameRuleId (R5)")
