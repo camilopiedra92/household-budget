@@ -158,7 +158,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 
 **Goal**: two exact figures. **Independent Test**: known splits; a card with charges.
 
-- [ ] T028 [US7] Add `distributeSplit` in `packages/domain/src/engine/splits.ts`
+- [x] T028 [US7] Add `distributeSplit` in `packages/domain/src/engine/splits.ts`
       Cases (`domain/engine/splits.test.ts`): US7-AS1 to AS3; EC: parts of −10 and +10; a first part of 0 with a remainder (L-144); mixed signs; one part; no parts; a currency with no decimals; property SC-003, up to 100 parts
 - [ ] T029 [US7] Add `cardInterestCharges` in `packages/domain/src/engine/creditCards.ts`
       Cases (`domain/engine/creditCards.test.ts`): US7-AS4; another month and another card left out; a card with none is 0
