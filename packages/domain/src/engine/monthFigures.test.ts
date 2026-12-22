@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isoDate } from "../time/time.ts";
+import { accountBalances } from "./accountBalances.ts";
 import { planFacts } from "./facts-builder.ts";
 import { monthFigures } from "./monthFigures.ts";
 
@@ -83,5 +84,40 @@ describe("month figures: range and rollover (H1, research R8)", () => {
       categories: facts.categories.map((c) => (c.id === "gone" ? { ...c, deleted: true } : c)),
     };
     expect(cell(monthFigures(tombstoned, today), "2026-03", "gone")).toBeUndefined();
+  });
+
+  // Lab plan, read 2026-12-22: L-90 B's −1.503, −1.502 and −1.501 make −4.500, not −4.506 nor
+  // −4.510 (8 of 8 such category months of its two snapshots; YR-79).
+  it("counts each amount at the plan's step, as YNAB's months count one off it (YR-79)", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .categoryNamed("a")
+      .transaction("checking", "2026-12-01", 100_005, "rta")
+      .transaction("checking", "2026-12-01", -1_501, "a")
+      .transaction("checking", "2026-12-02", -1_502, "a")
+      .transaction("checking", "2026-12-03", -1_503, "a")
+      .build();
+    const december = monthFigures(facts, isoDate("2026-12-22")).months[0];
+    expect(december?.categories.get("a")).toMatchObject({ activity: -4_500, available: -4_500 });
+    expect(december?.readyToAssign).toBe(100_010);
+  });
+
+  // Lab L-201, 2026-12-22: YNAB's categories count -1.51 each and its account -3.01.
+  it("counts each part of a split at the step, though they then pass its total (YR-79, L-201)", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .categoryNamed("a")
+      .categoryNamed("b")
+      .transaction("checking", "2026-12-22", -3_010, null, { id: "split" })
+      .split("split", [
+        { amount: -1_505, category: "a" },
+        { amount: -1_505, category: "b" },
+      ])
+      .build();
+    const today = isoDate("2026-12-22");
+    const december = monthFigures(facts, today).months[0];
+    const activity = (id: string) => december?.categories.get(id)?.activity;
+    expect([activity("a"), activity("b")]).toEqual([-1_510, -1_510]);
+    expect(accountBalances(facts, today).get("checking")?.total).toBe(-3_010);
   });
 });

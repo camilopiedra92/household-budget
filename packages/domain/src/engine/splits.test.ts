@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import type { Money } from "../money/money.ts";
+import { MoneyOverflow, type Money } from "../money/money.ts";
 import { distributeSplit } from "./splits.ts";
 
 const spread = (total: number, parts: readonly number[], step = 10) =>
@@ -38,6 +38,13 @@ describe("sharing out a split's difference (feature 004, US7, FR-021; register Y
     expect(spread(-100_000, [0, 0, 0], 1000)).toEqual([-34_000, -33_000, -33_000]);
   });
 
+  // Parts that nearly cancel out give proportions past any amount Money holds: refused, not lost.
+  it("refuses shares beyond what Money holds exactly", () => {
+    expect(() => spread(-900_719_000, [9_999_985_000, -10_000_000_000, 16_000], 1000)).toThrow(
+      MoneyOverflow,
+    );
+  });
+
   it("adds up exactly to the total, for up to 100 parts and any step (SC-003)", () => {
     fc.assert(
       fc.property(
@@ -49,6 +56,11 @@ describe("sharing out a split's difference (feature 004, US7, FR-021; register Y
         }),
         (step, total, parts) => {
           const given = parts.map((p) => p * step);
+          // Shares Money can hold: the case above has the others.
+          const size = BigInt(given.reduce((sum, p) => sum + Math.abs(p), 0));
+          const before = BigInt(Math.abs(given.reduce((sum, p) => sum + p, 0)));
+          const wanted = BigInt(Math.abs(total * step));
+          fc.pre(before === 0n || wanted * size < before * 2n ** 52n);
           const result = spread(total * step, given, step);
           expect(result).toHaveLength(parts.length);
           expect(result.reduce((sum, p) => sum + BigInt(p), 0n)).toBe(BigInt(total * step));

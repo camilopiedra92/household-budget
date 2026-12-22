@@ -122,7 +122,7 @@ export function powR(base: Rational, exponent: number): Rational {
 
 /**
  * The value rounded to the nearest multiple of `step`, a tie going toward +∞, as YNAB's
- * client rounds loan interest with `Math.round` (research R9; hypothesis until Lab L-84).
+ * client rounds loan interest with `Math.round` (research R9; register YR-47, Lab L-84 and L-103).
  */
 export function roundHalfUpToStep(value: Rational, step: number): Money {
   const unit = value.den * positiveInteger(step, "step");

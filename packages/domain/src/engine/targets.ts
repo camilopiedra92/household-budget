@@ -22,8 +22,8 @@ import {
 
 type Target = RowOf<"Target">;
 
-/** A category's target figures for one month (contracts/functions.md, research R3). */
-export interface TargetFigures {
+/** One month of a target (research R3). */
+interface TargetMonth {
   /** The month's due date of a dated target, its repeats rolled forward (R3). */
   readonly dueDate: IsoDate | null;
   /** C: months left in the period, this one included; zero or negative once it has passed. */
@@ -41,13 +41,20 @@ export interface TargetFigures {
   readonly overallLeft: Money;
   /** YNAB's `goal_under_funded`, as its API publishes it. */
   readonly underfunded: Money;
-  /** Underfunded as the apps show it: a future month ignores funding from before it (R3). */
-  readonly appsUnderfunded: Money;
   /** YNAB's `goal_percentage_complete`: a floored whole percent, 0..100 (R3). */
   readonly percentageComplete: number;
   /** Months to completion (not published by YNAB's API): C, or ⌈left / assigned⌉ undated (R3). */
   readonly expectedCompletion: number;
-  /** Snoozed for this month: the apps' underfunded is 0, the API's keeps it (R4, Lab L-87). */
+}
+
+/** A category's target figures for one month, YNAB's API's first (contracts/functions.md, R3). */
+export interface TargetFigures extends TargetMonth {
+  /**
+   * The month as the apps show it, and auto-assign reads it: in a future month, what is left over
+   * waits for a refill's period to begin (Lab L-184); snoozed, nothing is underfunded (Lab L-87).
+   */
+  readonly apps: TargetMonth;
+  /** Snoozed for this month (R4). */
   readonly snoozed: boolean;
 }
 
@@ -105,20 +112,18 @@ function periodEnd(target: Target, month: YearMonth, due: IsoDate | null): YearM
   return undated ? month : monthOf(due);
 }
 
-/** The period's first month (R3): the month itself, or the creation month once a date has passed. */
-function periodStart(target: Target, month: YearMonth, end: YearMonth): YearMonth {
-  return end >= month ? month : monthOf(target.createdOn);
-}
-
 /**
- * Whether the month begins a new period of the target (Lab L-93): every month for an undated
- * target, else the creation month or a month whose due date differs from the month before's,
- * that is, the month after a due date. A first period runs from creation to the first due date,
- * however many cadence steps that is (review of 66f7e05).
+ * The month from which the period's funding adds up (client `calculateCurrentGoalPeriod`,
+ * `wrapper.pretty.js:140276`): the month itself for an undated spending target; the creation
+ * month for an undated balance target and until a first due date, however many cadence steps
+ * away that is; then the month after the last due date.
  */
-function beginsPeriod(target: Target, month: YearMonth, due: IsoDate | null): boolean {
-  if (due === null || month === monthOf(target.createdOn)) return true;
-  return dueDateIn(target, addMonths(month, -1)) !== due;
+function periodStart(target: Target, month: YearMonth, due: IsoDate | null): YearMonth {
+  const created = monthOf(target.createdOn);
+  const step = cadenceMonths(target);
+  if (due === null || target.dueDate === null) return step === 0 ? created : month;
+  if (step === 0 || month <= monthOf(target.dueDate)) return created;
+  return addMonths(monthOf(due), 1 - step);
 }
 
 const max0 = (amount: Money): Money => (amount > 0 ? amount : ZERO);
@@ -157,16 +162,16 @@ export const amountIn = (target: Target, month: YearMonth): Money => perWeekday(
 
 /**
  * One month of a target (R3; `goals.py` `compute_goal`). `previous` is the month before's
- * available and funded; null where no earlier funding may count.
+ * funding, and what of its available counts where a period starts.
  */
 function monthOfTarget(
   target: Target,
   month: YearMonth,
   cell: CategoryState,
-  previous: Previous | null,
+  previous: Previous,
   step: number,
   cardDebt: CardDebt,
-): Omit<TargetFigures, "appsUnderfunded" | "snoozed"> {
+): TargetMonth {
   const due = dueDateIn(target, month);
   const end = periodEnd(target, month, due);
   // C, not clipped (R3; analysis §14): zero or negative once a due date has passed.
@@ -194,20 +199,14 @@ function monthOfTarget(
   }
 
   // Funded: what is assigned this month, plus at the period's first month the money left over,
-  // and later the previous month's funded. "Set aside another" ignores the leftover only where a
-  // period starts; within a dated period its funding carries (R3; Lab L-93: 50 set aside in
-  // December toward a yearly 600 left January 550 over 11 months, 50.00, where goals.py, which
-  // never carries for it, asks 54.55).
-  let funded = assigned;
-  if (previous !== null) {
-    const setAside = target.kind === "neededForSpending" && target.wholeAmount;
-    let carried: Money;
-    if (setAside) carried = beginsPeriod(target, month, due) ? ZERO : previous.funded;
-    else
-      carried =
-        month === periodStart(target, month, end) ? max0(previous.available) : previous.funded;
-    funded = add(funded, carried, context);
-  }
+  // and later the previous month's funded, so what the period set aside keeps counting once
+  // spent (Lab L-177, L-182, L-183; client `calculateGoals`, `wrapper.pretty.js:140150-140165`;
+  // `goals.py` counts what is left instead). "Set aside another" starts a period from nothing
+  // (Lab L-93, L-95).
+  const setAside = target.kind === "neededForSpending" && target.wholeAmount;
+  const starts = month === periodStart(target, month, due);
+  const leftover = setAside ? ZERO : max0(previous.available);
+  const funded = add(assigned, starts ? leftover : previous.funded, context);
   const balanceKind = target.kind === "targetBalance" || target.kind === "targetBalanceByDate";
   const left = max0(sub(goal, balanceKind ? available : funded, context));
   // Balance targets measure what the category holds, a card's pay-off what is funded against
@@ -238,12 +237,10 @@ function monthOfTarget(
   const need = monthsLeft > 0 ? max0(ceilToStep(weighted, monthsLeft, step)) : ZERO;
   let underfunded: Money;
   if (monthsLeft <= 0) underfunded = ZERO;
-  // An unassigned surplus (assigned < 0 and goal − available + assigned < 0) asks only for
-  // what the target lacks (R3; goals.py tests this one expression for both kinds).
-  else if (assigned < 0 && add(sub(goal, available, context), assigned, context) < 0) {
-    underfunded = max0(
-      sub(goal, target.kind === "targetBalanceByDate" ? available : funded, context),
-    );
+  // Money taken back from a target already met asks only for what it lacks now (client
+  // `calculateGoals`; Lab L-186, where `goals.py` tests what is available for both kinds).
+  else if (assigned < 0 && weighted < 0) {
+    underfunded = left;
   } else underfunded = max0(sub(need, assigned, context));
   return {
     dueDate: due,
@@ -260,8 +257,7 @@ function monthOfTarget(
 
 /**
  * A target's figures for the month, chained from its creation month so funding carries as R3
- * says. The apps' underfunded ignores funding from before a future month (API contract's note
- * on `goal_under_funded`; US1-AS8).
+ * says.
  */
 function figuresOf(
   target: Target,
@@ -273,26 +269,25 @@ function figuresOf(
   snoozed: boolean,
 ): TargetFigures {
   const created = monthOf(target.createdOn);
-  let previous: Previous = {
-    available: cellOf(addMonths(created, -1)).available,
-    funded: ZERO,
+  /** The chain, with what is left over counting where a period starts in a month `counts` takes. */
+  const chain = (counts: (month: YearMonth) => boolean) => {
+    let funded = ZERO;
+    for (let m = created; ; m = addMonths(m, 1)) {
+      const available = counts(m) ? cellOf(addMonths(m, -1)).available : ZERO;
+      const result = monthOfTarget(target, m, cellOf(m), { available, funded }, step, cardDebt);
+      if (m >= month) return result;
+      funded = result.overallFunded;
+    }
   };
-  let result = monthOfTarget(target, created, cellOf(created), previous, step, cardDebt);
-  for (let m = created; m < month;) {
-    previous = { available: cellOf(m).available, funded: result.overallFunded };
-    m = addMonths(m, 1);
-    result = monthOfTarget(target, m, cellOf(m), previous, step, cardDebt);
-  }
-  // A refill viewed in a future month asks its full amount in the apps (US1-AS8); a "set aside
-  // another" keeps what its period has set aside so far (Lab L-93: the web app's January asks
-  // 50.00 of the 550 left, as the API does).
-  const ignoresEarlier =
-    month > current && target.kind === "neededForSpending" && !target.wholeAmount;
-  const apps = ignoresEarlier
-    ? monthOfTarget(target, month, cellOf(month), null, step, cardDebt)
-    : result;
+  const result = chain(() => true);
+  // In the apps, what is left over counts for a refill only once its period has begun (client
+  // `goalOverallFunded` and `goalTarget`, `wrapper.pretty.js:145373`; US1-AS8, Lab L-184: an
+  // undated 100 with 30 left over asks January 100 in the web app and 70 in the API). What a
+  // period already running has set aside counts in both (Lab L-182).
+  const apps =
+    month > current && target.kind === "neededForSpending" ? chain((m) => m <= current) : result;
   // A snooze silences the target's part in the apps only; the API still publishes it (L-87).
-  return { ...result, appsUnderfunded: snoozed ? ZERO : apps.underfunded, snoozed };
+  return { ...result, apps: snoozed ? { ...apps, underfunded: ZERO } : apps, snoozed };
 }
 
 /**

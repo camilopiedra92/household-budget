@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { PlanDetail } from "ynab";
 import { applySteps } from "./in-memory-plan.ts";
 import { MigrationRefused, planToSteps } from "./map.ts";
+import { compareFacts } from "./reconcile.ts";
 import { account, category, id, month, names, part, plan, richPlan, tx } from "./ynab-fixtures.ts";
 
 const owner = id(1);
@@ -2043,6 +2044,119 @@ describe("YNAB's imports, matches and renaming rules (T047, US9, research R13)",
       name: "Credit Card Interest",
     });
     expect(state.transactions.find((t) => t.id === id(63))?.categoryId).toBe(id(24));
+  });
+
+  // Lab L-126, read again 2026-12-22: after unmatching a split whose total changed, YNAB's API
+  // still lists its match and import id beside the import it brought back; the web app does not.
+  it("carries a match YNAB undid as undone, its import id left to the import that came back (L-126)", () => {
+    const { p, movements } = imported();
+    const undone = { import_id: "YNAB:-4000:2026-12-20:1", import_payee_name: "BANK" };
+    p.transactions = [
+      ...(p.transactions ?? []),
+      tx(66, 31, -4_000, { ...undone, approved: false }),
+      tx(67, 31, -5_000, { ...undone, matched_transaction_id: id(66) }),
+    ] as NonNullable<PlanDetail["transactions"]>;
+    const given = read(p, { moneyMovements: movements });
+    const state = applySteps(planToSteps(given, options), actor, "2026-12-22");
+    expect(state.transactions.find((t) => t.id === id(66))?.importId).toBe(undone.import_id);
+    expect(state.transactions.find((t) => t.id === id(67))).toMatchObject({
+      importId: null,
+      importPayeeName: null,
+      matchedTransactionId: null,
+    });
+    expect(compareFacts(state, p)).toEqual([]);
+    expect(planToSteps(given, options, state).map((s) => s.action.name)).toEqual([
+      "recordMigrationRun",
+    ]);
+  });
+
+  // The Lab plan after its Fresh Start (2026-12-22): two Credit Card Interest categories.
+  describe("a plan YNAB gives two Credit Card Interest categories", () => {
+    const two = () => {
+      const { p, movements, history } = imported();
+      p.categories = [
+        ...(p.categories ?? []),
+        category(25, id(10), "Credit Card Interest", { internal: true }),
+      ] as NonNullable<PlanDetail["categories"]>;
+      p.transactions = [
+        ...(p.transactions ?? []),
+        tx(64, 31, -1_500, { category_id: id(25) }),
+      ] as NonNullable<PlanDetail["transactions"]>;
+      const partner = history.map((h) => (h.id === id(60) ? { ...h, category_id: id(25) } : h));
+      return read(p, { moneyMovements: movements, transactionHistory: partner });
+    };
+
+    it("keeps one, the first by id, with every charge in it, and a re-run changes nothing", () => {
+      const state = applySteps(planToSteps(two(), options), actor, "2026-12-12");
+      expect(
+        state.categories.filter((c) => c.kind === "creditCardInterest").map((c) => c.id),
+      ).toEqual([id(24)]);
+      for (const n of [63, 64])
+        expect(state.transactions.find((t) => t.id === id(n))?.categoryId).toBe(id(24));
+      expect(state.matchedPartners.map((m) => m.fields.categoryId)).toEqual([id(24)]);
+      expect(planToSteps(two(), options, state).map((s) => s.action.name)).toEqual([
+        "recordMigrationRun",
+      ]);
+    });
+
+    it("takes the money moves of both to the one kept, and leaves out one between them", () => {
+      const given = two();
+      const [first] = imported().movements;
+      if (first === undefined) throw new Error("no movement in the fixture");
+      const moved = (n: number, from: string | null, to: string | null) => ({
+        ...first,
+        id: id(n),
+        from_category_id: from,
+        to_category_id: to,
+      });
+      const moneyMovements = [
+        first,
+        moved(92, null, id(25)),
+        moved(93, id(25), id(23)),
+        moved(94, id(25), id(24)),
+      ];
+      const state = applySteps(
+        planToSteps({ ...given, moneyMovements }, options),
+        actor,
+        "2026-12-12",
+      );
+      expect(state.moneyMovements.map((m) => [m.id, m.fromCategoryId, m.toCategoryId])).toEqual([
+        [first.id, first.from_category_id, first.to_category_id],
+        [id(92), null, id(24)],
+        [id(93), id(24), id(23)],
+      ]);
+    });
+
+    it("still refuses an internal category of another name beside it", () => {
+      const given = two();
+      const other = category(26, id(10), "Another", { internal: true });
+      const plan = {
+        ...given.plan,
+        categories: [...(given.plan.categories ?? []), other],
+      } as PlanDetail;
+      expect(() => planToSteps({ ...given, plan }, options)).toThrow(MigrationRefused);
+    });
+
+    it("keeps the one the stored plan holds when YNAB adds one with a lower id", () => {
+      const { state } = migrate(true);
+      const given = two();
+      const added = {
+        ...given,
+        plan: {
+          ...given.plan,
+          categories: (given.plan.categories ?? []).map((c) =>
+            c.id === id(25) ? { ...c, id: id(3) } : c,
+          ),
+          transactions: (given.plan.transactions ?? []).map((t) =>
+            t.id === id(64) ? { ...t, category_id: id(3) } : t,
+          ),
+        },
+        transactionHistory: read(given.plan, { transactionHistory: imported().history })
+          .transactionHistory,
+      };
+      const after = applySteps(planToSteps(added, options, state), actor, "2026-12-12", state);
+      expect(after.transactions.find((t) => t.id === id(64))?.categoryId).toBe(id(24));
+    });
   });
 
   // Delta runs between which a member matches or unmatches in YNAB (review of US9).

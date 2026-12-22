@@ -139,7 +139,7 @@ function underfundedProposal(
     if (total <= 0) continue;
     need.set(category.id, total);
     const target = ctx.targets.get(category.id);
-    const goal = ctx.goals.get(category.id);
+    const goal = ctx.goals.get(category.id)?.apps;
     const weekly = target?.cadence === WEEKLY;
     // A weekly target set this month counts its weeks from today (Lab L-91).
     const from =
@@ -193,7 +193,7 @@ function underfundedProposal(
       // past whole weeks.
       if (target?.cadence === WEEKLY && wanted > 0) {
         let cap = target.amount;
-        const held = ctx.goals.get(id)?.overallFunded ?? ZERO;
+        const held = ctx.goals.get(id)?.apps.overallFunded ?? ZERO;
         if (already === 0 && held > 0) cap = sub(cap, remainder(held, target.amount));
         if (cap < wanted) wanted = cap;
       }

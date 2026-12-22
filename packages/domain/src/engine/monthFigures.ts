@@ -2,6 +2,7 @@ import { add, neg, sub, ZERO, type Money } from "../money/money.ts";
 import { creditAccountTypes, isOnBudget, type PlanFacts } from "../ontology/objects.ts";
 import { addMonths, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
 import { categoryFlows } from "./activity.ts";
+import { atStep } from "./atStep.ts";
 import { CardLedger } from "./creditCards.ts";
 
 /**
@@ -36,12 +37,16 @@ export interface CategoryMonth {
   readonly paymentsFromCards: Money;
 }
 
+/** A card payment category's payments that are not from another card: the plan's own cash. */
+export const cashPayments = (c: CategoryMonth): Money =>
+  sub(c.paymentsMade, c.paymentsFromCards, "cash payments");
+
 /**
  * A card payment category's Funded Spending: its activity less the payments that are not from
  * another card (Lab L-118, YR-73; the client's `fundedSpendingThisMonth`).
  */
 export const fundedSpending = (c: CategoryMonth): Money =>
-  sub(c.activity, sub(c.paymentsMade, c.paymentsFromCards, "funded spending"), "funded spending");
+  sub(c.activity, cashPayments(c), "funded spending");
 
 export interface MonthResult {
   readonly month: YearMonth;
@@ -104,7 +109,8 @@ export function monthRange(facts: PlanFacts, today: IsoDate): YearMonth[] {
 
 const key = (month: YearMonth, category: string): string => `${month}|${category}`;
 
-export function monthFigures(facts: PlanFacts, today: IsoDate): Figures {
+export function monthFigures(stored: PlanFacts, today: IsoDate): Figures {
+  const facts = atStep(stored);
   const months = monthRange(facts, today);
   const assigned = new Map<string, Money>();
   for (const a of facts.assignments) assigned.set(key(a.month, a.categoryId), a.amount);

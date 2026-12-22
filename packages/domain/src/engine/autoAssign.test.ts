@@ -146,6 +146,24 @@ describe("auto-assign's proposals other than underfunded (T026, FR-013, research
     );
   });
 
+  // Lab L-184: an undated refill of 100 with 30 left over and 90 assigned in January, still to
+  // come, asks 10 more in the web app and has nothing to give back; YNAB's API asks nothing.
+  it("finds no overfunding in a future month's refill that the apps still find short (Lab L-184)", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .categoryNamed("a")
+      .transaction("checking", "2026-12-01", 500_000, "rta")
+      .assign("a", "2026-12", 30_000)
+      .assign("a", "2027-01", 90_000)
+      .target("a", { amount: 100_000 })
+      .build();
+    const january = yearMonth("2027-01");
+    const of = (option: AutoAssignOption) =>
+      autoAssignProposal(facts, today, january, option, month).changes;
+    expect(of("reduceOverfunding")).toEqual([]);
+    expect(of("underfunded")).toEqual([{ categoryId: "a", assigned: 100_000, delta: 10_000 }]);
+  });
+
   it("covers the month's visible categories, a group or a selection (FR-013, EC:auto-assign)", () => {
     const built = planFacts("2026-12")
       .account("checking", "checking")
@@ -516,7 +534,7 @@ describe("a month past the plan's last (feature 002 review 6, YR-36)", () => {
       .transaction("checking", "2026-12-01", 1_000_000, "rta")
       .build();
     const month = yearMonth("2027-03");
-    expect(targetFigures(facts, today, month).get("a")?.appsUnderfunded).toBe(100_000);
+    expect(targetFigures(facts, today, month).get("a")?.apps.underfunded).toBe(100_000);
     expect(
       autoAssignProposal(facts, today, month, "underfunded", { kind: "month" }).changes,
     ).toEqual([{ categoryId: "a", assigned: 100_000, delta: 100_000 }]);

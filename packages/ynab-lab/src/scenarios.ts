@@ -2381,6 +2381,384 @@ export const scenarios: readonly Scenario[] = [
       "next Ready to Assign delta": -80_000,
     },
   },
+  {
+    id: "L-187",
+    question: "C-7: a card pays another card on the date of its purchase",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 20_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X" },
+      { kind: "transaction", account: "cardA", amount: -7_000, transferTo: "cardB" },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Observed 2026-12-22, one run.
+    expected: {
+      "Ready to Assign delta": -20_000,
+      "Card A payment activity": 0,
+      "Card B payment activity": 20_000,
+    },
+  },
+  {
+    id: "L-188",
+    question: "C-7: a card pays another card beyond that date's purchase",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 20_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X" },
+      { kind: "transaction", account: "cardA", amount: -25_000, transferTo: "cardB" },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Observed 2026-12-22, one run.
+    expected: {
+      "Ready to Assign delta": -15_000,
+      "Card A payment activity": 0,
+      "Card B payment activity": 20_000,
+    },
+  },
+  {
+    id: "L-189",
+    question: "C-7: tracking then checking pay a card beyond one date's purchase",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 20_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X" },
+      { kind: "transaction", account: "tracking", amount: -15_000, transferTo: "cardB" },
+      { kind: "transaction", account: "checking", amount: -15_000, transferTo: "cardB" },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Equal payments follow YNAB's ids, so a rerun can differ, as L-190's did (register C-7).
+    expected: "pending",
+  },
+  {
+    id: "L-190",
+    question: "C-7: checking then tracking pay a card beyond one date's purchase",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 20_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X" },
+      { kind: "transaction", account: "checking", amount: -15_000, transferTo: "cardB" },
+      { kind: "transaction", account: "tracking", amount: -15_000, transferTo: "cardB" },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Equal payments follow YNAB's ids, so a rerun can differ, as L-190's did (register C-7).
+    expected: "pending",
+  },
+  {
+    id: "L-191",
+    question: "C-7: tracking then another card pay a card beyond one date's purchase",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 20_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X" },
+      { kind: "transaction", account: "tracking", amount: -15_000, transferTo: "cardB" },
+      { kind: "transaction", account: "cardA", amount: -15_000, transferTo: "cardB" },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Equal payments follow YNAB's ids, so a rerun can differ, as L-190's did (register C-7).
+    expected: "pending",
+  },
+  {
+    id: "L-192",
+    question: "C-7: another card then tracking pay a card beyond one date's purchase",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 20_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X" },
+      { kind: "transaction", account: "cardA", amount: -15_000, transferTo: "cardB" },
+      { kind: "transaction", account: "tracking", amount: -15_000, transferTo: "cardB" },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Equal payments follow YNAB's ids, so a rerun can differ, as L-190's did (register C-7).
+    expected: "pending",
+  },
+  {
+    id: "L-193",
+    question: "C-7: a card is paid, then pays another card, on one date",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 20_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X" },
+      { kind: "transaction", account: "checking", amount: -10_000, transferTo: "cardA" },
+      { kind: "transaction", account: "cardA", amount: -10_000, transferTo: "cardB" },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Observed 2026-12-22, one run.
+    expected: {
+      "Ready to Assign delta": -20_000,
+      "Card A payment activity": -10_000,
+      "Card B payment activity": 20_000,
+    },
+  },
+  {
+    id: "L-194",
+    question: "C-7: a card pays another card, then is paid, on one date",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 20_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X" },
+      { kind: "transaction", account: "cardA", amount: -10_000, transferTo: "cardB" },
+      { kind: "transaction", account: "checking", amount: -10_000, transferTo: "cardA" },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card A payment activity",
+        kind: "paymentCategory",
+        card: "cardA",
+        month: "this",
+        field: "activity",
+      },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Observed 2026-12-22, one run.
+    expected: {
+      "Ready to Assign delta": -20_000,
+      "Card A payment activity": -10_000,
+      "Card B payment activity": 20_000,
+    },
+  },
+  {
+    id: "L-195",
+    question: "C-7: tracking 18 then checking 12 on the date of a purchase of 20",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 20_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X" },
+      { kind: "transaction", account: "tracking", amount: -18_000, transferTo: "cardB" },
+      { kind: "transaction", account: "checking", amount: -12_000, transferTo: "cardB" },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Observed 2026-12-22, one run.
+    expected: { "Ready to Assign delta": -20_000, "Card B payment activity": 0 },
+  },
+  {
+    id: "L-196",
+    question: "C-7: checking 12 then tracking 18 on the date of a purchase of 20",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 20_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X" },
+      { kind: "transaction", account: "checking", amount: -12_000, transferTo: "cardB" },
+      { kind: "transaction", account: "tracking", amount: -18_000, transferTo: "cardB" },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Observed 2026-12-22, one run.
+    expected: { "Ready to Assign delta": -20_000, "Card B payment activity": 0 },
+  },
+  {
+    id: "L-197",
+    question: "C-7: tracking 12 then checking 18 on the date of a purchase of 20",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 20_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X" },
+      { kind: "transaction", account: "tracking", amount: -12_000, transferTo: "cardB" },
+      { kind: "transaction", account: "checking", amount: -18_000, transferTo: "cardB" },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Observed 2026-12-22, one run.
+    expected: { "Ready to Assign delta": -10_000, "Card B payment activity": -10_000 },
+  },
+  {
+    id: "L-198",
+    question: "C-7: checking 18 then tracking 12 on the date of a purchase of 20",
+    categories: ["X"],
+    steps: [
+      { kind: "assign", category: "X", amount: 20_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X" },
+      { kind: "transaction", account: "checking", amount: -18_000, transferTo: "cardB" },
+      { kind: "transaction", account: "tracking", amount: -12_000, transferTo: "cardB" },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Observed 2026-12-22, one run.
+    expected: { "Ready to Assign delta": -10_000, "Card B payment activity": -10_000 },
+  },
+  {
+    id: "L-199",
+    question: "C-7: a card with 10 of credit sends 8 to a card and 12 to checking on one date",
+    categories: ["P", "X"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: 10_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -8_000, transferTo: "cardB", day: 5 },
+      { kind: "transaction", account: "cardA", amount: -12_000, transferTo: "checking", day: 5 },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Observed 2026-12-22, one run.
+    expected: { "Ready to Assign delta": 2_000, "Card B payment activity": 0 },
+  },
+  {
+    id: "L-200",
+    question: "C-7: a card with 10 of credit sends 12 to a card and 8 to checking on one date",
+    categories: ["P", "X"],
+    steps: [
+      { kind: "transaction", account: "cardA", amount: 10_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "X", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -8_000, transferTo: "checking", day: 5 },
+      { kind: "transaction", account: "cardA", amount: -12_000, transferTo: "cardB", day: 5 },
+    ],
+    readings: [
+      { label: "Ready to Assign delta", kind: "readyToAssignDelta", month: "this" },
+      {
+        label: "Card B payment activity",
+        kind: "paymentCategory",
+        card: "cardB",
+        month: "this",
+        field: "activity",
+      },
+    ],
+    // Observed 2026-12-22, one run.
+    expected: { "Ready to Assign delta": 8_000, "Card B payment activity": -10_000 },
+  },
 ];
 
 // Feature 002's questions (research R12). Amounts are synthetic; categories are created as

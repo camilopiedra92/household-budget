@@ -33,7 +33,7 @@ import {
   stepOf,
 } from "@ynab-v2/domain";
 import type { PlanDetail, TransactionSummaryBase } from "ynab";
-import { withUuidIds, withUuidTransactionIds, ynabNames } from "./map.ts";
+import { interestCategoriesOf, planAsHeld, withUuidIds } from "./map.ts";
 
 /** What the reconciliation reads from an export folder (contracts/migration-cli.md). */
 export interface ExportFiles {
@@ -427,7 +427,7 @@ function collector() {
  * YNAB links it to nothing; the part carries YNAB's link and is compared (register YR-37).
  */
 export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference[] {
-  const plan = withUuidTransactionIds(ynabPlan);
+  const { plan } = planAsHeld(ynabPlan, facts);
   const parts = (plan.subtransactions ?? []).filter((p) => !p.deleted);
   const parents = new Set(parts.map((p) => p.transaction_id));
   const partPairs = new Set(parts.flatMap((p) => p.transfer_transaction_id ?? []));
@@ -470,10 +470,7 @@ export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference
     ]);
   }
   // YNAB's Credit Card Interest category: its one internal category besides the fixed two (L-110).
-  const fixed: readonly string[] = [ynabNames.readyToAssign, ynabNames.uncategorized];
-  const interest = (plan.categories ?? []).filter(
-    (c) => c.internal && !c.deleted && !fixed.includes(c.name),
-  );
+  const interest = interestCategoriesOf(plan.categories ?? []);
   const ourInterest = facts.categories.filter((c) => c.kind === "creditCardInterest");
   for (const c of interest) {
     const o = ourInterest.find((k) => k.id === c.id);
@@ -533,9 +530,10 @@ export function compareFacts(facts: PlanFacts, ynabPlan: PlanDetail): Difference
  */
 export function comparePublished(
   facts: PlanFacts,
-  ynabPlan: PlanDetail,
+  published: PlanDetail,
   today: IsoDate,
 ): Difference[] {
+  const { plan: ynabPlan } = planAsHeld(published, facts);
   const { differences, compare, presence } = collector();
   const asOf = monthOf(today) as string;
 
@@ -708,7 +706,7 @@ export function compareImports(
   accountId: string,
   entered: ReadonlySet<string>,
 ): Difference[] {
-  const plan = withUuidTransactionIds(ynabPlan);
+  const { plan } = planAsHeld(ynabPlan, ours);
   const { differences, compare, presence } = collector();
   const ourPayee = new Map(ours.payees.map((p) => [p.id, p.name]));
   const ynabPayee = new Map((plan.payees ?? []).map((p) => [p.id, p.name]));
@@ -972,10 +970,10 @@ export function comparePartners(
   ynabPlan: PlanDetail,
   history: readonly TransactionSummaryBase[],
 ): { differences: Difference[]; unread: number } {
-  const plan = withUuidTransactionIds(ynabPlan);
+  const { plan, line } = planAsHeld(ynabPlan, facts);
   const live = (plan.transactions ?? []).filter((t) => !t.deleted);
   const liveIds = new Set(live.map((t) => t.id));
-  const held = new Map(history.map((h) => withUuidIds(h)).map((h) => [h.id, h]));
+  const held = new Map(history.map((h) => line(withUuidIds(h))).map((h) => [h.id, h]));
   const ours = new Map(facts.matchedPartners.map((p) => [p.id, p]));
   const payeeIds = new Set(facts.payees.map((p) => p.id));
   const { differences, compare, presence } = collector();
@@ -1033,7 +1031,7 @@ export function resendImports(
   history: readonly TransactionSummaryBase[],
   newId: () => string,
 ): { sent: number; differences: Difference[] } {
-  const plan = withUuidTransactionIds(ynabPlan);
+  const { plan } = planAsHeld(ynabPlan, state);
   const byAccount = new Map<string, Map<string, TransactionSummaryBase>>();
   // An account the plan does not hold is one YNAB deleted, which its whole read leaves out and
   // the migration does not carry: it re-sends nothing. A missing live account is reported with

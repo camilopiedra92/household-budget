@@ -38,12 +38,31 @@ interface Outflow {
   readonly pieceId: string;
 }
 
+/** Money leaving a card for a budget account or another card. */
+interface Sent {
+  readonly amount: Money;
+  /** The card it pays, or null when it reaches cash. */
+  readonly to: string | null;
+  /** The receiving side's row. */
+  readonly id: string;
+}
+
+/** Money reaching a card by transfer. */
+interface Payment {
+  readonly amount: Money;
+  /** The part that is new debt of the card that sent it; the rest pays like cash. */
+  readonly debt: Money;
+  readonly offBudget: boolean;
+  readonly id: string;
+}
+
 interface CardDay {
-  readonly date: IsoDate;
   readonly outflows: Outflow[];
   readonly inflows: { readonly categoryId: string; readonly amount: Money }[];
   readonly readyToAssign: Money[];
-  readonly transfers: { readonly amount: Money; readonly other: string }[];
+  readonly sent: Sent[];
+  /** Payments from accounts that are not cards; another card's are what it sent. */
+  readonly payments: Payment[];
 }
 
 const positive = (m: Money): Money => (m > 0 ? m : ZERO);
@@ -55,18 +74,27 @@ const byLargest = (a: Outflow, b: Outflow): number =>
   byId(a.transactionId, b.transactionId) ||
   byId(a.pieceId, b.pieceId);
 
+/**
+ * A date's transfers go by signed amount: what a card sends largest first (L-199, L-200), then
+ * what pays it smallest first (L-195 to L-198), whatever the order of entry. Equal ones follow
+ * YNAB's ids, which we do not hold (L-189 to L-192), so ours do (register C-7, YR-35).
+ */
+const byAmount = (
+  a: { readonly amount: Money; readonly id: string },
+  b: { readonly amount: Money; readonly id: string },
+): number => a.amount - b.amount || byId(a.id, b.id);
+
 export class CardLedger {
-  private readonly days = new Map<string, CardDay[]>();
+  /** Each date's cards, the dates in order. */
+  private readonly dates: readonly (readonly [IsoDate, ReadonlyMap<string, CardDay>])[];
   private readonly balance = new Map<string, Money>();
   private readonly paymentOf = new Map<string, string>();
-  private readonly cards: ReadonlySet<string>;
-  private readonly onBudget: ReadonlySet<string>;
 
   constructor(facts: PlanFacts, flows: readonly CategoryFlow[]) {
-    this.cards = new Set(
+    const cards = new Set(
       facts.accounts.filter((a) => creditAccountTypes.includes(a.type)).map((a) => a.id),
     );
-    this.onBudget = new Set(facts.accounts.filter((a) => isOnBudget(a.type)).map((a) => a.id));
+    const onBudget = new Set(facts.accounts.filter((a) => isOnBudget(a.type)).map((a) => a.id));
     const readyToAssignId = facts.categories.find((c) => c.kind === "readyToAssignInflow")?.id;
     const payments = new Set<string>();
     for (const c of facts.categories) {
@@ -75,18 +103,22 @@ export class CardLedger {
         payments.add(c.id);
       }
     }
+    const dates = new Map<IsoDate, Map<string, CardDay>>();
     const dayOf = (card: string, date: IsoDate): CardDay => {
-      const list = this.days.get(card) ?? [];
-      this.days.set(card, list);
-      let day = list.find((d) => d.date === date);
-      if (day === undefined) {
-        day = { date, outflows: [], inflows: [], readyToAssign: [], transfers: [] };
-        list.push(day);
-      }
+      const days = dates.get(date) ?? new Map<string, CardDay>();
+      dates.set(date, days);
+      const day = days.get(card) ?? {
+        outflows: [],
+        inflows: [],
+        readyToAssign: [],
+        sent: [],
+        payments: [],
+      };
+      days.set(card, day);
       return day;
     };
     for (const flow of flows) {
-      if (!this.cards.has(flow.accountId) || flow.offBudgetTransfer) continue;
+      if (!cards.has(flow.accountId) || flow.offBudgetTransfer) continue;
       const day = dayOf(flow.accountId, flow.date);
       if (flow.categoryId === readyToAssignId) {
         day.readyToAssign.push(flow.amount);
@@ -108,7 +140,7 @@ export class CardLedger {
     // the Action never lets a split's parent itself be a transfer.
     const parents = new Map(facts.transactions.map((t) => [t.id, t]));
     const legs = [
-      ...facts.transactions.map((t) => ({ ...t, transactionId: t.id })),
+      ...facts.transactions,
       ...facts.subtransactions.flatMap((p) => {
         const parent = parents.get(p.transactionId);
         return parent === undefined
@@ -117,28 +149,26 @@ export class CardLedger {
       }),
     ];
     for (const leg of legs) {
-      if (!this.cards.has(leg.accountId) || leg.transferAccountId === null) continue;
-      // Out of a card to off budget it is a flow under Uncategorized (YR-10, L-34, L-62).
-      if (leg.categoryId === null && (leg.amount > 0 || this.onBudget.has(leg.transferAccountId)))
-        dayOf(leg.accountId, leg.date).transfers.push({
+      const other = leg.transferAccountId;
+      if (!cards.has(leg.accountId) || other === null || leg.categoryId !== null) continue;
+      if (leg.amount > 0) {
+        if (cards.has(other)) continue; // counted from the sending card
+        dayOf(leg.accountId, leg.date).payments.push({
           amount: leg.amount,
-          other: leg.transferAccountId,
+          debt: ZERO,
+          offBudget: !onBudget.has(other),
+          id: leg.id,
         });
+      } else if (onBudget.has(other)) {
+        // Out of a card to off budget it is a flow under Uncategorized (YR-10, L-34, L-62).
+        dayOf(leg.accountId, leg.date).sent.push({
+          amount: neg(leg.amount),
+          to: cards.has(other) ? other : null,
+          id: leg.transferTransactionId ?? leg.id,
+        });
+      }
     }
-    for (const list of this.days.values()) {
-      list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-    }
-  }
-
-  /** The card's balance before `date`, from its own dates (no day of its own counts as 0). */
-  private openingBalance(card: string, date: IsoDate): Money {
-    const list = this.days.get(card) ?? [];
-    let opening = ZERO;
-    for (const day of list) {
-      if (day.date >= date) break;
-      opening = add(opening, dayTotal(day), `card ${card}`);
-    }
-    return opening;
+    this.dates = [...dates].sort(([a], [b]) => (a < b ? -1 : 1));
   }
 
   /**
@@ -156,9 +186,9 @@ export class CardLedger {
       if (id === undefined) throw new Error(`card ${card} has no payment category`);
       payment.set(id, add(payment.get(id) ?? ZERO, amount, `payment ${id}`));
     };
-    for (const [card, list] of this.days) {
-      for (const day of list) {
-        if (monthOf(day.date) !== month) continue;
+    for (const [date, days] of this.dates) {
+      if (monthOf(date) !== month) continue;
+      for (const [card, day] of days) {
         let balance = this.balance.get(card) ?? ZERO;
         const debtBefore = positive(neg(balance));
         const out = sum(
@@ -219,69 +249,72 @@ export class CardLedger {
             );
           balance = add(balance, amount, `card ${card}`);
         }
-        // Transfers come last on their date: spending and a payment on one date leave Ready
-        // to Assign untouched, the payment never beyond a debt that date creates (L-52).
-        for (const t of day.transfers) {
-          fromDebt = add(
-            fromDebt,
-            this.transfer(card, day.date, balance, t, move),
-            "Ready to Assign",
-          );
-          balance = add(balance, t.amount, `card ${card}`);
-        }
         this.balance.set(card, balance);
       }
+      // Transfers come last on their date, after every card's spending: a payment pays the debt
+      // that date creates (L-52), another card's payment too (L-187, L-188). What a card sends
+      // leaves before what pays it, in either order of entry (L-193, L-194).
+      const payments = new Map<string, Payment[]>();
+      const pay = (card: string, payment: Payment) => {
+        payments.set(card, [...(payments.get(card) ?? []), payment]);
+      };
+      for (const [card, day] of days) {
+        for (const payment of day.payments) pay(card, payment);
+        for (const { amount, to, id } of day.sent.toSorted((a, b) => byAmount(b, a))) {
+          const debt = this.send(card, amount);
+          if (to === null) fromDebt = add(fromDebt, debt, "Ready to Assign");
+          else pay(to, { amount, debt, offBudget: false, id });
+        }
+      }
+      for (const [card, received] of payments)
+        for (const payment of received.sort(byAmount))
+          fromDebt = add(fromDebt, this.receive(card, payment, move), "Ready to Assign");
     }
     return { payment, creditOverspending: credit, readyToAssign, fromDebt };
   }
 
   /**
-   * A transfer on a card, seen from that card. Returns what it adds to Ready to Assign.
-   * - Into the card from a budget account: a payment, which lowers the payment category by
-   *   all of it, even past zero (YR-5, L-2); what it adds beyond the card's debt also reaches
-   *   Ready to Assign this month, all of it on a card that owes nothing (L-38, L-45).
-   * - Out of a card: its credit first, then new debt (L-42). Into a budget account, credit
-   *   changes nothing (L-32) and new debt arrives as income to Ready to Assign (L-7). Into a
-   *   card, credit pays it like cash (L-43) and what it pays beyond the debt is income; new
-   *   debt then moves untouched into what the card still owes (L-33) and arrives as income
-   *   beyond it (L-7, L-61), credit and debt in one transfer each by its own rule (L-60).
-   * - From off budget into a card: a payment from cash up to the debt (L-35), nothing beyond
-   *   it (L-63). Out of a card to off budget is not one of these: it is spending under its
-   *   category, Uncategorized when YNAB lists none (YR-10, L-34, L-62; see activity.ts).
+   * Money out of a card: its credit first, then new debt, which it returns (L-42). Into a budget
+   * account, credit changes nothing (L-32) and new debt arrives as income to Ready to Assign
+   * (L-7). Out of a card to off budget is not one of these: it is spending under its category,
+   * Uncategorized when YNAB lists none (YR-10, L-34, L-62; see activity.ts).
    */
-  private transfer(
+  private send(card: string, amount: Money): Money {
+    const balance = this.balance.get(card) ?? ZERO;
+    this.balance.set(card, sub(balance, amount, `card ${card}`));
+    return sub(amount, min(amount, positive(balance)), `card ${card}`);
+  }
+
+  /**
+   * A payment into a card. Returns what it adds to Ready to Assign.
+   * - From a budget account: it lowers the payment category by all of it, even past zero (YR-5,
+   *   L-2); what it adds beyond the card's debt also reaches Ready to Assign this month, all of
+   *   it on a card that owes nothing (L-38, L-45).
+   * - From another card: its credit pays like cash (L-43); its new debt then moves untouched
+   *   into what this card still owes (L-33) and arrives as income beyond it (L-7, L-61), credit
+   *   and debt in one transfer each by its own rule (L-60).
+   * - From off budget: a payment from cash up to the debt (L-35), nothing beyond it (L-63).
+   */
+  private receive(
     card: string,
-    date: IsoDate,
-    balance: Money,
-    t: { readonly amount: Money; readonly other: string },
+    { amount, debt, offBudget }: Payment,
     move: (card: string, amount: Money) => void,
   ): Money {
-    if (t.amount > 0) {
-      if (this.cards.has(t.other)) return ZERO; // counted on the sending card
-      const owed = positive(neg(balance));
-      if (!this.onBudget.has(t.other)) {
-        const paid = min(t.amount, owed);
-        if (paid > 0) {
-          move(card, neg(paid));
-        }
-        return ZERO;
-      }
-      move(card, neg(t.amount));
-      return positive(sub(t.amount, owed, `card ${card}`));
+    const context = `card ${card}`;
+    const balance = this.balance.get(card) ?? ZERO;
+    this.balance.set(card, add(balance, amount, context));
+    const owed = positive(neg(balance));
+    if (offBudget) {
+      move(card, neg(min(amount, owed)));
+      return ZERO;
     }
-    const out = neg(t.amount);
-    const fromCredit = min(out, positive(balance));
-    const newDebt = sub(out, fromCredit, `card ${card}`);
-    if (!this.cards.has(t.other)) return newDebt;
-    const owed = positive(neg(this.openingBalance(t.other, date)));
-    if (fromCredit > 0) {
-      move(t.other, neg(fromCredit));
-    }
-    const owedAfter = positive(sub(owed, fromCredit, `card ${t.other}`));
+    const cash = sub(amount, debt, context);
+    move(card, neg(cash));
+    const owedAfter = positive(sub(owed, cash, context));
     return add(
-      positive(sub(fromCredit, owed, `card ${t.other}`)),
-      positive(sub(newDebt, owedAfter, `card ${t.other}`)),
-      `card ${t.other}`,
+      positive(sub(cash, owed, context)),
+      positive(sub(debt, owedAfter, context)),
+      context,
     );
   }
 
@@ -301,9 +334,9 @@ export class CardLedger {
     }
     const purchases = new Map<string, Dated[]>();
     const refunds: { card: string; date: IsoDate; categoryId: string; amount: Money }[] = [];
-    for (const [card, list] of this.days) {
-      for (const { date, outflows, inflows } of list) {
-        if (monthOf(date) !== month) continue;
+    for (const [date, days] of this.dates) {
+      if (monthOf(date) !== month) continue;
+      for (const [card, { outflows, inflows }] of days) {
         for (const outflow of outflows) {
           const group = purchases.get(outflow.categoryId) ?? [];
           group.push({ ...outflow, card, date, outflow });
@@ -324,7 +357,7 @@ export class CardLedger {
         parts.set(p.outflow, sub(unfunded, taken, context));
         return sub(money, taken, context);
       };
-      // Each card's days are in date order, and so are its refunds.
+      // The dates are in order, and so are the refunds.
       for (const refund of refunds) {
         if (refund.categoryId !== categoryId) continue;
         let left = refund.amount;
@@ -343,22 +376,11 @@ export class CardLedger {
   }
 }
 
-function dayTotal(day: CardDay): Money {
-  return sum(
-    [
-      ...day.outflows.map((o) => neg(o.amount)),
-      ...day.inflows.map((i) => i.amount),
-      ...day.readyToAssign,
-      ...day.transfers.map((t) => t.amount),
-    ],
-    "card",
-  );
-}
-
 /**
  * What a card charged in interest in a month, as a positive amount: its outflows in the Credit Card
  * Interest category, split parts included and inflows ignored (feature 004, FR-022, research R11;
- * register YR-97; https://support.ynab.com/en_us/credit-card-activity-an-overview-Sk2mLluA9).
+ * register YR-97). The exact amounts, as YNAB's client sums them, not the month's at the step
+ * (YR-79; https://support.ynab.com/en_us/credit-card-activity-an-overview-Sk2mLluA9).
  */
 export function cardInterestCharges(facts: PlanFacts, accountId: string, month: YearMonth): Money {
   const interest = facts.categories.find((c) => c.kind === "creditCardInterest")?.id;

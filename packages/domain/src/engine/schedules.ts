@@ -135,9 +135,17 @@ export function upcoming(
 export interface Due {
   readonly scheduledTransactionId: string;
   readonly date: IsoDate;
-  /** More than 12 months before today: YNAB skips it and moves the schedule on (FR-006). */
+  /** Too overdue to enter (`isTooOverdue`): YNAB skips it and moves the schedule on (FR-006). */
   readonly skip: boolean;
 }
+
+/**
+ * Whether an occurrence is more than 12 whole months before today, days beyond a whole month not
+ * counted: YNAB enters one 12 months and 29 days old (client `fireAllPending`,
+ * `wrapper.pretty.js:144603`, whose `monthsApart` is a truncated difference; register YR-55).
+ */
+export const isTooOverdue = (date: IsoDate, today: IsoDate): boolean =>
+  addMonthsToDate(date, 13) <= today;
 
 /**
  * The occurrences on or before today still to enter, oldest first, in open accounts only
@@ -146,14 +154,13 @@ export interface Due {
  */
 export function dueOccurrences(facts: PlanFacts, today: IsoDate): Due[] {
   const open = new Set(facts.accounts.filter((a) => !a.closed).map((a) => a.id));
-  const oldest = addMonthsToDate(today, -12);
   return facts.scheduledTransactions
     .filter((schedule) => open.has(schedule.accountId))
     .flatMap((schedule) =>
       occurrences(schedule, schedule.dateNext, today).map((date) => ({
         scheduledTransactionId: schedule.id,
         date,
-        skip: date < oldest,
+        skip: isTooOverdue(date, today),
       })),
     )
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));

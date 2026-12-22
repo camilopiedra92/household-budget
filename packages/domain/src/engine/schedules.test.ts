@@ -319,14 +319,14 @@ describe("occurrences due to be entered (T020, FR-006, research R6)", () => {
   });
 
   it("marks an occurrence more than 12 months before today as a skip (FR-006)", () => {
-    const yearly = on(1, "yearly", "2025-12-13");
+    const yearly = on(1, "yearly", "2025-11-14");
     expect(dueOccurrences(facts(yearly), isoDate("2026-12-14"))).toEqual([
-      { scheduledTransactionId: yearly.id, date: "2025-12-13", skip: true },
-      { scheduledTransactionId: yearly.id, date: "2026-12-13", skip: false },
+      { scheduledTransactionId: yearly.id, date: "2025-11-14", skip: true },
+      { scheduledTransactionId: yearly.id, date: "2026-11-14", skip: false },
     ]);
-    // Exactly 12 months before today is entered.
-    expect(dueOccurrences(facts(on(1, "never", "2025-12-14")), isoDate("2026-12-14"))).toEqual([
-      { scheduledTransactionId: yearly.id, date: "2025-12-14", skip: false },
+    // YNAB counts whole months: 12 of them and 29 days are still 12 (client `fireAllPending`).
+    expect(dueOccurrences(facts(on(1, "never", "2025-11-15")), isoDate("2026-12-14"))).toEqual([
+      { scheduledTransactionId: yearly.id, date: "2025-11-15", skip: false },
     ]);
   });
 

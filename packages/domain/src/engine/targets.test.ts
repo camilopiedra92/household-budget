@@ -130,7 +130,7 @@ describe("funded, left, need and underfunded (T010, research R3)", () => {
       overallLeft: 600_000,
       needThisMonth: 600_000,
       underfunded: 600_000,
-      appsUnderfunded: 600_000,
+      apps: { underfunded: 600_000 },
     });
     expect(figures(leftOver({ amount: 600_000 }), "2027-01-05", "2027-01")).toMatchObject({
       overallFunded: 200_000,
@@ -181,12 +181,12 @@ describe("funded, left, need and underfunded (T010, research R3)", () => {
       .build();
     expect(figures(facts, "2027-01-05", "2027-02")).toMatchObject({
       underfunded: 0,
-      appsUnderfunded: 600_000,
+      apps: { underfunded: 600_000 },
     });
     // Once February is the current month, the money left over counts in both.
     expect(figures(facts, "2027-02-01", "2027-02")).toMatchObject({
       underfunded: 0,
-      appsUnderfunded: 0,
+      apps: { underfunded: 0 },
     });
   });
 
@@ -472,9 +472,9 @@ describe("monthly savings, card and debt targets (T013, research R3)", () => {
       overallFunded: 0,
       overallLeft: 30_000,
       underfunded: 30_000,
-      appsUnderfunded: 30_000,
       percentageComplete: 0,
       expectedCompletion: 1,
+      apps: expect.objectContaining({ underfunded: 30_000 }) as unknown,
       snoozed: false,
     });
     expect(of(build(30_000), "2026-12-12", "2026-12", "pay-card")).toMatchObject({
@@ -584,7 +584,7 @@ describe("a snoozed target (T014, FR-010, research R4)", () => {
     expect(figures(facts, "2026-12-12", "2026-12")).toMatchObject({
       snoozed: true,
       underfunded: 100_000,
-      appsUnderfunded: 0,
+      apps: { underfunded: 0 },
       needThisMonth: 100_000,
     });
   });
@@ -592,7 +592,7 @@ describe("a snoozed target (T014, FR-010, research R4)", () => {
   it("asks again the next month", () => {
     expect(figures(facts, "2026-12-12", "2027-01")).toMatchObject({
       snoozed: false,
-      appsUnderfunded: 100_000,
+      apps: { underfunded: 100_000 },
     });
   });
 });
@@ -769,7 +769,9 @@ describe("a dated 'set aside another' target carries its funding within the peri
       underfunded: 55_000,
     });
     // The web app's January, viewed in December: "Assign $50.00 more to stay on track".
-    expect(figures(facts, "2026-12-12", "2027-01")).toMatchObject({ appsUnderfunded: 50_000 });
+    expect(figures(facts, "2026-12-12", "2027-01")).toMatchObject({
+      apps: { underfunded: 50_000 },
+    });
   });
 });
 
@@ -786,5 +788,121 @@ describe("a deleted category's target", () => {
     expect(targetFigures(facts, isoDate("2026-12-12"), yearMonth("2026-12")).has("food")).toBe(
       false,
     );
+  });
+});
+
+describe("money set aside keeps counting through a target's period once spent (Lab L-177 to L-186)", () => {
+  /** `assigned` and `spent` in December, the target's creation month. */
+  const december = (
+    assigned: number,
+    spent: number,
+    target: Parameters<ReturnType<typeof planFacts>["target"]>[1],
+  ) =>
+    planFacts("2026-12")
+      .categoryNamed("food")
+      .account("checking", "checking")
+      .assign("food", "2026-12", assigned)
+      .transaction("checking", "2026-12-11", -spent, "food")
+      .target("food", target);
+
+  it("adds up an undated balance target's funding from its creation month (Lab L-177)", () => {
+    const facts = december(81_000, 10_000, {
+      kind: "targetBalance",
+      amount: 50_000,
+      cadence: null,
+      cadenceFrequency: null,
+    })
+      .assign("food", "2027-01", 3_000)
+      .build();
+    expect(figures(facts, "2026-12-22", "2027-01")).toMatchObject({ overallFunded: 84_000 });
+  });
+
+  it("asks a yearly refill only for what was never set aside (Lab L-182)", () => {
+    const facts = december(100_000, 30_000, {
+      amount: 600_000,
+      cadence: 13,
+      dueDate: isoDate("2027-05-31"),
+    }).build();
+    expect(figures(facts, "2026-12-22", "2027-01")).toMatchObject({
+      overallFunded: 100_000,
+      overallLeft: 500_000,
+      needThisMonth: 100_000,
+      underfunded: 100_000,
+      apps: { underfunded: 100_000 },
+      percentageComplete: 16,
+    });
+  });
+
+  it("does the same for a monthly refill first due next month (Lab L-182)", () => {
+    const facts = december(40_000, 10_000, {
+      amount: 100_000,
+      dueDate: isoDate("2027-01-31"),
+    }).build();
+    expect(figures(facts, "2026-12-22", "2027-01")).toMatchObject({
+      overallFunded: 40_000,
+      underfunded: 60_000,
+      apps: { underfunded: 60_000 },
+    });
+  });
+
+  it("counts what a card's pay-off has set aside after a payment spends it (Lab L-183)", () => {
+    const facts = planFacts("2026-12")
+      .categoryNamed("shop")
+      .account("checking", "checking")
+      .account("card", "creditCard")
+      .transaction("card", "2026-12-11", -200_000, "shop")
+      .transaction("checking", "2026-12-11", -20_000, null, { transferAccountId: "card" })
+      .transaction("card", "2026-12-11", 20_000, null, { transferAccountId: "checking" })
+      .assign("pay-card", "2026-12", 50_000)
+      .target("pay-card", {
+        kind: "targetBalanceByDate",
+        amount: 0,
+        cadence: null,
+        cadenceFrequency: null,
+        dueDate: isoDate("2027-04-01"),
+      })
+      .build();
+    const january = targetFigures(facts, isoDate("2026-12-22"), yearMonth("2027-01"));
+    expect(january.get("pay-card")).toMatchObject({
+      overallFunded: 50_000,
+      overallLeft: 150_000,
+      needThisMonth: 37_500,
+      percentageComplete: 25,
+    });
+  });
+
+  it("leaves what was left over out of a refill's period that is still to begin, in the apps only (client goalOverallFunded)", () => {
+    // Every two months, first due in January: February begins a period, with 100 left over.
+    const facts = december(100_000, 0, {
+      amount: 100_000,
+      cadenceFrequency: 2,
+      dueDate: isoDate("2027-01-31"),
+    }).build();
+    expect(figures(facts, "2026-12-22", "2027-02")).toMatchObject({
+      underfunded: 0,
+      apps: { underfunded: 50_000 },
+    });
+    expect(figures(facts, "2026-12-22", "2027-03")).toMatchObject({
+      underfunded: 0,
+      apps: { underfunded: 100_000 },
+    });
+    // February has begun: what January left counts in both.
+    expect(figures(facts, "2027-02-01", "2027-03")).toMatchObject({
+      underfunded: 0,
+      apps: { underfunded: 0 },
+    });
+  });
+
+  it("asks nothing when money is taken back from a refill already funded, whatever it spent (Lab L-186)", () => {
+    const facts = december(150_000, 140_000, {
+      amount: 100_000,
+      dueDate: isoDate("2027-01-31"),
+    })
+      .assign("food", "2027-01", -20_000)
+      .build();
+    expect(figures(facts, "2026-12-22", "2027-01")).toMatchObject({
+      overallFunded: 130_000,
+      underfunded: 0,
+    });
   });
 });

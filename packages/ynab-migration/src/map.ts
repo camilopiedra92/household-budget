@@ -42,6 +42,7 @@ import {
   type Action,
   type IsoDate,
   type PayeeKind,
+  type PlanFacts,
   type PlanState,
   type RowOf,
 } from "@ynab-v2/domain";
@@ -114,6 +115,7 @@ export const ynabNames = {
   uncategorized: "Uncategorized",
   paymentGroup: "Credit Card Payments",
   hiddenGroup: "Hidden Categories",
+  interest: "Credit Card Interest",
 } as const;
 
 const live = <T extends { deleted: boolean }>(rows: readonly T[] | null | undefined): T[] =>
@@ -199,7 +201,7 @@ export function planToSteps(
   options: MigrationOptions,
   stored: PlanState | null = null,
 ): MigrationStep[] {
-  const plan = withUuidTransactionIds(read.plan);
+  const { plan, line, moves } = planAsHeld(read.plan, stored);
   const known = knownOf(stored);
   const start = stored === null ? [createPlanStep(plan, options)] : [];
   const groups = plan.category_groups ?? [];
@@ -303,7 +305,7 @@ export function planToSteps(
     ...importSteps(
       plan.id,
       plan.transactions ?? [],
-      read.transactionHistory.map((t) => withUuidIds(t)),
+      read.transactionHistory.map((t) => line(withUuidIds(t))),
       known,
       {
         accounts: new Set([...known.accounts.keys(), ...live(accounts).map((a) => a.id)]),
@@ -336,7 +338,7 @@ export function planToSteps(
           ...given("performedBy", g.performed_by_user_id),
         }),
       ),
-    ...read.moneyMovements
+    ...moves(read.moneyMovements)
       .filter((m) => !known.movements.has(m.id))
       .map((m) =>
         step(recordMoneyMovement, {
@@ -522,7 +524,7 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
  * (196 of 1,626 in a real plan, observed 2026-12-12), which is not a UUID. Such a transaction
  * keeps an id derived from YNAB's, so every run, pair and split part names it the same way.
  */
-export function withUuidTransactionIds(plan: PlanDetail): PlanDetail {
+function withUuidTransactionIds(plan: PlanDetail): PlanDetail {
   return {
     ...plan,
     ...(plan.transactions == null
@@ -545,6 +547,37 @@ export function withUuidTransactionIds(plan: PlanDetail): PlanDetail {
 const own = (ynabId: string) =>
   uuidPattern.test(ynabId) ? ynabId : derivedId(`ynab-transaction:${ynabId}`);
 const pair = (ynabId: string | null | undefined) => (ynabId == null ? null : own(ynabId));
+
+/**
+ * YNAB's plan as this app holds it: transaction ids that are UUIDs, undone matches undone and one
+ * Credit Card Interest category, with `line` and `moves` for the rows read apart from the plan.
+ */
+export const planAsHeld = (plan: PlanDetail, stored: PlanFacts | null) =>
+  withOneInterestCategory(withoutUndoneMatches(withUuidTransactionIds(plan)), stored);
+
+/**
+ * A match whose import is live beside it was undone: YNAB's API goes on listing the match and its
+ * import id on the entered row, the web app does not (Lab L-126, register YR-77). None of the 34
+ * matches of a real plan has a live partner (2026-12-22).
+ */
+function withoutUndoneMatches(plan: PlanDetail): PlanDetail {
+  if (plan.transactions == null) return plan;
+  const present = new Set(live(plan.transactions).map((t) => t.id));
+  return {
+    ...plan,
+    transactions: plan.transactions.map((t) =>
+      t.matched_transaction_id != null && present.has(t.matched_transaction_id)
+        ? {
+            ...t,
+            import_id: null,
+            import_payee_name: null,
+            import_payee_name_original: null,
+            matched_transaction_id: null,
+          }
+        : t,
+    ),
+  };
+}
 
 /** A transaction under the ids the plan keeps: its own, its pair's and its match's. */
 export const withUuidIds = <T extends TransactionSummaryBase>(t: T): T => ({
@@ -908,8 +941,7 @@ function transactionSteps(
  * transaction uses it (Lab L-110): the one internal category besides its two fixed ones.
  */
 function interestCategorySteps(categories: readonly Category[], known: Known): MigrationStep[] {
-  const fixed: readonly string[] = [ynabNames.readyToAssign, ynabNames.uncategorized];
-  const interest = live(categories).filter((c) => c.internal && !fixed.includes(c.name));
+  const interest = interestCategoriesOf(categories);
   if (interest.length > 1)
     throw new MigrationRefused(
       `YNAB holds ${String(interest.length)} internal categories besides its fixed two; one, Credit Card Interest, has been seen`,
@@ -917,6 +949,96 @@ function interestCategorySteps(categories: readonly Category[], known: Known): M
   return interest
     .filter((c) => !known.categories.has(c.id))
     .map((c) => step(recordInterestCategory, { categoryId: c.id, name: c.name, hidden: c.hidden }));
+}
+
+/** YNAB's internal categories besides its fixed two: Credit Card Interest, as far as seen. */
+export function interestCategoriesOf(categories: readonly Category[]): Category[] {
+  const fixed: readonly string[] = [ynabNames.readyToAssign, ynabNames.uncategorized];
+  return live(categories).filter((c) => c.internal && !fixed.includes(c.name));
+}
+
+interface Lined {
+  readonly category_id?: string | null;
+}
+
+/**
+ * A YNAB plan with one Credit Card Interest category, as this app holds it: a Fresh Start left
+ * the Lab plan two (seen 2026-12-22, register YR-97). The category the stored plan
+ * holds stays, else the first by id, as with YNAB's own payees; every line and every month's
+ * figures of the others join it. `line` does the same for a row read apart from the plan, and
+ * `moves` for its money moves, without those between the categories joined.
+ */
+function withOneInterestCategory(
+  plan: PlanDetail,
+  stored: PlanFacts | null,
+): {
+  readonly plan: PlanDetail;
+  readonly line: <T extends Lined>(row: T) => T;
+  readonly moves: (rows: readonly MoneyMovement[]) => readonly MoneyMovement[];
+} {
+  const ids = interestCategoriesOf(plan.categories ?? [])
+    .filter((c) => c.name === ynabNames.interest)
+    .map((c) => c.id)
+    .sort();
+  const held = stored?.categories.find((c) => c.kind === "creditCardInterest")?.id;
+  const kept = ids.find((id) => id === held) ?? ids[0];
+  const others = new Set(ids.filter((id) => id !== kept));
+  if (kept === undefined || others.size === 0)
+    return { plan, line: (row) => row, moves: (rows) => rows };
+  const joined = (id: string) => (others.has(id) ? kept : id);
+  const line = <T extends Lined>(row: T): T =>
+    row.category_id == null ? row : { ...row, category_id: joined(row.category_id) };
+  const moves = (rows: readonly MoneyMovement[]) =>
+    rows
+      .map((m) => ({
+        ...m,
+        from_category_id: m.from_category_id == null ? null : joined(m.from_category_id),
+        to_category_id: m.to_category_id == null ? null : joined(m.to_category_id),
+      }))
+      .filter((m) => m.from_category_id === null || m.from_category_id !== m.to_category_id);
+  const lines = (
+    key:
+      "transactions" | "subtransactions" | "scheduled_transactions" | "scheduled_subtransactions",
+  ) => {
+    const rows: readonly Lined[] | undefined = plan[key];
+    return rows === undefined ? {} : { [key]: rows.map(line) };
+  };
+  return {
+    line,
+    moves,
+    plan: {
+      ...plan,
+      categories: (plan.categories ?? []).filter((c) => !others.has(c.id)),
+      ...lines("transactions"),
+      ...lines("subtransactions"),
+      ...lines("scheduled_transactions"),
+      ...lines("scheduled_subtransactions"),
+      ...(plan.months === undefined
+        ? {}
+        : {
+            months: plan.months.map((m) => {
+              const extra = m.categories.filter((c) => others.has(c.id) && !c.deleted);
+              const total = (of: "budgeted" | "activity" | "balance", own: number) =>
+                extra.reduce((sum, c) => sum + c[of], own);
+              return {
+                ...m,
+                categories: m.categories
+                  .filter((c) => !others.has(c.id))
+                  .map((c) =>
+                    c.id === kept
+                      ? {
+                          ...c,
+                          budgeted: total("budgeted", c.budgeted),
+                          activity: total("activity", c.activity),
+                          balance: total("balance", c.balance),
+                        }
+                      : c,
+                  ),
+              };
+            }),
+          }),
+    },
+  };
 }
 
 interface Holders {
