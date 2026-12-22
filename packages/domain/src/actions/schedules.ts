@@ -8,7 +8,7 @@ import {
   type PlanState,
   type RowOf,
 } from "../ontology/objects.ts";
-import { nextDate } from "../engine/schedules.ts";
+import { isTooOverdue, nextDate } from "../engine/schedules.ts";
 import { addMonthsToDate, isoDate, type IsoDate } from "../time/time.ts";
 import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
@@ -321,8 +321,8 @@ interface Entering {
  * The transaction an occurrence becomes (FR-006, research R6; Scheduled Transactions article; register YR-55):
  * cleared in a cash account, else uncleared; approved in a loan account or when entered now,
  * else awaiting approval; a line whose category is hidden stays uncategorized, and a paired loan's
- * payment takes the loan's category. One more than 12
- * months before today is skipped.
+ * payment takes the loan's category. One too overdue
+ * (`isTooOverdue`) is skipped.
  */
 function entering(state: PlanState, input: EnterInput): Entering | ActionError {
   const held = findSchedule(state, input.scheduledTransactionId);
@@ -344,7 +344,7 @@ function entering(state: PlanState, input: EnterInput): Entering | ActionError {
       message: "a closed account's occurrence is entered only now",
     };
   }
-  if (!input.now && held.dateNext < addMonthsToDate(state.today, -12)) {
+  if (!input.now && isTooOverdue(held.dateNext, state.today)) {
     return { held, transaction: null };
   }
   const hidden = new Set(state.categories.filter((c) => c.hidden).map((c) => c.id));

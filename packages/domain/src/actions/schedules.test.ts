@@ -563,14 +563,20 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
     const yearly = {
       ...due,
       frequency: "yearly" as const,
-      dateFirst: isoDate("2025-11-30"),
-      dateNext: isoDate("2025-11-30"),
+      dateFirst: isoDate("2025-11-12"),
+      dateNext: isoDate("2025-11-12"),
     };
-    expect(enter(plan(yearly), { occurrenceDate: "2025-11-30" })).toEqual({
+    expect(enter(plan(yearly), { occurrenceDate: "2025-11-12" })).toEqual({
       ok: true,
       changes: [
-        { op: "update", type: "ScheduledTransaction", row: { ...yearly, dateNext: "2026-11-30" } },
+        { op: "update", type: "ScheduledTransaction", row: { ...yearly, dateNext: "2026-11-12" } },
       ],
+    });
+    // 12 whole months and some days overdue is still entered, so nothing due is lost.
+    const recent = { ...yearly, dateFirst: isoDate("2025-11-13"), dateNext: isoDate("2025-11-13") };
+    expect(enter(plan(recent), { occurrenceDate: "2025-11-13" })).toMatchObject({
+      ok: true,
+      changes: [{ type: "Transaction", row: { date: "2025-11-13" } }, {}],
     });
   });
 
