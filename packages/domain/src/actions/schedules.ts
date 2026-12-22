@@ -19,6 +19,8 @@ import {
   checkAmount,
   checkEntry,
   checkTransaction,
+  loanCategoryFor,
+  pairedLoan,
   transactionChanges,
   transferPayee,
   type TransactionInput,
@@ -318,7 +320,8 @@ interface Entering {
 /**
  * The transaction an occurrence becomes (FR-006, research R6; Scheduled Transactions article; register YR-55):
  * cleared in a cash account, else uncleared; approved in a loan account or when entered now,
- * else awaiting approval; a line whose category is hidden stays uncategorized. One more than 12
+ * else awaiting approval; a line whose category is hidden stays uncategorized, and a paired loan's
+ * payment takes the loan's category. One more than 12
  * months before today is skipped.
  */
 function entering(state: PlanState, input: EnterInput): Entering | ActionError {
@@ -345,8 +348,15 @@ function entering(state: PlanState, input: EnterInput): Entering | ActionError {
     return { held, transaction: null };
   }
   const hidden = new Set(state.categories.filter((c) => c.hidden).map((c) => c.id));
-  const visible = (categoryId: string | null) =>
-    categoryId !== null && hidden.has(categoryId) ? null : categoryId;
+  // A payment to a loan paired since the schedule was made goes in the loan's category, hidden or
+  // not: YNAB drops such a schedule and records nothing (Lab L-149, kept ours), a payment lost
+  // (constitution V). Any other line whose category pays a loan now is as one that is hidden.
+  const categoryOf = (line: { categoryId: string | null; transferAccountId: string | null }) => {
+    const { categoryId } = line;
+    const loans = loanCategoryFor(state, account.id, line.transferAccountId);
+    if (loans !== null || categoryId === null) return loans;
+    return hidden.has(categoryId) || pairedLoan(state, categoryId) !== null ? null : categoryId;
+  };
   const parts = partsOf(state, held.id);
   const given = input.subtransactions ?? [];
   const idsOf = parts.map((part) => given.find((g) => g.scheduledSubtransactionId === part.id));
@@ -365,7 +375,7 @@ function entering(state: PlanState, input: EnterInput): Entering | ActionError {
       amount: held.amount,
       // A transfer's payee is derived from its other account, never given (FR-015).
       payeeId: held.transferAccountId === null ? held.payeeId : null,
-      categoryId: visible(held.categoryId),
+      categoryId: categoryOf(held),
       transferAccountId: held.transferAccountId,
       transferTransactionId: input.transferTransactionId ?? null,
       memo: held.memo,
@@ -377,7 +387,7 @@ function entering(state: PlanState, input: EnterInput): Entering | ActionError {
             subtransactions: parts.map((part, i) => ({
               subtransactionId: idsOf[i]?.subtransactionId ?? part.id,
               amount: part.amount,
-              categoryId: visible(part.categoryId),
+              categoryId: categoryOf(part),
               payeeId: part.transferAccountId === null ? part.payeeId : null,
               memo: part.memo,
               transferAccountId: part.transferAccountId,

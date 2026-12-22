@@ -27,6 +27,8 @@ Evidence is cited by register row (`docs/ynab-reference.md`, YR-87 to YR-97) and
 - **Schedules**: entering an occurrence sets the loan's paired category last, after the step that drops hidden
   categories, and also when the schedule is the loan account's. Standing: kept ours. YNAB's Enter Now deletes such a schedule and records nothing (L-149): the payment is
   lost without a word, which constitution V forbids.
+  A line that does not pay the loan, in a category that does since, is entered uncategorized, as one in a hidden
+  category is; refused, it would never be entered (found while building T006).
 - **Undo** restores rows as they were and does not run this check: refusing would leave a member unable to
   take back their own deletion.
 - **Rationale**: YR-88. The client's rule reads no sign (`:143822`), and the Lab showed it in both directions (L-137, L-143). One check means import, move, duplicate,

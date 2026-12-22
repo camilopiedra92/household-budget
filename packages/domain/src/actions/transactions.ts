@@ -75,7 +75,7 @@ const loanCategory: ActionError = {
 };
 
 /** The loan a category is paired to, if any (Loan Accounts article; data-model Category.linkedAccountId). */
-function pairedLoan(state: PlanState, categoryId: string): string | null {
+export function pairedLoan(state: PlanState, categoryId: string): string | null {
   const linked = state.categories.find((c) => c.id === categoryId)?.linkedAccountId ?? null;
   const account = state.accounts.find((a) => a.id === linked);
   return account !== undefined && loanAccountTypes.includes(account.type) ? account.id : null;

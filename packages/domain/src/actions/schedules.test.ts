@@ -663,4 +663,84 @@ describe("entering an occurrence (T020, FR-006, research R6)", () => {
       error: { code: "input.invalid" },
     });
   });
+
+  describe("to a loan paired after the schedule was made (feature 004, FR-004, L-149)", () => {
+    const loanPayee = uuid(24);
+    /** The mortgage paired to a category, hidden on request; the schedule stored before that. */
+    const paired = (
+      row: RowOf<"ScheduledTransaction">,
+      parts: RowOf<"ScheduledSubtransaction">[] = [],
+      categoryId = fun,
+    ) => {
+      const base = plan(row, parts);
+      const own = base.payees.find((p) => p.transferAccountId === savings);
+      if (own === undefined) throw new Error("no transfer payee");
+      return {
+        ...base,
+        payees: [...base.payees, { ...own, id: loanPayee, transferAccountId: mortgage }],
+        categories: base.categories.map((c) =>
+          c.id === categoryId ? { ...c, linkedAccountId: mortgage } : c,
+        ),
+      };
+    };
+    const toLoan = { ...due, transferAccountId: mortgage, payeeId: loanPayee };
+    const categoryOf = (at: PlanState, id: string, input: Record<string, unknown> = {}) => {
+      const out = enter(at, { transferTransactionId: uuid(41), ...input });
+      if (!out.ok) throw new Error(out.error.message);
+      const after = applyChanges(at, out.changes);
+      const line = [...after.transactions, ...after.subtransactions].find((t) => t.id === id);
+      if (line === undefined) throw new Error("not entered");
+      return line.categoryId;
+    };
+
+    it("pays from the loan's category, whichever it was made with, hidden or not (kept ours)", () => {
+      for (const own of [food, fun, null])
+        for (const pays of [food, fun])
+          expect(
+            categoryOf(paired({ ...toLoan, categoryId: own }, [], pays), uuid(40)),
+            `${String(own)} ${pays}`,
+          ).toBe(pays);
+    });
+
+    it("does so for a split part and for a schedule in the loan's own account", () => {
+      const part = {
+        ...heldPart(1, -50_000, food),
+        transferAccountId: mortgage,
+        payeeId: loanPayee,
+      };
+      const split = paired({ ...due, categoryId: null }, [part, heldPart(2, -30_000, food)]);
+      const ids = {
+        scheduledSubtransactionId: uuid(31),
+        subtransactionId: uuid(42),
+        transferTransactionId: uuid(41),
+      };
+      expect(
+        categoryOf(split, uuid(42), {
+          transferTransactionId: null,
+          subtransactions: [
+            ids,
+            { scheduledSubtransactionId: uuid(32), subtransactionId: uuid(43) },
+          ],
+        }),
+      ).toBe(fun);
+      const inLoan = {
+        ...due,
+        accountId: mortgage,
+        amount: money(80_000),
+        transferAccountId: checking,
+        payeeId: uuid(21),
+      };
+      expect(categoryOf(paired(inLoan), uuid(41))).toBe(fun);
+    });
+
+    it("keeps a loan's own category while it is not paired", () => {
+      const unpaired = paired(toLoan, [], "none");
+      expect(categoryOf(unpaired, uuid(40))).toBe(food);
+    });
+
+    it("leaves spending uncategorized once its category pays the loan, rather than never enter it", () => {
+      const spending = paired(due, [], food);
+      expect(categoryOf(spending, uuid(40), { transferTransactionId: null })).toBeNull();
+    });
+  });
 });
