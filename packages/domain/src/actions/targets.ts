@@ -73,8 +73,9 @@ function checkCategory(state: PlanState, input: SetTargetInput): ActionError | n
   const loan = paysLoan(state, category);
   const debt = input.kind === "debtPayment";
   // YNAB links a loan's category to its loan (client `debtAccountId`), but its public API does
-  // not publish the link: a migration keeps a debt target where YNAB holds it, unlinked.
-  if (debt && !loan && isMigration(state.actor)) return null;
+  // not publish the link: a migration keeps a debt target where YNAB holds it, unlinked, and any
+  // target on a category paired here since (feature 004, FR-004), or a later run would stop.
+  if ((debt || loan) && isMigration(state.actor)) return null;
   if (loan !== debt) {
     return wrongCategory("a loan's category holds a debt payment target, and only it does");
   }
@@ -339,15 +340,13 @@ export const snoozeTarget = defineAction<PlanState, SnoozeTargetInput>({
   },
 });
 
-const setExpectedIncomeInput = z.object({
-  month: f.month().schema,
-  amount: f.nonNegativeMoney().schema,
-});
+const setExpectedIncomeInput = z.object({ amount: f.nonNegativeMoney().schema });
 type SetExpectedIncomeInput = z.infer<typeof setExpectedIncomeInput>;
 
 /**
- * Records the household's expected income for a month, 0 removing it (FR-011; research R4).
- * It is a note beside Cost to Be Me and never enters Ready to Assign.
+ * Records what the household expects to earn in a month, 0 removing it: one figure for the plan,
+ * which stays from month to month (feature 004, FR-007; YR-87, Lab L-136). It is a note beside
+ * Cost to Be Me and never enters Ready to Assign.
  */
 export const setExpectedIncome = defineAction<PlanState, SetExpectedIncomeInput>({
   name: "setExpectedIncome",
@@ -357,10 +356,8 @@ export const setExpectedIncome = defineAction<PlanState, SetExpectedIncomeInput>
       ? null
       : { code: "amount.precision", message: "the amount does not fit the plan's precision" },
   apply: (state, input): FactChange[] => {
-    const key = { planId: state.plan.id, month: input.month };
-    const existing = state.expectedIncomes.find(
-      (e) => e.planId === state.plan.id && e.month === input.month,
-    );
+    const key = { planId: state.plan.id };
+    const [existing] = state.expectedIncomes;
     if (input.amount === 0) {
       return existing === undefined ? [] : [{ op: "delete", type: "ExpectedIncome", key }];
     }

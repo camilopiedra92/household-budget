@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
-import { defineAction, runAction } from "./define.ts";
+import { defineAction, plannedAction, runAction, type FactChange } from "./define.ts";
+import type { ActionError } from "./errors.ts";
 
 interface State {
   readonly names: readonly string[];
@@ -18,6 +19,29 @@ const rename = (
         : null,
     apply,
   });
+
+describe("an Action whose check is making its changes", () => {
+  const change: FactChange = { op: "update", type: "Payee", row: {} };
+  const planned = (made: readonly FactChange[] | ActionError) => {
+    const plan = vi.fn(() => made);
+    return { plan, action: plannedAction({ name: "importRows", input: z.object({}), plan }) };
+  };
+
+  it("makes them once", () => {
+    const { plan, action } = planned([change]);
+    expect(runAction(action, {}, {})).toEqual({ ok: true, changes: [change] });
+    expect(plan).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses with the plan's error, and checks and applies on its own for a caller that folds it", () => {
+    const error: ActionError = { code: "ref.missing", message: "no such row" };
+    const { action } = planned(error);
+    expect(runAction(action, {}, {})).toEqual({ ok: false, error });
+    expect(action.preconditions({}, {})).toEqual(error);
+    expect(() => action.apply({}, {})).toThrow("no such row");
+    expect(planned([change]).action.apply({}, {})).toEqual([change]);
+  });
+});
 
 describe("Action machinery (FR-019, contracts/actions.md)", () => {
   it("returns an input error and no changes when the input does not validate", () => {

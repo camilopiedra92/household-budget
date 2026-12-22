@@ -127,6 +127,41 @@
       "when": 1797878961111,
       "tag": "0017_payee_priors_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797946830426,
+      "tag": "0018_one_category_per_loan",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797947826987,
+      "tag": "0019_one_expected_income",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797948162265,
+      "tag": "0020_plan_deletions",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797948455844,
+      "tag": "0021_account_places",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797949604033,
+      "tag": "0022_saved_views",
+      "breakpoints": true
     }
   ]
 }

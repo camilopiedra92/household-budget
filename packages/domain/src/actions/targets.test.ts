@@ -468,44 +468,41 @@ describe("snoozeTarget silences a target for the current month (FR-010, research
   });
 });
 
-describe("setExpectedIncome records a month's expected income (FR-011, research R4)", () => {
-  const row = { planId: "plan", month: "2026-12" as YearMonth, amount: 3_000_000 };
+describe("setExpectedIncome records what the household expects to earn in a month, one figure for the plan (feature 004, FR-007, YR-87)", () => {
+  const row = { planId: "plan", amount: 3_000_000 };
   const withIncome = facts((f) => ({ ...f, expectedIncomes: [row as never] }));
 
-  it("writes the month's amount, replacing the one there", () => {
-    expect(runAction(setExpectedIncome, at(), { month: "2026-12", amount: 3_000_000 })).toEqual({
+  it("writes the figure, replacing the one there, and nothing for the same one (US2-AS2, L-136)", () => {
+    expect(runAction(setExpectedIncome, at(), { amount: 3_000_000 })).toEqual({
       ok: true,
       changes: [{ op: "insert", type: "ExpectedIncome", row }],
     });
-    expect(
-      runAction(setExpectedIncome, at(withIncome), { month: "2026-12", amount: 3_500_000 }),
-    ).toEqual({
+    expect(runAction(setExpectedIncome, at(withIncome), { amount: 3_500_000 })).toEqual({
       ok: true,
       changes: [{ op: "update", type: "ExpectedIncome", row: { ...row, amount: 3_500_000 } }],
     });
-    expect(
-      runAction(setExpectedIncome, at(withIncome), { month: "2026-12", amount: 3_000_000 }),
-    ).toEqual({ ok: true, changes: [] });
+    expect(runAction(setExpectedIncome, at(withIncome), { amount: 3_000_000 })).toEqual({
+      ok: true,
+      changes: [],
+    });
   });
 
-  it("removes it at 0", () => {
-    expect(runAction(setExpectedIncome, at(withIncome), { month: "2026-12", amount: 0 })).toEqual({
+  it("removes it at 0, which records nothing with none stored (US2-AS2)", () => {
+    expect(runAction(setExpectedIncome, at(withIncome), { amount: 0 })).toEqual({
       ok: true,
-      changes: [
-        { op: "delete", type: "ExpectedIncome", key: { planId: "plan", month: "2026-12" } },
-      ],
+      changes: [{ op: "delete", type: "ExpectedIncome", key: { planId: "plan" } }],
     });
-    expect(runAction(setExpectedIncome, at(), { month: "2026-12", amount: 0 })).toEqual({
+    expect(runAction(setExpectedIncome, at(), { amount: 0 })).toEqual({
       ok: true,
       changes: [],
     });
   });
 
   it("refuses a negative amount or one finer than the plan's currency", () => {
-    expect(runAction(setExpectedIncome, at(), { month: "2026-12", amount: -1000 })).toMatchObject({
+    expect(runAction(setExpectedIncome, at(), { amount: -1000 })).toMatchObject({
       ok: false,
     });
-    expect(runAction(setExpectedIncome, at(), { month: "2026-12", amount: 1 })).toMatchObject({
+    expect(runAction(setExpectedIncome, at(), { amount: 1 })).toMatchObject({
       ok: false,
     });
   });

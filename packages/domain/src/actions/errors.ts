@@ -47,6 +47,11 @@ export const errorCodes = [
   "undo.notOwn",
   "undo.unsupported",
   "plan.notOwner",
+  // Feature 004 (contracts/actions.md, New error codes).
+  "account.closed",
+  "order.invalid",
+  "view.limit",
+  "plan.deleted",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 

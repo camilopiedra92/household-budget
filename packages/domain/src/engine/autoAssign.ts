@@ -3,20 +3,23 @@ import { stepOf } from "../money/precision.ts";
 import type { PlanFacts, RowOf } from "../ontology/objects.ts";
 import {
   addDays,
-  addMonths,
   dayIn,
   monthOf,
   weekdayCount,
   type IsoDate,
   type YearMonth,
 } from "../time/time.ts";
-import { accountBalances } from "./accountBalances.ts";
-import { categoryFlows } from "./activity.ts";
-import { neededBy, SATURDAY } from "./neededBy.ts";
 import { categoryAverages, type CategoryAverages } from "./averages.ts";
-import { fundedSpending, monthFigures, type CategoryMonth, openedThrough } from "./monthFigures.ts";
-import { upcoming } from "./schedules.ts";
-import { targetFigures, WEEKLY, type TargetFigures } from "./targets.ts";
+import {
+  fundingOf,
+  shownCategories,
+  totalOverfunded,
+  totalUnderfunded,
+  type Funding,
+} from "./funding.ts";
+import { monthFigures, openedThrough, type CategoryMonth } from "./monthFigures.ts";
+import { neededBy, SATURDAY } from "./neededBy.ts";
+import { WEEKLY } from "./targets.ts";
 
 /**
  * The options YNAB's auto-assign offers (Auto-Assign: a guide; Lab L-102 read which the web
@@ -60,22 +63,10 @@ export interface AutoAssignProposal {
  * internal (spec edge case: hidden categories are skipped).
  */
 function inScope(facts: PlanFacts, scope: AutoAssignScope): RowOf<"Category">[] {
-  const groups = new Map(facts.categoryGroups.map((g) => [g.id, g]));
   const selected = scope.kind === "categories" ? new Set(scope.categoryIds) : null;
-  return facts.categories
-    .filter((c) => c.kind === "standard" || c.kind === "creditCardPayment")
-    .filter((c) => !c.hidden && !c.deleted)
-    .filter((c) => {
-      const group = groups.get(c.groupId);
-      return group !== undefined && !group.hidden && !group.deleted;
-    })
+  return shownCategories(facts)
     .filter((c) => (scope.kind === "group" ? c.groupId === scope.groupId : true))
-    .filter((c) => selected === null || selected.has(c.id))
-    .sort(
-      (a, b) =>
-        (groups.get(a.groupId)?.sortOrder ?? 0) - (groups.get(b.groupId)?.sortOrder ?? 0) ||
-        a.sortOrder - b.sortOrder,
-    );
+    .filter((c) => selected === null || selected.has(c.id));
 }
 
 /**
@@ -111,124 +102,11 @@ function valueOf(
   }
 }
 
-/** What a category's month needs to say how far it is overfunded. */
-interface OverfundingInputs {
-  readonly cell: CategoryMonth;
-  readonly before: CategoryMonth | undefined;
-  readonly target: RowOf<"Target"> | undefined;
-  readonly figures: TargetFigures | undefined;
-  /** The card's debt now, for a card payment category; else null. */
-  readonly cardDebt: Money | null;
-  /** The month's upcoming scheduled amount, signed (YNAB's `upcoming_transactions`). */
-  readonly upcoming: Money;
-}
-
-/**
- * How much of a category's assigned is above what it needs (client
- * `calculateTotalOverFundedAmount`, `wrapper.pretty.js:140384`; Lab L-102): assigned above
- * the target's ask this month; where the target asks nothing this month, what is funded above
- * its goal (a balance target counts last month's available and this month's spending; a card
- * payment category without a target its available above the card's debt). Never so much that
- * the available after upcoming outflows falls below zero.
- */
-function overfundingOf(input: OverfundingInputs): Money {
-  const { cell, target, figures, cardDebt } = input;
-  const ask = figures?.needThisMonth ?? ZERO;
-  let over = ZERO;
-  if (ask > 0) {
-    if (cell.assigned > ask) over = sub(cell.assigned, ask, "overfunding");
-  } else {
-    let goal = figures?.goal ?? cardDebt ?? ZERO;
-    let funded =
-      target === undefined && cardDebt !== null ? cell.available : (figures?.overallFunded ?? ZERO);
-    if (target?.kind === "targetBalance" && figures !== undefined) {
-      goal = sub(goal, cell.activity, "overfunding");
-      funded = add(input.before?.available ?? ZERO, cell.assigned, "overfunding");
-    }
-    if (funded > goal) over = sub(funded, goal, "overfunding");
-  }
-  const after = sub(add(cell.available, input.upcoming, "overfunding"), over, "overfunding");
-  if (after >= 0) return over;
-  const short = neg(after);
-  return short < over ? sub(over, short, "overfunding") : ZERO;
-}
-
-/** What every option reads of the plan, computed once per proposal. */
-interface Context {
-  readonly facts: PlanFacts;
-  readonly today: IsoDate;
-  readonly month: YearMonth;
-  readonly cells: ReadonlyMap<string, CategoryMonth>;
-  readonly before: ReadonlyMap<string, CategoryMonth> | undefined;
+/** What the options read of the plan, computed once per proposal. */
+interface Context extends Funding {
   readonly readyToAssign: Money;
   /** The plan's currency step in milliunits. */
   readonly step: number;
-  readonly targets: ReadonlyMap<string, RowOf<"Target">>;
-  readonly goals: ReadonlyMap<string, TargetFigures>;
-  readonly coming: ReturnType<typeof upcoming>;
-  readonly balances: ReturnType<typeof accountBalances>;
-}
-
-/** A card payment category's card balance now, or null for any other category. */
-function cardBalance(ctx: Context, category: RowOf<"Category">): Money | null {
-  if (category.kind !== "creditCardPayment" || category.linkedAccountId === null) return null;
-  return ctx.balances.get(category.linkedAccountId)?.total ?? ZERO;
-}
-
-/**
- * What a card payment category lacks this month (client `CreditCardPaymentCategory`,
- * `wrapper.pretty.js:139949`, and `underfundedAmount`, `:145205`): the debt its available does
- * not cover, less the month's uncategorized card spending and the card spending no category
- * funded, which assigning to the payment category would not settle.
- */
-function cardUnderfunded(ctx: Context, category: RowOf<"Category">, cell: CategoryMonth): Money {
-  const balance = cardBalance(ctx, category) ?? ZERO;
-  if (balance >= 0) return ZERO;
-  const covered = add(balance, cell.available, "card underfunded");
-  const uncovered = covered < 0 ? neg(covered) : ZERO;
-  const uncategorizedId = ctx.facts.categories.find((c) => c.kind === "uncategorized")?.id;
-  const readyToAssignId = ctx.facts.categories.find((c) => c.kind === "readyToAssignInflow")?.id;
-  let uncategorized = ZERO;
-  let spending = ZERO;
-  for (const flow of categoryFlows(ctx.facts)) {
-    if (flow.accountId !== category.linkedAccountId || monthOf(flow.date) !== ctx.month) continue;
-    if (flow.categoryId === uncategorizedId) uncategorized = add(uncategorized, flow.amount);
-    else if (flow.categoryId !== readyToAssignId) spending = add(spending, flow.amount);
-  }
-  // Funded Spending, as the client's `overspentAmount` reads it (`fundedSpendingThisMonth`,
-  // `wrapper.pretty.js:139895`): activity less the payments that are not from another card,
-  // the breakdown's line (Lab L-118, YR-73).
-  const funded = fundedSpending(cell);
-  const unfunded = add(spending, funded, "card underfunded");
-  const overspent = unfunded < 0 ? neg(unfunded) : ZERO;
-  const unassigned = uncategorized < 0 ? neg(uncategorized) : ZERO;
-  const remaining = sub(sub(uncovered, unassigned), overspent, "card underfunded");
-  return remaining > 0 ? remaining : ZERO;
-}
-
-/**
- * A category's total underfunded (client `calculateTotalUnderfundedAmount`,
- * `wrapper.pretty.js:140364-140371`; YR-45): its target's underfunded as the apps show it,
- * nothing when snoozed, a card payment category's own figure where its target does not apply
- * from this month on; plus what brings available after upcoming outflows back to zero.
- */
-function totalUnderfunded(ctx: Context, category: RowOf<"Category">, cell: CategoryMonth): Money {
-  const goal = ctx.goals.get(category.id);
-  const target = ctx.targets.get(category.id);
-  const card = cardBalance(ctx, category) !== null;
-  const payOffDue =
-    target?.kind === "targetBalanceByDate" &&
-    target.dueDate !== null &&
-    monthOf(target.dueDate) === ctx.month;
-  let part: Money;
-  // A snoozed target's part is already zero in the apps' figure; a card payment category
-  // cannot be snoozed (client `canGoalBeSnoozed`).
-  if (card && ctx.month >= monthOf(ctx.today) && (goal === undefined || payOffDue))
-    part = cardUnderfunded(ctx, category, cell);
-  else part = goal?.appsUnderfunded ?? ZERO;
-  const coming = ctx.coming.get(category.id)?.amount ?? ZERO;
-  const after = add(add(cell.available, part), coming, "underfunded");
-  return after < 0 ? add(part, neg(after), "underfunded") : part;
 }
 
 /** One entry of the underfunded order: a category, or one week of a weekly target. */
@@ -257,7 +135,7 @@ function underfundedProposal(
   for (const category of categories) {
     const cell = ctx.cells.get(category.id);
     if (cell === undefined) continue;
-    const total = totalUnderfunded(ctx, category, cell);
+    const total = totalUnderfunded(ctx, category, cell, "toAssign");
     if (total <= 0) continue;
     need.set(category.id, total);
     const target = ctx.targets.get(category.id);
@@ -408,17 +286,9 @@ export function autoAssignProposal(
   const figures = monthFigures(openedThrough(facts, month), today);
   const result = figures.months.find((m) => m.month === month);
   const ctx: Context = {
-    facts,
-    today,
-    month,
-    cells: result?.categories ?? new Map(),
-    before: figures.months.find((m) => m.month === addMonths(month, -1))?.categories,
+    ...fundingOf(facts, today, month, figures),
     readyToAssign: result?.readyToAssign ?? ZERO,
     step: stepOf(facts.plan.currencyDecimals),
-    targets: new Map(facts.targets.map((t) => [t.categoryId, t])),
-    goals: targetFigures(facts, today, month),
-    coming: upcoming(facts, today, month),
-    balances: accountBalances(facts, today),
   };
   const categories = inScope(facts, scope);
   if (option === "underfunded") return underfundedProposal(ctx, categories, scope);
@@ -428,17 +298,7 @@ export function autoAssignProposal(
     const cell = ctx.cells.get(category.id);
     const avg = averages.get(category.id);
     if (cell === undefined || avg === undefined) continue;
-    const overfunded = () => {
-      const balance = cardBalance(ctx, category);
-      return overfundingOf({
-        cell,
-        before: ctx.before?.get(category.id),
-        target: ctx.targets.get(category.id),
-        figures: ctx.goals.get(category.id),
-        cardDebt: balance === null ? null : balance < 0 ? neg(balance) : ZERO,
-        upcoming: ctx.coming.get(category.id)?.amount ?? ZERO,
-      });
-    };
+    const overfunded = () => totalOverfunded(ctx, category, cell);
     const assigned = valueOf(option, cell, avg, overfunded);
     if (assigned !== cell.assigned) {
       changes.push({

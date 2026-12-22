@@ -290,7 +290,8 @@ budgetActivity + cardInflows`, where `budgetActivity` is c's activity on budget 
   - **H3b, several cards in one category-month**: the article is silent. The primary
     hypothesis, from ynab_info (YR-4, level A), shares the funded total in proportion to each
     outflow, which is the `allocate` call above (C-6 with mixed signs is covered: inflows
-    count in `money`, L-6). The shares are integer milliunits.
+    count in `money`, L-6). The shares are integer milliunits. **Refuted 2026-12-22** (feature 004):
+    the money funds purchases by date, a date's largest first, whatever their card (YR-4, Lab L-154 to L-173).
 - **H4. Payment category activity**: the movements of H2/H3, plus every amount categorised
   directly to the payment category, plus payments. A payment is a transfer from a budget
   account into the card, which is negative for the category. What a cash advance (card →

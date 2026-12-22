@@ -186,9 +186,14 @@ describe("transfers (FR-015)", () => {
 
   it("records a transfer from a budget account to a tracking account without a category, as YNAB's web app does (Lab L-94)", () => {
     // YNAB flags it "This needs a category" and counts it under Uncategorized (YR-10, L-41).
+    // A loan's needs one once the loan is paired (feature 004, YR-88).
+    const unpaired = {
+      ...state(),
+      categories: state().categories.map((c) => ({ ...c, linkedAccountId: null })),
+    };
     for (const other of [brokerage, mortgage]) {
       expect(
-        runAction(recordTransaction, state(), transfer({ transferAccountId: other })),
+        runAction(recordTransaction, unpaired, transfer({ transferAccountId: other })),
         other,
       ).toMatchObject({ ok: true });
     }

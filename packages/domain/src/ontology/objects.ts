@@ -119,6 +119,9 @@ export const payeeKinds = [
 ] as const;
 export type PayeeKind = (typeof payeeKinds)[number];
 
+/** The preset views a plan can reorder, as a new plan lists them (register YR-94, Lab L-150). */
+export const movablePresets = ["underfunded", "overfunded", "moneyAvailable", "snoozed"] as const;
+
 /** YNAB's goal_type NEED, TB, TBD, MF and DEBT (data-model Target, research R2). */
 export const targetKinds = [
   "neededForSpending",
@@ -233,6 +236,15 @@ export const objectTypes = {
       key: ["planId", "personId"],
     },
   ),
+  /**
+   * A plan its owner deleted: while the row exists only restorePlan runs, and no fact is lost
+   * (feature 004, FR-011; research R8). Not a field of Plan, whose rows the operation log holds.
+   */
+  PlanDeletion: objectType(
+    "PlanDeletion",
+    { planId: f.ref("Plan"), deletedAt: f.timestamp() },
+    { key: ["planId"] },
+  ),
   Account: objectType(
     "Account",
     {
@@ -251,6 +263,22 @@ export const objectTypes = {
       // data-model Account.name: unique among open accounts in the plan.
       unique: [{ fields: ["planId", "name"], when: { closed: [false] } }],
     },
+  ),
+  /**
+   * Where an account stands among its section's, and among the starred when it is (feature 004,
+   * FR-014, FR-015; YR-93, L-141). A type of its own so that moving accounts changes no Account row,
+   * which an undo of a rename compares whole (research R6). A tie falls to the account's id.
+   */
+  AccountPlace: objectType(
+    "AccountPlace",
+    {
+      accountId: f.ref("Account"),
+      planId: f.ref("Plan"),
+      sortOrder: f.int(),
+      /** Only on an open cash or credit account: closing removes it. */
+      starOrder: optional(f.int()),
+    },
+    { key: ["accountId"] },
   ),
   CategoryGroup: objectType("CategoryGroup", {
     id: f.id(),
@@ -298,10 +326,46 @@ export const objectTypes = {
           fields: ["planId", "kind"],
           when: { kind: ["readyToAssignInflow", "uncategorized", "creditCardInterest"] },
         },
-        // FR-006: exactly one payment category per credit card or line of credit.
-        { fields: ["linkedAccountId"], when: { kind: ["creditCardPayment"] } },
+        // Exactly one payment category per credit card or line of credit (feature 001, FR-006), and
+        // at most one live category paired with a loan (feature 004, research R3; YR-89).
+        {
+          fields: ["linkedAccountId"],
+          when: { kind: ["creditCardPayment", "standard"], deleted: [false] },
+        },
       ],
     },
+  ),
+  /** A set of categories a member chose and named, seen by the whole plan (feature 004, US6; YR-94). */
+  SavedView: objectType(
+    "SavedView",
+    {
+      id: f.id(),
+      planId: f.ref("Plan"),
+      name: f.text(),
+      /** The name as names are compared (`foldText`), so an undo cannot make two alike (R7). */
+      nameKey: f.text(),
+    },
+    { unique: [{ fields: ["planId", "nameKey"] }] },
+  ),
+  SavedViewCategory: objectType(
+    "SavedViewCategory",
+    { viewId: f.ref("SavedView"), categoryId: f.ref("Category"), planId: f.ref("Plan") },
+    { key: ["viewId", "categoryId"] },
+  ),
+  /**
+   * A saved view's place, in one order with PresetViewPlace: a tie falls to the presets, then to
+   * the lower id. Apart from its view, so that a move never stops the undo of a rename (R7).
+   */
+  SavedViewPlace: objectType(
+    "SavedViewPlace",
+    { viewId: f.ref("SavedView"), planId: f.ref("Plan"), sortOrder: f.int() },
+    { key: ["viewId"] },
+  ),
+  /** Where the plan lists each preset view that can move: All and Overspent stay first (L-150). */
+  PresetViewPlace: objectType(
+    "PresetViewPlace",
+    { planId: f.ref("Plan"), preset: f.enum(movablePresets), sortOrder: f.int() },
+    { key: ["planId", "preset"] },
   ),
   Target: objectType(
     "Target",
@@ -334,9 +398,10 @@ export const objectTypes = {
   ),
   ExpectedIncome: objectType(
     "ExpectedIncome",
-    // Never enters Ready to Assign (FR-011, research R4).
-    { planId: f.ref("Plan"), month: f.month(), amount: f.nonNegativeMoney() },
-    { key: ["planId", "month"] },
+    // One figure for the plan, whatever the month (feature 004, FR-007; YR-87, Lab L-136), which
+    // never enters Ready to Assign (FR-011, research R4).
+    { planId: f.ref("Plan"), amount: f.nonNegativeMoney() },
+    { key: ["planId"] },
   ),
   Payee: objectType(
     "Payee",
@@ -601,6 +666,8 @@ export type RowOf<N extends ObjectTypeName> = {
 export interface PlanFacts {
   readonly plan: RowOf<"Plan">;
   readonly accounts: readonly RowOf<"Account">[];
+  /** One for each account (data-model AccountPlace). */
+  readonly accountPlaces: readonly RowOf<"AccountPlace">[];
   readonly categoryGroups: readonly RowOf<"CategoryGroup">[];
   readonly categories: readonly RowOf<"Category">[];
   readonly payees: readonly RowOf<"Payee">[];
@@ -619,8 +686,15 @@ export interface PlanState extends PlanFacts {
   readonly moneyMovements: readonly RowOf<"MoneyMovement">[];
   readonly moneyMovementGroups: readonly RowOf<"MoneyMovementGroup">[];
   readonly monthNotes: readonly RowOf<"MonthNote">[];
+  /** The views the members saved, their categories and places, and the presets' (feature 004). */
+  readonly savedViews: readonly RowOf<"SavedView">[];
+  readonly savedViewCategories: readonly RowOf<"SavedViewCategory">[];
+  readonly savedViewPlaces: readonly RowOf<"SavedViewPlace">[];
+  readonly presetViewPlaces: readonly RowOf<"PresetViewPlace">[];
   /** Where a migrated plan came from, or null for a plan never migrated (data-model MigrationSource). */
   readonly migrationSource: RowOf<"MigrationSource"> | null;
+  /** When the owner deleted the plan, or null for a live one (data-model PlanDeletion). */
+  readonly planDeletion: RowOf<"PlanDeletion"> | null;
   /** The plan's members besides its owner, who is implicit (data-model PlanMember). */
   readonly members: readonly RowOf<"PlanMember">[];
   /** The payees' renaming rules (data-model PayeeRenameRule). */

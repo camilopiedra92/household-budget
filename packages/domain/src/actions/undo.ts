@@ -4,7 +4,7 @@ import { objectTypes, type ObjectTypeName, type PlanState } from "../ontology/ob
 import { isMigration } from "./actor.ts";
 import { applyChanges, rowAt, rowIndex, rowsOf } from "./apply-changes.ts";
 import { autoAssignGroupOf, undoAutoAssign } from "./auto-assign.ts";
-import { defineAction, runAction, type FactChange } from "./define.ts";
+import { plannedAction, runAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 
 /** A fact change as the store applied it, with the prior row of anything updated or deleted. */
@@ -42,14 +42,17 @@ const undoInput = z.object({
 type UndoInput = z.infer<typeof undoInput>;
 
 /**
- * Steps no undo reverses (FR-018, contracts/actions.md): who may see the plan, a Fresh Start, and
- * anything a migration wrote, which re-running the migration settles.
+ * Steps no undo reverses (FR-018, contracts/actions.md): who may see the plan, deleting, restoring
+ * or handing it over (feature 004, FR-013), a Fresh Start, and anything a migration wrote, which re-running the migration settles.
  */
 const notUndoable = new Set([
   "createPerson",
   "createPlan",
   "addMember",
   "removeMember",
+  "deletePlan",
+  "restorePlan",
+  "transferPlanOwnership",
   "freshStart",
 ]);
 const reversals = new Set(["undoOperation", "redoOperation"]);
@@ -185,13 +188,26 @@ function uniqueHolds(after: PlanState, inverse: readonly FactChange[]): boolean 
   return true;
 }
 
-type Reversal = { readonly changes: readonly FactChange[] } | ActionError;
+/** Whether no closed account is starred (feature 004, FR-015): closing took the star with it. */
+function starsHold(after: PlanState): boolean {
+  const closed = new Set(after.accounts.filter((a) => a.closed).map((a) => a.id));
+  return after.accountPlaces.every((p) => p.starOrder === null || !closed.has(p.accountId));
+}
+
+/** Whether no view holds a deleted category (feature 004, US6-AS7): deleting took it from them. */
+function viewsHold(after: PlanState): boolean {
+  const deleted = new Set(after.categories.filter((c) => c.deleted).map((c) => c.id));
+  return after.savedViewCategories.every((c) => !deleted.has(c.categoryId));
+}
+
+type Reversal = readonly FactChange[] | ActionError;
 
 /**
  * Takes back the given operations (research R10). An auto-assign goes back through
  * undoAutoAssign, which records its own movements (YR-60); anything else through the inverse of
  * each change, last first, once every row they touched is still as they left it and the result
- * keeps every reference and unique rule (US6-AS3, constitution V).
+ * keeps every reference and unique rule, stars no closed account and leaves no deleted category in a
+ * view (US6-AS3, constitution V).
  */
 function reverse(state: UndoState, ops: readonly RecordedOperation[], input: UndoInput): Reversal {
   const group =
@@ -207,7 +223,7 @@ function reverse(state: UndoState, ops: readonly RecordedOperation[], input: Und
       createdAt: input.at,
     });
     if (!result.ok) return result.error.code === "autoAssign.changed" ? changed : result.error;
-    return { changes: result.changes };
+    return result.changes;
   }
   const atNow = rowIndex(state);
   for (const { type, key, row } of leftBehind(ops).values()) {
@@ -218,8 +234,11 @@ function reverse(state: UndoState, ops: readonly RecordedOperation[], input: Und
   }
   const inverse = [...ops].reverse().flatMap((op) => [...op.changes].reverse().map(inverseOf));
   const after = applyChanges(state, inverse);
-  return refsHold(state, after, inverse) && uniqueHolds(after, inverse)
-    ? { changes: inverse }
+  return refsHold(state, after, inverse) &&
+    uniqueHolds(after, inverse) &&
+    starsHold(after) &&
+    viewsHold(after)
+    ? inverse
     : changed;
 }
 
@@ -253,18 +272,7 @@ function planRedo(state: UndoState, input: UndoInput): Reversal {
   return reverse(state, [undo], input);
 }
 
-const asAction = (plan: (state: UndoState, input: UndoInput) => Reversal) => ({
-  preconditions: (state: UndoState, input: UndoInput) => {
-    const planned = plan(state, input);
-    return "code" in planned ? planned : null;
-  },
-  apply: (state: UndoState, input: UndoInput) => {
-    const planned = plan(state, input);
-    if ("code" in planned) throw new Error(planned.message);
-    return planned.changes;
-  },
-  undoes: (input: UndoInput) => input.target,
-});
+const undoes = (input: UndoInput) => input.target;
 
 /**
  * Undoes a step a member took, an operation or a bulk step's group, as one step (US6, FR-018,
@@ -272,15 +280,17 @@ const asAction = (plan: (state: UndoState, input: UndoInput) => Reversal) => ({
  * register YR-85; a manual assignment's movement deleted, not offset, YR-72): recorded as an Operation
  * that names what it undoes.
  */
-export const undoOperation = defineAction<UndoState, UndoInput>({
+export const undoOperation = plannedAction<UndoState, UndoInput>({
   name: "undoOperation",
   input: undoInput,
-  ...asAction(planUndo),
+  plan: planUndo,
+  undoes,
 });
 
 /** Redoes an undone step: the undo taken back under the same checks (US6-AS1, R10). */
-export const redoOperation = defineAction<UndoState, UndoInput>({
+export const redoOperation = plannedAction<UndoState, UndoInput>({
   name: "redoOperation",
   input: undoInput,
-  ...asAction(planRedo),
+  plan: planRedo,
+  undoes,
 });

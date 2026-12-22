@@ -6,6 +6,7 @@ export type PlanContents = Omit<PlanState, "today" | "actor">;
 
 const collections = {
   Account: "accounts",
+  AccountPlace: "accountPlaces",
   CategoryGroup: "categoryGroups",
   Category: "categories",
   Target: "targets",
@@ -20,6 +21,10 @@ const collections = {
   MoneyMovement: "moneyMovements",
   MoneyMovementGroup: "moneyMovementGroups",
   MonthNote: "monthNotes",
+  SavedView: "savedViews",
+  SavedViewCategory: "savedViewCategories",
+  SavedViewPlace: "savedViewPlaces",
+  PresetViewPlace: "presetViewPlaces",
   PlanMember: "members",
   PayeeRenameRule: "payeeRenameRules",
   BlockedImportId: "blockedImportIds",
@@ -36,6 +41,7 @@ export function rowsOf(state: PlanContents, type: ObjectTypeName): readonly Row[
   if (type === "Plan") return [state.plan];
   if (type === "MigrationSource")
     return state.migrationSource === null ? [] : [state.migrationSource];
+  if (type === "PlanDeletion") return state.planDeletion === null ? [] : [state.planDeletion];
   if (type === "Person" || type === "Operation") return [];
   return state[collections[type]];
 }
@@ -48,6 +54,7 @@ export function rowAt(
 ): Row | undefined {
   if (type === "Plan") return state.plan;
   if (type === "MigrationSource") return state.migrationSource ?? undefined;
+  if (type === "PlanDeletion") return state.planDeletion ?? undefined;
   if (type === "Person" || type === "Operation") return undefined;
   const rows = state[collections[type]] as unknown as Row[];
   return rows.find((r) => sameKey(type, r, key));
@@ -156,6 +163,10 @@ function applySingleton<S extends PlanContents>(state: S, change: FactChange): S
   if (change.type === "Plan") {
     if (change.op === "delete") throw new Error("a plan is not deleted here");
     return { ...state, plan: { ...state.plan, ...change.row } };
+  }
+  if (change.type === "PlanDeletion") {
+    if (change.op === "update") throw new Error("a plan's deletion is not changed");
+    return { ...state, planDeletion: change.op === "insert" ? change.row : null };
   }
   if (change.type === "MigrationSource") {
     if (change.op === "delete") throw new Error("a migration source is not deleted");

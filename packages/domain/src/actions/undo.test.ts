@@ -11,13 +11,14 @@ import {
   closeAccount,
   createAccount,
   deleteAccount,
-  pairLoanCategory,
   reopenAccount,
   rememberImportSettings,
   replaceWithLoanAccount,
+  setAccountBalance,
   setLoanTerms,
   updateAccount,
 } from "./accounts.ts";
+import { moveAccount, moveStarredAccount, setAccountStar } from "./account-order.ts";
 import { applyAutoAssign, planReset, undoAutoAssign } from "./auto-assign.ts";
 import { moveTransactions, duplicateTransactions } from "./bulk.ts";
 import {
@@ -60,6 +61,7 @@ import {
   setMonthNote,
   updatePlanSettings,
 } from "./plan.ts";
+import { pairLoanCategory, unpairLoanCategory } from "./loan-pairing.ts";
 import { reconcileAccount, updateLoanBalance } from "./reconciliation.ts";
 import {
   createScheduledTransaction,
@@ -67,6 +69,7 @@ import {
   enterScheduledOccurrence,
   updateScheduledTransaction,
 } from "./schedules.ts";
+import { createSavedView, deleteSavedView, moveView, updateSavedView } from "./saved-views.ts";
 import { removeTarget, setExpectedIncome, setTarget, snoozeTarget } from "./targets.ts";
 import { deleteTransaction, recordTransaction, updateTransaction } from "./transactions.ts";
 import { redoOperation, undoOperation, type RecordedChange, type UndoState } from "./undo.ts";
@@ -258,6 +261,71 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
       transferPayeeId: uuid(33),
     });
     expect(refusal(taken, undoOperation, renaming)).toMatchObject({
+      ok: false,
+      error: { code: "undo.changed" },
+    });
+  });
+
+  it("brings back a deleted payment stored before its loan was paired (feature 004, R2)", () => {
+    const [loan, group, pay] = [uuid(40), uuid(41), uuid(42)];
+    let s = did(plan(), createAccount, {
+      accountId: loan,
+      name: "Car",
+      type: "autoLoan",
+      transferPayeeId: uuid(43),
+    });
+    s = did(s, createCategoryGroup, { groupId: group, name: "Debts" });
+    s = did(s, createCategory, { categoryId: pay, groupId: group, name: "Car payment" });
+    s = did(s, createAccount, {
+      accountId: uuid(46),
+      name: "Joint",
+      type: "checking",
+      transferPayeeId: uuid(47),
+    });
+    s = did(s, recordTransaction, {
+      transactionId: uuid(44),
+      accountId: loan,
+      date: "2026-12-10",
+      amount: 5_000,
+      transferAccountId: uuid(46),
+      transferTransactionId: uuid(45),
+      categoryId: food,
+      cleared: "uncleared",
+      approved: true,
+    });
+    s = did(s, pairLoanCategory, {
+      accountId: loan,
+      from: "loan",
+      pairedCategory: { categoryId: pay },
+    });
+    const gone = did(s, deleteTransaction, { transactionId: uuid(44) });
+    expect(gone.transactions).toHaveLength(s.transactions.length - 2);
+    // The order of the rows is no fact: an undo puts them back in the order it writes them.
+    const byId = (state: UndoState) =>
+      [...state.transactions].sort((a, b) => a.id.localeCompare(b.id));
+    expect(byId(undo(gone))).toEqual(byId(s));
+  });
+
+  it("refuses to undo an unpairing once the loan pays from another category (feature 004, research R3)", () => {
+    const loan = uuid(34);
+    const pairing = (state: UndoState, name: string, n: number) =>
+      did(state, pairLoanCategory, {
+        accountId: loan,
+        from: "loan",
+        pairedCategory: { categoryId: uuid(n), groupId: uuid(13), name },
+      });
+    let s = did(plan(), createCategoryGroup, { groupId: uuid(13), name: "Debts" });
+    s = did(s, createAccount, {
+      accountId: loan,
+      name: "Car",
+      type: "autoLoan",
+      transferPayeeId: uuid(35),
+    });
+    s = did(pairing(s, "Car payment", 36), unpairLoanCategory, { accountId: loan });
+    const unpairing = lastId(s);
+    expect(refusal(s, undoOperation, unpairing)).toMatchObject({ ok: true });
+    s = pairing(s, "New car payment", 37);
+    expect(refusal(s, undoOperation, unpairing)).toMatchObject({
       ok: false,
       error: { code: "undo.changed" },
     });
@@ -523,6 +591,17 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
     step(createCategory, { categoryId, groupId: bills, name: `${word()} ${suffix}` });
   }
   step(updateCategory, { categoryId: rent, note: memo(), sortOrder: 3 });
+  // Two views: one renamed and given other categories, one deleted.
+  step(createSavedView, { viewId: id(180), name: `${word()} Fixed`, categoryIds: [rent, fun] });
+  step(createSavedView, { viewId: id(182), name: `${word()} Later`, categoryIds: [gone, rent] });
+  step(createSavedView, { viewId: id(181), name: `${word()} Treats`, categoryIds: [fun] });
+  step(updateSavedView, {
+    viewId: id(180),
+    name: `${word()} Needs`,
+    categoryIds: [rent, saving],
+  });
+  step(moveView, { view: id(181), after: null });
+  step(deleteSavedView, { viewId: id(181) });
   step(createCategoryGroup, { groupId: spare, name: `${word()} Spare` });
   step(deleteCategoryGroup, { groupId: spare });
 
@@ -581,6 +660,12 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
     transferPayeeId: id(58),
   });
   step(deleteAccount, { accountId: unused });
+  // Starred, moved, one star removed; cash keeps its star until it closes.
+  step(setAccountStar, { accountId: savings, starred: true });
+  step(setAccountStar, { accountId: card, starred: true });
+  step(setAccountStar, { accountId: cash, starred: true });
+  step(moveStarredAccount, { accountId: cash, afterAccountId: null });
+  step(setAccountStar, { accountId: card, starred: false });
   step(updateAccount, { accountId: savings, name: `${word()} Reserve`, note: memo() });
   step(rememberImportSettings, {
     accountId: savings,
@@ -596,7 +681,23 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
   });
   step(pairLoanCategory, {
     accountId: mortgage,
+    from: "loan",
     pairedCategory: { categoryId: home, groupId: bills, name: `${word()} Home` },
+  });
+  // Unpaired, then paired again from the loan, which takes the target and its snooze.
+  step(setTarget, { categoryId: home, kind: "debtPayment", amount: amount(), month });
+  step(snoozeTarget, { categoryId: home, month, snoozed: true, snoozedAt: at });
+  step(unpairLoanCategory, { accountId: mortgage });
+  step(pairLoanCategory, {
+    accountId: mortgage,
+    from: "category",
+    pairedCategory: { categoryId: home },
+  });
+  step(unpairLoanCategory, { accountId: mortgage });
+  step(pairLoanCategory, {
+    accountId: mortgage,
+    from: "loan",
+    pairedCategory: { categoryId: home },
   });
   step(replaceWithLoanAccount, {
     accountId: liability,
@@ -709,7 +810,10 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
   step(snoozeTarget, { categoryId: fun, month, snoozed: true, snoozedAt: at });
   step(snoozeTarget, { categoryId: fun, month, snoozed: false });
   step(removeTarget, { categoryId: fun });
-  step(setExpectedIncome, { month, amount: amount() });
+  // Set, changed, and cleared.
+  step(setExpectedIncome, { amount: 1_000_000 });
+  step(setExpectedIncome, { amount: 2_000_000 });
+  step(setExpectedIncome, { amount: 0 });
   step(setTarget, { categoryId: saving, kind: "monthlySavings", amount: amount(), month });
   step(applyAutoAssign, {
     month,
@@ -849,6 +953,48 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
     adjustmentPayeeId: id(137),
   });
   step(reopenAccount, { accountId: cash });
+  step(moveAccount, { accountId: cash, afterAccountId: null });
+  step(setAccountBalance, {
+    accountId: cash,
+    balance: 123_450,
+    adjustmentTransactionId: id(173),
+    adjustmentPayeeId: id(137),
+  });
+  // A new account's zero opening of today, amended.
+  step(createAccount, {
+    accountId: id(174),
+    name: `${word()} Jar`,
+    type: "cash",
+    transferPayeeId: id(175),
+    startingBalance: { transactionId: id(176), payeeId: id(51), amount: 0 },
+  });
+  step(setAccountBalance, {
+    accountId: id(174),
+    balance: 7_000,
+    adjustmentTransactionId: id(177),
+    adjustmentPayeeId: id(137),
+  });
+  // A paired mortgage with escrow: another type and back, closed and reopened, then one deleted.
+  step(updateAccount, { accountId: mortgage, type: "personalLoan" });
+  step(updateAccount, { accountId: mortgage, type: "mortgage" });
+  step(closeAccount, {
+    accountId: mortgage,
+    adjustmentTransactionId: id(170),
+    adjustmentPayeeId: id(137),
+  });
+  step(reopenAccount, { accountId: mortgage });
+  step(createAccount, {
+    accountId: id(171),
+    name: `${word()} Short loan`,
+    type: "otherDebt",
+    transferPayeeId: id(172),
+  });
+  step(pairLoanCategory, {
+    accountId: id(171),
+    from: "loan",
+    pairedCategory: { categoryId: home },
+  });
+  step(deleteAccount, { accountId: id(171) });
 
   // A migration's own steps: refused to a person, and not undone once a migration took them.
   const person = state.actor;
@@ -920,10 +1066,18 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) =>
     v !== null && typeof v === "object" && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
       : v,
   );
 }
+
+/** A row's canonical JSON, kept: a step replaces the rows it changes and shares every other. */
+const canonicalRow = (row: object): string => {
+  const known = canonicalRows.get(row) ?? canonical(row);
+  canonicalRows.set(row, known);
+  return known;
+};
+const canonicalRows = new WeakMap<object, string>();
 
 /**
  * The facts as the store holds them: each collection a set of rows. A row an undo puts back
@@ -933,7 +1087,7 @@ const asSets = (state: UndoState) =>
   Object.fromEntries(
     Object.entries(factsOf(state)).map(([key, value]) => [
       key,
-      Array.isArray(value) ? value.map(canonical).sort() : canonical(value),
+      Array.isArray(value) ? (value as object[]).map(canonicalRow).sort() : canonical(value),
     ]),
   );
 
@@ -995,6 +1149,10 @@ const notUndone = [
   // Membership: who may see the plan is not undone (FR-018, undo.unsupported).
   "addMember",
   "removeMember",
+  // Deleting, restoring and handing over a plan: each has its own opposite (feature 004, FR-013).
+  "deletePlan",
+  "restorePlan",
+  "transferPlanOwnership",
   // A Fresh Start: the archive and the new plan are both kept (FR-018, undo.unsupported).
   "freshStart",
   // The reversals themselves: an undo is taken back by redo, a redo by undo.

@@ -1,5 +1,6 @@
 import {
   applyChanges,
+  f,
   objectTypes,
   type FactChange,
   type PlanContents,
@@ -56,11 +57,31 @@ async function rowsOf(db: Database | Transaction, type: ObjectTypeName, planId: 
     .where(eq(column(table, "planId"), planId))) as Record<string, unknown>[];
 }
 
-/** Loads every fact of one plan, and nothing of any other plan (FR-004). */
+/** Reading a plan its owner deleted, which only restorePlan may touch (feature 004, FR-011; R8). */
+export class PlanDeleted extends Error {
+  override readonly name = "PlanDeleted";
+  constructor(planId: string) {
+    super(`plan ${planId} was deleted by its owner, who can restore it`);
+  }
+}
+
+async function deletionOf(db: Database | Transaction, planId: string) {
+  return parseRows("PlanDeletion", await rowsOf(db, "PlanDeletion", planId))[0] ?? null;
+}
+
+/**
+ * Loads every fact of one plan, and nothing of any other plan (FR-004). It throws `PlanDeleted` for
+ * a plan its owner deleted, as every reader here does but the Action loaders (R8).
+ */
 export async function loadPlanFacts(
   db: Database | Transaction,
   planId: string,
 ): Promise<PlanFacts> {
+  if ((await deletionOf(db, planId)) !== null) throw new PlanDeleted(planId);
+  return readFacts(db, planId);
+}
+
+async function readFacts(db: Database | Transaction, planId: string): Promise<PlanFacts> {
   const [plan] = parseRows(
     "Plan",
     (await db
@@ -106,6 +127,7 @@ export async function loadPlanFacts(
   return {
     plan,
     accounts: parseRows("Account", await rowsOf(db, "Account", planId)),
+    accountPlaces: parseRows("AccountPlace", await rowsOf(db, "AccountPlace", planId)),
     categoryGroups: parseRows("CategoryGroup", await rowsOf(db, "CategoryGroup", planId)),
     categories: parseRows("Category", await rowsOf(db, "Category", planId)),
     payees: parseRows("Payee", await rowsOf(db, "Payee", planId)),
@@ -142,7 +164,7 @@ export function planStateLoader(clock: () => Date): StateLoader<PlanState> {
     if (planId === null) throw new Error("a plan Action was sent without a plan");
     const plans = held.get(tx) ?? new Map<string, PlanContents>();
     held.set(tx, plans);
-    const stored = plans.get(planId) ?? (await readPlanState(tx, planId));
+    const stored = plans.get(planId) ?? (await readContents(tx, planId));
     plans.set(planId, stored);
     return {
       ...stored,
@@ -161,8 +183,11 @@ export function undoStateLoader(clock: () => Date): StateLoader<UndoState> {
   const planState = planStateLoader(clock);
   return async (tx: Transaction, envelope: Envelope): Promise<UndoState> => {
     const state = await planState(tx, envelope);
-    const { target } = envelope.input as { target?: unknown };
-    if (typeof target !== "string") return { ...state, history: [] };
+    // Read before runAction refuses a deleted plan or a bad input: a target that is no id, or
+    // none, names no operation.
+    const named = f.id().schema.safeParse((envelope.input as { target?: unknown } | null)?.target);
+    if (!named.success) return { ...state, history: [] };
+    const target = named.data;
     const found = new Map<string, StoredOperation>();
     const read = async (where: ReturnType<typeof or>) => {
       const rows = (await tx
@@ -278,7 +303,14 @@ export async function readPlanState(
   tx: Database | Transaction,
   planId: string,
 ): Promise<PlanContents> {
-  const facts = await loadPlanFacts(tx, planId);
+  const contents = await readContents(tx, planId);
+  if (contents.planDeletion !== null) throw new PlanDeleted(planId);
+  return contents;
+}
+
+/** A plan's contents, a deleted one's too, as the Action loader's gate needs them (R8). */
+async function readContents(tx: Database | Transaction, planId: string): Promise<PlanContents> {
+  const facts = await readFacts(tx, planId);
   return {
     ...facts,
     moneyMovements: parseRows("MoneyMovement", await rowsOf(tx, "MoneyMovement", planId)),
@@ -287,12 +319,20 @@ export async function readPlanState(
       await rowsOf(tx, "MoneyMovementGroup", planId),
     ),
     monthNotes: parseRows("MonthNote", await rowsOf(tx, "MonthNote", planId)),
+    savedViews: parseRows("SavedView", await rowsOf(tx, "SavedView", planId)),
+    savedViewCategories: parseRows(
+      "SavedViewCategory",
+      await rowsOf(tx, "SavedViewCategory", planId),
+    ),
+    savedViewPlaces: parseRows("SavedViewPlace", await rowsOf(tx, "SavedViewPlace", planId)),
+    presetViewPlaces: parseRows("PresetViewPlace", await rowsOf(tx, "PresetViewPlace", planId)),
     members: parseRows("PlanMember", await rowsOf(tx, "PlanMember", planId)),
     payeeRenameRules: parseRows("PayeeRenameRule", await rowsOf(tx, "PayeeRenameRule", planId)),
     blockedImportIds: parseRows("BlockedImportId", await rowsOf(tx, "BlockedImportId", planId)),
     matchedPartners: parseRows("MatchedPartner", await rowsOf(tx, "MatchedPartner", planId)),
     migrationSource:
       parseRows("MigrationSource", await rowsOf(tx, "MigrationSource", planId))[0] ?? null,
+    planDeletion: await deletionOf(tx, planId),
   };
 }
 
@@ -309,7 +349,14 @@ export async function findPlanState(
       .from(tables.Plan)
       .where(eq(column(tables.Plan, "id"), planId));
     if (found === undefined) return null;
-    return planStateLoader(clock)(tx, { operationId: planId, planId, actor, input: null });
+    const state = await planStateLoader(clock)(tx, {
+      operationId: planId,
+      planId,
+      actor,
+      input: null,
+    });
+    if (state.planDeletion !== null) throw new PlanDeleted(planId);
+    return state;
   });
 }
 
@@ -324,6 +371,7 @@ export async function personExists(db: Database, personId: string): Promise<bool
 
 /** The server knowledge a migrated plan was last brought to, or null when it was never migrated. */
 export async function migratedKnowledge(db: Database, planId: string): Promise<number | null> {
+  if ((await deletionOf(db, planId)) !== null) throw new PlanDeleted(planId);
   const [source] = parseRows("MigrationSource", await rowsOf(db, "MigrationSource", planId));
   return source?.serverKnowledge ?? null;
 }

@@ -6,6 +6,7 @@ import type { PlanState } from "../ontology/objects.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { runAction, type ActionResult } from "./define.ts";
 import { unmatchTransaction } from "./imports.ts";
+import { setTarget } from "./targets.ts";
 import {
   recordBlockedImportIds,
   recordImportFields,
@@ -326,5 +327,42 @@ describe("what a migration carries of YNAB's imports (US9, research R13)", () =>
     expect(
       runAction(recordInterestCategory, made, { ...input, categoryId: uuid(21) }),
     ).toMatchObject({ ok: false, error: { code: "input.invalid" } });
+  });
+});
+
+describe("a migration over a category paired since (feature 004, FR-004)", () => {
+  const [loan, pay] = [uuid(40), uuid(41)];
+  const paired = (actor?: string) => {
+    const built = planFacts("2026-12").account(loan, "autoLoan").categoryNamed(pay).build();
+    return stateOf(
+      {
+        ...built,
+        categories: built.categories.map((c) =>
+          c.id === pay ? { ...c, linkedAccountId: loan } : c,
+        ),
+      },
+      "2026-12-12",
+      actor,
+    );
+  };
+  const spending = { cadence: 1, cadenceFrequency: 1, day: 15, wholeAmount: true };
+  const targets = [
+    { kind: "debtPayment" },
+    { kind: "monthlySavings" },
+    { kind: "targetBalance" },
+    { kind: "neededForSpending", ...spending },
+  ];
+
+  it("sets the target YNAB holds, of any kind; a person sets a debt payment alone", () => {
+    for (const target of targets) {
+      const input = { categoryId: pay, amount: 10_000, month: "2026-12", ...target };
+      const own = target.kind === "debtPayment";
+      expect(runAction(setTarget, paired(migration), input), target.kind).toMatchObject({
+        ok: true,
+      });
+      expect(runAction(setTarget, paired(), input), target.kind).toMatchObject(
+        own ? { ok: true } : { ok: false, error: { code: "target.category" } },
+      );
+    }
   });
 });

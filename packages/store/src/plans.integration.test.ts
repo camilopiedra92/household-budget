@@ -4,19 +4,30 @@ import {
   createCategory,
   createCategoryGroup,
   createPlan,
+  deletePlan,
   freshStart,
   freshStartCarries,
   isoDate,
   monthFigures,
   recordTransaction,
   removeMember,
+  restorePlan,
+  undoOperation,
   type Action,
   type PlanState,
 } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
 import { applyAction, applyBatch, batchItem } from "./apply.ts";
 import { freshDatabase } from "./testing.ts";
-import { loadPlanFacts, planStateLoader, readPlanState } from "./load.ts";
+import {
+  findPlanState,
+  loadPlanFacts,
+  migratedKnowledge,
+  PlanDeleted,
+  planStateLoader,
+  readPlanState,
+  undoStateLoader,
+} from "./load.ts";
 
 /** Synthetic ids only (constitution VII). */
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -241,5 +252,81 @@ describe("a Fresh Start through the store (T044, US7)", () => {
     expect(fresh.transactions).toEqual([
       expect.objectContaining({ accountId: ids[home.account], amount: 0, cleared: "cleared" }),
     ]);
+  });
+});
+
+describe("a deleted plan through the store (feature 004, US4, FR-011, research R8)", () => {
+  const at = now;
+  async function deleted() {
+    const s = await setup();
+    const home = await s.plan(100, "COP");
+    const entry = {
+      operationId: uuid(++op),
+      planId: home.planId,
+      actor: ana,
+      input: {
+        transactionId: uuid(300),
+        accountId: home.account,
+        date: "2026-12-10",
+        amount: -50_000,
+        categoryId: home.food,
+        cleared: "uncleared",
+        approved: true,
+      },
+    };
+    const first = await applyAction(s.database.db, recordTransaction, load, entry);
+    const before = await readPlanState(s.database.db, home.planId);
+    await s.ok(deletePlan, home.planId, { at });
+    return { ...s, home, entry, first, before };
+  }
+
+  it("is refused by every reader, and reads as before once restored (US4-AS2, AS3)", async () => {
+    const { database, home, before, ok } = await deleted();
+    const { planId } = home;
+    await expect(loadPlanFacts(database.db, planId)).rejects.toThrow(PlanDeleted);
+    await expect(readPlanState(database.db, planId)).rejects.toThrow(PlanDeleted);
+    await expect(findPlanState(database.db, planId, ana, () => new Date(now))).rejects.toThrow(
+      PlanDeleted,
+    );
+    await expect(migratedKnowledge(database.db, planId)).rejects.toThrow(PlanDeleted);
+    await ok(restorePlan, planId, {});
+    expect(await migratedKnowledge(database.db, planId)).toBeNull();
+    expect(await readPlanState(database.db, planId)).toEqual(before);
+  });
+
+  it("refuses a change made offline since, and answers a replay of an earlier one as at first", async () => {
+    const { database, home, entry, first, spend } = await deleted();
+    expect(await spend(home, 301, -1_000)).toMatchObject({
+      ok: false,
+      error: { code: "plan.deleted" },
+    });
+    expect(first.ok).toBe(true);
+    expect(await applyAction(database.db, recordTransaction, load, entry)).toEqual(first);
+  });
+
+  it("refuses an undo before reading its input, whatever that holds (T018)", async () => {
+    const { database, home } = await deleted();
+    const undoLoader = undoStateLoader(() => new Date(now));
+    for (const input of [null, { target: "nope", at }, { target: uuid(1), at }]) {
+      const result = await applyAction(database.db, undoOperation, undoLoader, {
+        operationId: uuid(++op),
+        planId: home.planId,
+        actor: ana,
+        input,
+      });
+      expect(result).toMatchObject({ ok: false, error: { code: "plan.deleted" } });
+    }
+  });
+
+  it("refuses the steps a batch takes after deleting it, applying none", async () => {
+    const { database, plan } = await setup();
+    const { planId } = await plan(100, "COP");
+    const send = (input: unknown) => ({ operationId: uuid(++op), planId, actor: ana, input });
+    const result = await applyBatch(database.db, [
+      batchItem(deletePlan, load, send({ at })),
+      batchItem(addMember, load, send({ personId: ben })),
+    ]);
+    expect(result).toMatchObject({ ok: false, index: 1, error: { code: "plan.deleted" } });
+    expect((await readPlanState(database.db, planId)).planDeletion).toBeNull();
   });
 });

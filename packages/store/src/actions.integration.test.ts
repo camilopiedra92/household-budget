@@ -1,6 +1,12 @@
 import {
+  addMember,
+  accountSections,
   applyAutoAssign,
   assign,
+  createSavedView,
+  moveAccount,
+  moveView,
+  viewOrder,
   createAccount,
   createCategory,
   createCategoryGroup,
@@ -35,7 +41,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { applyAction, applyBatch, batchItem, type Envelope } from "./apply.ts";
 import { freshDatabase } from "./testing.ts";
-import { planStateLoader } from "./load.ts";
+import { planStateLoader, findPlanState } from "./load.ts";
 import { tableName } from "./schema.ts";
 
 /** Synthetic ids only (constitution VII). */
@@ -254,6 +260,34 @@ describe("every Action through the store (T035)", () => {
     expect(await rows("select count(*)::int as n from month_notes")).toEqual([{ n: 0 }]);
     expect(await rows("select flag_names from plans where id = '" + plan + "'")).toEqual([
       { flag_names: { red: "Urgent" } },
+    ]);
+  });
+
+  it("keeps both of two members' edits of an order in the log, the later winning (feature 004, EC)", async () => {
+    const { ok, client, db } = await setup();
+    const views = [uuid(200), uuid(201)] as const;
+    for (const [n, viewId] of views.entries())
+      await ok(createSavedView, { viewId, name: `View ${String(n)}`, categoryIds: [food] });
+    const other = uuid(4);
+    await client.query("insert into persons (id, display_name) values ($1, 'Luis')", [other]);
+    await ok(addMember, { personId: other });
+    // Each made offline, from the order both saw.
+    await ok(moveAccount, { accountId: savings, afterAccountId: null });
+    await ok(moveAccount, { accountId: checking, afterAccountId: null }, plan, other);
+    await ok(moveView, { view: views[1], after: null });
+    await ok(moveView, { view: "snoozed", after: null }, plan, other);
+    const state = await findPlanState(db, plan, person, () => new Date(movedAt));
+    if (state === null) throw new Error("the plan is stored");
+    expect(accountSections(state).open.cash).toEqual([checking, savings]);
+    expect(viewOrder(state).slice(0, 3)).toEqual(["overspent", "snoozed", views[1]]);
+    const { rows } = await client.query(
+      "select actor, action, input from operations where action like 'move%' order by sequence",
+    );
+    expect(rows).toEqual([
+      { actor: person, action: "moveAccount", input: { accountId: savings, afterAccountId: null } },
+      { actor: other, action: "moveAccount", input: { accountId: checking, afterAccountId: null } },
+      { actor: person, action: "moveView", input: { view: views[1], after: null } },
+      { actor: other, action: "moveView", input: { view: "snoozed", after: null } },
     ]);
   });
 

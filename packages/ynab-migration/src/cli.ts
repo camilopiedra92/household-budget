@@ -9,6 +9,7 @@ import {
   loadPlanFacts,
   migratedKnowledge,
   personExists,
+  PlanDeleted,
   planStateLoader,
   todayIn,
   type BatchItem,
@@ -177,7 +178,8 @@ export async function migrate(input: MigrateInput, io: MigrateIo): Promise<Comma
     };
     return { code: 0, stdout: JSON.stringify(summary), stderr: "" };
   } catch (error) {
-    if (error instanceof MigrationRefused) return failed(1, error.message);
+    if (error instanceof MigrationRefused || error instanceof PlanDeleted)
+      return failed(1, error.message);
     if (error instanceof RateLimited || error instanceof YnabApiError) {
       return failed(2, error.message);
     }
@@ -268,6 +270,8 @@ export async function reconcileCommand(
       io.reader.plan(input.ynabPlanId),
       io.reader.everyTransaction(input.ynabPlanId),
     ]);
+    // Before any comparison: it refuses a plan its owner deleted, whatever YNAB answered.
+    const migratedAt = await migratedKnowledge(io.db, input.ynabPlanId);
     const moved = [serverKnowledge, history.serverKnowledge].find((k) => k !== files.knowledge);
     if (moved !== undefined)
       return {
@@ -275,7 +279,6 @@ export async function reconcileCommand(
         stdout: "",
         stderr: `YNAB changed since the export (server knowledge ${String(files.knowledge)}, now ${String(moved)}): export the plan again and rerun ynab-snapshot`,
       };
-    const migratedAt = await migratedKnowledge(io.db, input.ynabPlanId);
     if (migratedAt === null)
       return failed(1, `plan ${input.ynabPlanId} is not migrated: run pnpm migrate first`);
     // The facts must be YNAB's at the export, or a difference may only be a later edit.
@@ -310,13 +313,16 @@ export async function reconcileCommand(
         `partners: ${String(partners.unread)} unread`,
         // YNAB's API publishes no rule: the ones the data implies are all a migration carries (R13).
         `rules: ${String(state.payeeRenameRules.length)} implied (YNAB's API publishes no CONTAINS rule, hand-made IS rule or "don't rename" setting: copy them from Manage Payees at cutover)`,
+        // Nor these, which the owner settled or made by hand in YNAB (feature 004, R13).
+        "by hand at cutover (YNAB's API publishes none of it): pair each loan with its category after the last run, enter the expected income, order and star the accounts, save the views again",
         ...(resent === null ? [] : [`imports resent: ${String(resent.sent)}`]),
         `${String(differences.length)} differences`,
       ].join("\n"),
       stderr: "",
     };
   } catch (error) {
-    if (error instanceof ExportUnreadable) return failed(1, error.message);
+    if (error instanceof ExportUnreadable || error instanceof PlanDeleted)
+      return failed(1, error.message);
     if (error instanceof RateLimited || error instanceof YnabApiError)
       return failed(2, error.message);
     throw error;

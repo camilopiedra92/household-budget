@@ -32,6 +32,25 @@ export interface WebRecipe {
  */
 const RTA = { special: "readyToAssign" } as const;
 
+/** What each card's payment category received, when one category is spent on both (YR-4). */
+const twoCardReadings: Scenario["readings"] = [
+  { label: "P available", kind: "category", category: "P", month: "this", field: "balance" },
+  {
+    label: "Card A payment activity",
+    kind: "paymentCategory",
+    card: "cardA",
+    month: "this",
+    field: "activity",
+  },
+  {
+    label: "Card B payment activity",
+    kind: "paymentCategory",
+    card: "cardB",
+    month: "this",
+    field: "activity",
+  },
+];
+
 export const scenarios: readonly Scenario[] = [
   {
     id: "L-1",
@@ -1953,6 +1972,413 @@ export const scenarios: readonly Scenario[] = [
       "Uncategorized activity": 0,
       "Ready to Assign delta": 15_000,
       "next Ready to Assign delta": -25_000,
+    },
+  },
+  {
+    id: "L-154",
+    question: "YR-4: two cards short of money, the smaller purchase dated first",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 100_000 },
+      { kind: "transaction", account: "cardA", amount: -60_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardB", amount: -80_000, category: "P", day: 5 },
+    ],
+    readings: twoCardReadings,
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -40_000,
+      "Card A payment activity": 60_000,
+      "Card B payment activity": 40_000,
+    },
+  },
+  {
+    id: "L-155",
+    question: "YR-4: as L-154, entered in the other order",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 100_000 },
+      { kind: "transaction", account: "cardB", amount: -80_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardA", amount: -60_000, category: "P", day: 1 },
+    ],
+    readings: twoCardReadings,
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -40_000,
+      "Card A payment activity": 60_000,
+      "Card B payment activity": 40_000,
+    },
+  },
+  {
+    id: "L-156",
+    question: "YR-4: two cards on one date, the smaller purchase entered first",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 100_000 },
+      { kind: "transaction", account: "cardA", amount: -60_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardB", amount: -80_000, category: "P", day: 5 },
+    ],
+    readings: twoCardReadings,
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -40_000,
+      "Card A payment activity": 20_000,
+      "Card B payment activity": 80_000,
+    },
+  },
+  {
+    id: "L-157",
+    question: "YR-4: two cards on one date, the larger purchase entered first",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 100_000 },
+      { kind: "transaction", account: "cardB", amount: -80_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardA", amount: -60_000, category: "P", day: 5 },
+    ],
+    readings: twoCardReadings,
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -40_000,
+      "Card A payment activity": 20_000,
+      "Card B payment activity": 80_000,
+    },
+  },
+  {
+    id: "L-158",
+    question: "YR-4: one card's purchases on both sides of the other's",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 90_000 },
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardB", amount: -50_000, category: "P", day: 3 },
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "P", day: 5 },
+    ],
+    readings: twoCardReadings,
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -60_000,
+      "Card A payment activity": 50_000,
+      "Card B payment activity": 40_000,
+    },
+  },
+  {
+    id: "L-159",
+    question: "YR-4: equal purchases on one date, Card A's entered first",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 60_000 },
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardB", amount: -50_000, category: "P", day: 5 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // No fixed verdict: the lower YNAB id is funded first, and those are random (register L-159).
+    expected: "pending",
+  },
+  {
+    id: "L-160",
+    question: "YR-4: equal purchases on one date, Card B's entered first",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 60_000 },
+      { kind: "transaction", account: "cardB", amount: -50_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "P", day: 5 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // No fixed verdict: the lower YNAB id is funded first, and those are random (register L-159).
+    expected: "pending",
+  },
+  {
+    id: "L-161",
+    question: "YR-4: a refund later than both purchases",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 50_000 },
+      { kind: "transaction", account: "cardA", amount: -80_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardB", amount: -80_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardB", amount: 30_000, category: "P", day: 9 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -80_000,
+      "Card A payment activity": 50_000,
+      "Card B payment activity": 0,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-162",
+    question: "YR-4: cash spending dated between the cards' purchases",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 100_000 },
+      { kind: "transaction", account: "cardA", amount: -80_000, category: "P", day: 1 },
+      { kind: "transaction", account: "checking", amount: -60_000, category: "P", day: 3 },
+      { kind: "transaction", account: "cardB", amount: -40_000, category: "P", day: 5 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -80_000,
+      "Card A payment activity": 40_000,
+      "Card B payment activity": 0,
+      "next Ready to Assign delta": -100_000,
+    },
+  },
+  {
+    id: "L-163",
+    question: "YR-4: one card in credit, short of money on two dates",
+    categories: ["P"],
+    steps: [
+      { kind: "transaction", account: "checking", amount: -50_000, transferTo: "cardA", day: 1 },
+      { kind: "assign", category: "P", amount: 40_000 },
+      { kind: "transaction", account: "cardA", amount: -60_000, category: "P", day: 3 },
+      { kind: "transaction", account: "cardA", amount: -40_000, category: "P", day: 5 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -60_000,
+      "Card A payment activity": -50_000,
+      "Card B payment activity": 0,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-164",
+    question: "YR-4: a refund dated before the other card's purchase",
+    categories: ["P", "Q"],
+    steps: [
+      { kind: "assign", category: "Q", amount: 100_000 },
+      { kind: "assign", category: "P", amount: 50_000 },
+      { kind: "transaction", account: "cardB", amount: -100_000, category: "Q", day: 1 },
+      { kind: "transaction", account: "cardB", amount: 30_000, category: "P", day: 2 },
+      { kind: "transaction", account: "cardA", amount: -80_000, category: "P", day: 3 },
+      { kind: "transaction", account: "cardB", amount: -80_000, category: "P", day: 5 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -80_000,
+      "Card A payment activity": 80_000,
+      "Card B payment activity": 70_000,
+      "next Ready to Assign delta": -150_000,
+    },
+  },
+  {
+    id: "L-165",
+    question: "YR-4: a refund to cash later than both purchases",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 50_000 },
+      { kind: "transaction", account: "cardA", amount: -80_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardB", amount: -80_000, category: "P", day: 5 },
+      { kind: "transaction", account: "checking", amount: 30_000, category: "P", day: 9 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -80_000,
+      "Card A payment activity": 80_000,
+      "Card B payment activity": 0,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-166",
+    question: "YR-4: a refund on the card whose purchases stand on both sides of the other's",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 50_000 },
+      { kind: "transaction", account: "cardB", amount: -40_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -40_000, category: "P", day: 3 },
+      { kind: "transaction", account: "cardB", amount: -40_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardB", amount: 30_000, category: "P", day: 9 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -40_000,
+      "Card A payment activity": 40_000,
+      "Card B payment activity": 10_000,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-167",
+    question: "YR-4: as L-166, the refund dated after the card's first purchase",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 50_000 },
+      { kind: "transaction", account: "cardB", amount: -40_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardB", amount: 30_000, category: "P", day: 2 },
+      { kind: "transaction", account: "cardA", amount: -40_000, category: "P", day: 3 },
+      { kind: "transaction", account: "cardB", amount: -40_000, category: "P", day: 5 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -40_000,
+      "Card A payment activity": 40_000,
+      "Card B payment activity": 10_000,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-168",
+    question: "YR-4: three equal purchases on one date, entered A, B, A",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 70_000 },
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardB", amount: -50_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "P", day: 5 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // No fixed verdict, as L-159.
+    expected: "pending",
+  },
+  {
+    id: "L-169",
+    question: "YR-4: a refund cancels its card's earliest purchase, not the largest",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 60_000 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -50_000, category: "P", day: 2 },
+      { kind: "transaction", account: "cardB", amount: -60_000, category: "P", day: 3 },
+      { kind: "transaction", account: "cardB", amount: 20_000, category: "P", day: 9 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-22, isolated run, two agreeing readings; predicted before it ran.
+    expected: {
+      "P available": -50_000,
+      "Card A payment activity": 50_000,
+      "Card B payment activity": 10_000,
+      "next Ready to Assign delta": -60_000,
+    },
+  },
+  {
+    id: "L-170",
+    question: "YR-4: a refund on the date of its card's purchase, after the other card's",
+    categories: ["P"],
+    steps: [
+      { kind: "assign", category: "P", amount: 50_000 },
+      { kind: "transaction", account: "cardA", amount: -80_000, category: "P", day: 3 },
+      { kind: "transaction", account: "cardB", amount: -80_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardB", amount: 30_000, category: "P", day: 5 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-22, isolated run, two agreeing readings; predicted before it ran.
+    expected: {
+      "P available": -80_000,
+      "Card A payment activity": 50_000,
+      "Card B payment activity": 0,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-171",
+    question: "YR-4: a refund larger than its card's earlier purchase in the category",
+    categories: ["P", "Q"],
+    steps: [
+      { kind: "assign", category: "Q", amount: 100_000 },
+      { kind: "assign", category: "P", amount: 50_000 },
+      { kind: "transaction", account: "cardB", amount: -100_000, category: "Q", day: 1 },
+      { kind: "transaction", account: "cardB", amount: -20_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardB", amount: 30_000, category: "P", day: 2 },
+      { kind: "transaction", account: "cardA", amount: -80_000, category: "P", day: 3 },
+      { kind: "transaction", account: "cardB", amount: -80_000, category: "P", day: 5 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-22, isolated run, two agreeing readings; predicted before it ran.
+    expected: {
+      "P available": -100_000,
+      "Card A payment activity": 60_000,
+      "Card B payment activity": 90_000,
+      "next Ready to Assign delta": -150_000,
+    },
+  },
+  {
+    id: "L-172",
+    question: "YR-4: a refund where cash spending took all the money",
+    categories: ["P"],
+    steps: [
+      { kind: "transaction", account: "checking", amount: -50_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardA", amount: -40_000, category: "P", day: 2 },
+      { kind: "transaction", account: "cardB", amount: -40_000, category: "P", day: 3 },
+      { kind: "transaction", account: "cardB", amount: 30_000, category: "P", day: 9 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -100_000,
+      "Card A payment activity": 0,
+      "Card B payment activity": 0,
+      "next Ready to Assign delta": -50_000,
+    },
+  },
+  {
+    id: "L-173",
+    question: "YR-4: a refund in another category",
+    categories: ["P", "Q"],
+    steps: [
+      { kind: "assign", category: "P", amount: 50_000 },
+      { kind: "transaction", account: "cardA", amount: -80_000, category: "P", day: 1 },
+      { kind: "transaction", account: "cardB", amount: -80_000, category: "P", day: 5 },
+      { kind: "transaction", account: "cardB", amount: 30_000, category: "Q", day: 9 },
+    ],
+    readings: [
+      ...twoCardReadings,
+      { label: "next Ready to Assign delta", kind: "readyToAssignDelta", month: "next" },
+    ],
+    // Observed 2026-12-22, isolated run, two agreeing readings.
+    expected: {
+      "P available": -110_000,
+      "Card A payment activity": 50_000,
+      "Card B payment activity": -30_000,
+      "next Ready to Assign delta": -80_000,
     },
   },
 ];

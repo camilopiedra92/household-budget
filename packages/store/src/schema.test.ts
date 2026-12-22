@@ -136,4 +136,29 @@ describe("tables derived from the ontology (constitution II and III)", () => {
       ),
     ).rejects.toThrow(/unique/i);
   });
+
+  it("refuses a second live category on a loan, whether paying it or a card's (data-model Category.linkedAccountId)", async () => {
+    const { client } = await freshDatabase();
+    const id = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+    const [plan, person, loan, card, group] = [id(1), id(2), id(3), id(4), id(5)];
+    const category = (n: number, account: string, kind: string, deleted = false) =>
+      client.query(
+        `insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, linked_account_id, deleted)
+         values ('${id(n)}', '${plan}', '${group}', 'C${String(n)}', false, ${String(n)}, '${kind}', '${account}', ${String(deleted)})`,
+      );
+    await client.exec(`
+      insert into persons (id, display_name) values ('${person}', 'Ana');
+      insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+        values ('${plan}', 'Home', '${person}', 'COP', 2, '{}', 'DD/MM/YYYY', '{}', 'America/Bogota', '2026-01', '2026-01');
+      insert into accounts (id, plan_id, name, type, closed) values
+        ('${loan}', '${plan}', 'Car', 'autoLoan', false), ('${card}', '${plan}', 'Visa', 'creditCard', false);
+      insert into category_groups (id, plan_id, name, hidden, sort_order, kind, deleted) values ('${group}', '${plan}', 'Bills', false, 0, 'standard', false);
+    `);
+    await category(10, loan, "standard", true);
+    await category(11, loan, "standard");
+    await category(12, loan, "standard", true);
+    await expect(category(13, loan, "standard")).rejects.toThrow(/unique/i);
+    await category(14, card, "creditCardPayment");
+    await expect(category(15, card, "creditCardPayment")).rejects.toThrow(/unique/i);
+  });
 });

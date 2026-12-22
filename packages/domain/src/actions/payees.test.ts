@@ -40,7 +40,7 @@ describe("a payee's role (research R10, Payee.kind)", () => {
     });
     expect(created).toMatchObject({
       ok: true,
-      changes: [{}, { type: "Payee", row: { kind: "standard" } }],
+      changes: [{}, {}, { type: "Payee", row: { kind: "standard" } }],
     });
   });
 

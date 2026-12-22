@@ -1,8 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { schemaOf } from "@ynab-v2/domain";
+import { redoOperation, schemaOf, undoOperation } from "@ynab-v2/domain";
+import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
+import { applyAction } from "./apply.ts";
+import { loadPlanFacts, undoStateLoader } from "./load.ts";
 
 const folder = path.join(import.meta.dirname, "..", "drizzle");
 const files = readdirSync(folder)
@@ -228,4 +231,443 @@ describe("0017: a Payee row recorded whole before those settings, and shapes 001
     const row = rows[0]?.changes[0].row;
     expect(row).toEqual(schemaOf("Payee").parse(row));
   });
+});
+
+describe("0018: one live category for each loan (data-model Category.linkedAccountId)", () => {
+  /** A database before 0018 with a loan, closed or not, and its categories: live, or deleted. */
+  async function before(...deleted: boolean[]): Promise<PGlite> {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0018");
+    await client.exec("SET session_replication_role = replica");
+    await client.exec(
+      `insert into accounts (id, plan_id, name, type, closed) values ('${uuid(2)}', '${uuid(1)}', 'Car', 'autoLoan', true)`,
+    );
+    for (const [i, gone] of deleted.entries()) {
+      await client.exec(
+        `insert into categories (id, plan_id, group_id, name, hidden, sort_order, kind, linked_account_id, deleted)
+         values ('${uuid(10 + i)}', '${uuid(1)}', '${uuid(3)}', 'C', false, 0, 'standard', '${uuid(2)}', ${String(gone)})`,
+      );
+    }
+    return client;
+  }
+  const upgrade = (client: PGlite) => apply(client, (f) => f.startsWith("0018"));
+
+  it("stops, naming the loan, when a plan has two", async () => {
+    await expect(upgrade(await before(false, false))).rejects.toThrow(
+      `Loan ${uuid(2)} has more than one paired category`,
+    );
+  });
+
+  it("keeps a closed loan's pairing, and counts no deleted category", async () => {
+    const client = await before(false, true, true);
+    await upgrade(client);
+    const { rows } = await client.query<{ linked: string }>(
+      "select linked_account_id as linked from categories",
+    );
+    expect(rows.map((r) => r.linked)).toEqual([uuid(2), uuid(2), uuid(2)]);
+  });
+});
+
+describe("0019: one expected income for each plan (feature 004, US2-AS3, research R12)", () => {
+  const person = uuid(9);
+  const at = "2026-12-20T10:00:00.000Z";
+  const row = (plan: number, month: string, amount: number) => ({
+    planId: uuid(plan),
+    month,
+    amount,
+  });
+  type Change = Record<string, unknown>;
+  const set = (plan: number, month: string, amount: number): Change => ({
+    op: "insert",
+    type: "ExpectedIncome",
+    row: row(plan, month, amount),
+  });
+  const change = (plan: number, month: string, from: number, to: number): Change => ({
+    op: "update",
+    type: "ExpectedIncome",
+    row: row(plan, month, to),
+    prior: row(plan, month, from),
+  });
+  const clear = (plan: number, month: string, amount: number): Change => ({
+    op: "delete",
+    type: "ExpectedIncome",
+    key: { planId: uuid(plan), month },
+    prior: row(plan, month, amount),
+  });
+
+  /** A database upgraded from 0018 with each plan's stored figures and its recorded steps. */
+  async function upgraded(plans: Record<number, { rows: [string, number][]; steps: Change[] }>) {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0019");
+    await client.exec("SET session_replication_role = replica");
+    for (const [n, { rows, steps }] of Object.entries(plans)) {
+      await client.query(
+        `insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+         values ($1, 'Home', $2, 'COP', 2, $3, 'DD/MM/YYYY', '{}', 'UTC', '2026-01', '2026-12')`,
+        [
+          uuid(Number(n)),
+          person,
+          JSON.stringify({
+            isoCode: "COP",
+            decimalSeparator: ",",
+            groupSeparator: ".",
+            currencySymbol: "$",
+            symbolFirst: true,
+            displaySymbol: true,
+          }),
+        ],
+      );
+      for (const [month, amount] of rows)
+        await client.query(`insert into expected_incomes values ($1, $2, $3)`, [
+          uuid(Number(n)),
+          month,
+          amount,
+        ]);
+      for (const [i, step] of steps.entries())
+        await client.query(
+          `insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence)
+           values ($1, $2, 'setExpectedIncome', $3, '{}', $4, $5, $6)`,
+          [uuid(Number(n) * 100 + i), uuid(Number(n)), person, JSON.stringify([step]), at, i + 1],
+        );
+    }
+    await apply(client, (f) => f >= "0019");
+    await client.exec("SET session_replication_role = origin");
+    const db = drizzle({ client });
+    let next = 9000;
+    const undo = async (plan: number, step: number) => {
+      const result = await applyAction(
+        db,
+        undoOperation,
+        undoStateLoader(() => new Date(at)),
+        {
+          operationId: uuid(++next),
+          planId: uuid(plan),
+          actor: person,
+          input: { target: uuid(plan * 100 + step), newIds: [], at },
+        },
+      );
+      return result.ok ? "applied" : result.error.code;
+    };
+    const incomeOf = async (plan: number) =>
+      (await loadPlanFacts(db, uuid(plan))).expectedIncomes.map((e) => Number(e.amount));
+    return { client, undo, incomeOf };
+  }
+
+  it("keeps the latest month's figure, a future one included, and leaves other plans theirs", async () => {
+    const { incomeOf } = await upgraded({
+      1: {
+        rows: [
+          ["2026-12", 5_000],
+          ["2027-03", 7_000],
+          ["2025-01", 9_000],
+        ],
+        steps: [],
+      },
+      2: { rows: [["2026-11", 4_000]], steps: [] },
+      3: { rows: [], steps: [] },
+    });
+    expect([await incomeOf(1), await incomeOf(2), await incomeOf(3)]).toEqual([
+      [7_000],
+      [4_000],
+      [],
+    ]);
+  });
+
+  it("undoes the kept month's steps, and refuses another month's", async () => {
+    const { undo, incomeOf } = await upgraded({
+      1: {
+        rows: [
+          ["2026-11", 7_000],
+          ["2026-12", 6_000],
+        ],
+        steps: [
+          set(1, "2026-11", 7_000),
+          set(1, "2026-12", 5_000),
+          change(1, "2026-12", 5_000, 6_000),
+        ],
+      },
+    });
+    expect(await undo(1, 0)).toBe("undo.changed");
+    expect(await undo(1, 2)).toBe("applied");
+    expect(await incomeOf(1)).toEqual([5_000]);
+    expect(await undo(1, 1)).toBe("applied");
+    expect(await incomeOf(1)).toEqual([]);
+  });
+
+  it("undoes the clearing of another month only while the plan has no figure", async () => {
+    const { undo, incomeOf } = await upgraded({
+      1: { rows: [["2026-12", 5_000]], steps: [clear(1, "2026-11", 4_000)] },
+      2: { rows: [], steps: [clear(2, "2026-11", 4_000)] },
+    });
+    expect(await undo(1, 0)).toBe("undo.changed");
+    expect(await incomeOf(1)).toEqual([5_000]);
+    expect(await undo(2, 0)).toBe("applied");
+    expect(await incomeOf(2)).toEqual([4_000]);
+  });
+
+  it("undoes every step of a plan with no figure, back to its last month's first (T012)", async () => {
+    const { undo, incomeOf } = await upgraded({
+      1: {
+        rows: [],
+        steps: [
+          set(1, "2026-11", 1_000),
+          clear(1, "2026-11", 1_000),
+          set(1, "2026-12", 5_000),
+          clear(1, "2026-12", 5_000),
+        ],
+      },
+    });
+    expect(await undo(1, 3)).toBe("applied");
+    expect(await incomeOf(1)).toEqual([5_000]);
+    expect(await undo(1, 2)).toBe("applied");
+    expect(await incomeOf(1)).toEqual([]);
+    // A month before it is still another month's: its clearing alone comes back.
+    expect(await undo(1, 1)).toBe("applied");
+    expect(await incomeOf(1)).toEqual([1_000]);
+    expect(await undo(1, 0)).toBe("undo.changed");
+  });
+
+  it("removes the month from the kept month's rows alone, and leaves every other change", async () => {
+    const other = { op: "update", type: "MonthNote", row: { month: "2026-12" } };
+    const { client } = await upgraded({
+      1: {
+        rows: [["2026-12", 6_000]],
+        steps: [
+          set(1, "2026-11", 1_000),
+          change(1, "2026-12", 5_000, 6_000),
+          clear(1, "2026-12", 6_000),
+          other,
+        ],
+      },
+    });
+    const { rows } = await client.query<{ changes: unknown }>(
+      "select changes from operations order by sequence",
+    );
+    const bare = (amount: number) => ({ planId: uuid(1), amount });
+    expect(rows.map((r) => r.changes)).toEqual([
+      [set(1, "2026-11", 1_000)],
+      [{ op: "update", type: "ExpectedIncome", row: bare(6_000), prior: bare(5_000) }],
+      [{ op: "delete", type: "ExpectedIncome", key: { planId: uuid(1) }, prior: bare(6_000) }],
+      [other],
+    ]);
+  });
+});
+
+describe("0021: a place for every account (feature 004, FR-016, research R12)", () => {
+  const person = uuid(9);
+  const plan = uuid(1);
+  const at = "2026-12-20T10:00:00.000Z";
+  const account = (n: number, name: string, type = "checking", closed = false) => ({
+    id: uuid(n),
+    planId: plan,
+    name,
+    type,
+    closed,
+    note: null,
+    lastReconciledAt: null,
+    loanDetails: null,
+    importSettings: null,
+  });
+  type Account = ReturnType<typeof account>;
+  const inserted = (row: Account) => ({ op: "insert", type: "Account", row });
+  const deleted = (prior: Account) => ({
+    op: "delete",
+    type: "Account",
+    key: { id: prior.id },
+    prior,
+  });
+
+  async function upgraded(
+    accounts: Account[],
+    steps: { action: string; changes: unknown; undoes?: number }[],
+  ) {
+    const client = new PGlite();
+    await apply(client, (f) => f < "0021");
+    await client.exec("SET session_replication_role = replica");
+    await client.query(
+      `insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+       values ($1, 'Home', $2, 'COP', 2, $3, 'DD/MM/YYYY', '{}', 'UTC', '2026-01', '2026-12')`,
+      [
+        plan,
+        person,
+        JSON.stringify({
+          isoCode: "COP",
+          decimalSeparator: ",",
+          groupSeparator: ".",
+          currencySymbol: "$",
+          symbolFirst: true,
+          displaySymbol: true,
+        }),
+      ],
+    );
+    for (const a of accounts)
+      await client.query(
+        `insert into accounts (id, plan_id, name, type, closed) values ($1, $2, $3, $4, $5)`,
+        [a.id, a.planId, a.name, a.type, a.closed],
+      );
+    for (const [i, { action, changes, undoes }] of steps.entries())
+      await client.query(
+        `insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence, undoes)
+         values ($1, $2, $3, $4, '{}', $5, $6, $7, $8)`,
+        [
+          uuid(100 + i),
+          plan,
+          action,
+          person,
+          JSON.stringify(changes),
+          at,
+          i + 1,
+          undoes === undefined ? null : uuid(100 + undoes),
+        ],
+      );
+    await apply(client, (f) => f >= "0021");
+    await client.exec("SET session_replication_role = origin");
+    const db = drizzle({ client });
+    let next = 9000;
+    const run = async (action: typeof undoOperation, target: number) => {
+      const operationId = uuid(++next);
+      const result = await applyAction(
+        db,
+        action,
+        undoStateLoader(() => new Date(at)),
+        {
+          operationId,
+          planId: plan,
+          actor: person,
+          input: { target: uuid(target), newIds: [], at },
+        },
+      );
+      return result.ok ? next : result.error.code;
+    };
+    const facts = () => loadPlanFacts(db, plan);
+    return { client, run, facts };
+  }
+
+  it("orders each section by name, then id, with no star", async () => {
+    const { facts } = await upgraded(
+      [
+        account(10, "beta"),
+        account(11, "Alpha", "savings"),
+        account(12, "Zed", "creditCard"),
+        account(13, "Amex", "lineOfCredit"),
+        account(14, "House", "mortgage"),
+        account(15, "Car", "otherAsset"),
+        account(17, "Old", "cash", true),
+        account(16, "Old", "cash", true),
+      ],
+      [],
+    );
+    const places = Object.fromEntries(
+      (await facts()).accountPlaces.map((p) => [p.accountId, [p.sortOrder, p.starOrder]]),
+    );
+    expect(places).toEqual({
+      [uuid(11)]: [0, null],
+      [uuid(10)]: [1, null],
+      [uuid(16)]: [2, null],
+      [uuid(17)]: [3, null],
+      [uuid(13)]: [0, null],
+      [uuid(12)]: [1, null],
+      [uuid(14)]: [0, null],
+      [uuid(15)]: [0, null],
+    });
+  });
+
+  it("undoes and redoes an account's creation from before, with its place", async () => {
+    const live = account(10, "beta");
+    const { run, facts } = await upgraded(
+      [account(11, "Alpha"), live],
+      [{ action: "createAccount", changes: [inserted(live)] }],
+    );
+    const before = await facts();
+    const undone = await run(undoOperation, 100);
+    expect((await facts()).accountPlaces.map((p) => p.accountId)).toEqual([uuid(11)]);
+    await run(redoOperation, Number(undone));
+    expect(await facts()).toEqual(before);
+  });
+
+  it("undoes a deletion from before, then the creation before it, and redoes both (R12)", async () => {
+    const gone = account(10, "beta");
+    const { run, facts } = await upgraded(
+      [],
+      [
+        { action: "createAccount", changes: [inserted(gone)] },
+        { action: "deleteAccount", changes: [deleted(gone)] },
+      ],
+    );
+    const back = await run(undoOperation, 101);
+    expect((await facts()).accountPlaces).toEqual([
+      { accountId: gone.id, planId: plan, sortOrder: 0, starOrder: null },
+    ]);
+    const none = await run(undoOperation, 100);
+    expect([(await facts()).accounts, (await facts()).accountPlaces]).toEqual([[], []]);
+    await run(redoOperation, Number(none));
+    expect(await run(redoOperation, Number(back))).toEqual(expect.any(Number));
+    expect([(await facts()).accounts, (await facts()).accountPlaces]).toEqual([[], []]);
+  });
+
+  it("undoes the creation of an account whose deletion, undone before, was redone and undone again (T022)", async () => {
+    const live = account(10, "beta");
+    const { run, facts } = await upgraded(
+      [account(11, "Alpha"), live],
+      [
+        { action: "createAccount", changes: [inserted(live)] },
+        { action: "deleteAccount", changes: [deleted(live)] },
+        { action: "undoOperation", changes: [inserted(live)], undoes: 1 },
+      ],
+    );
+    const before = await facts();
+    const redone = await run(redoOperation, 102);
+    expect(redone).toEqual(expect.any(Number));
+    // An undone step taken back by a redo is undone again by its own id.
+    expect(await run(undoOperation, 101)).toEqual(expect.any(Number));
+    expect(await facts()).toEqual(before);
+    expect(await run(undoOperation, 100)).toEqual(expect.any(Number));
+    expect((await facts()).accountPlaces.map((p) => p.accountId)).toEqual([uuid(11)]);
+  });
+
+  it("redoes a deletion undone before, and leaves every other change as it was", async () => {
+    const live = account(10, "beta");
+    const renamed = { op: "update", type: "Account", row: live, prior: live };
+    const other = { op: "delete", type: "MonthNote", key: { month: "2026-12" } };
+    const { client, run, facts } = await upgraded(
+      [account(11, "Alpha"), live],
+      [
+        { action: "updateAccount", changes: [renamed, other] },
+        { action: "deleteAccount", changes: [deleted(live)] },
+        { action: "undoOperation", changes: [inserted(live)], undoes: 1 },
+        { action: "createPerson", changes: {} },
+      ],
+    );
+    const { rows } = await client.query<{ changes: unknown }>(
+      "select changes from operations order by sequence",
+    );
+    expect([rows[0]?.changes, rows[3]?.changes]).toEqual([[renamed, other], {}]);
+    expect(await run(redoOperation, 102)).toEqual(expect.any(Number));
+    expect((await facts()).accountPlaces.map((p) => p.accountId)).toEqual([uuid(11)]);
+  });
+});
+
+it("0022: gives every plan the four movable presets' places (feature 004, R7)", async () => {
+  const client = new PGlite();
+  await apply(client, (f) => f < "0022");
+  await client.exec("SET session_replication_role = replica");
+  for (const n of [1, 2])
+    await client.query(
+      `insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+       values ($1, 'Home', $2, 'USD', 2, '{}', 'DD/MM/YYYY', '{}', 'UTC', '2026-01', '2026-12')`,
+      [uuid(n), uuid(9)],
+    );
+  await apply(client, (f) => f >= "0022");
+  const { rows } = await client.query(
+    "select plan_id, preset, sort_order from preset_view_places order by plan_id, sort_order",
+  );
+  expect(rows).toEqual(
+    [1, 2].flatMap((n) =>
+      ["underfunded", "overfunded", "moneyAvailable", "snoozed"].map((preset, sort_order) => ({
+        plan_id: uuid(n),
+        preset,
+        sort_order,
+      })),
+    ),
+  );
 });

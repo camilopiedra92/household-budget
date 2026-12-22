@@ -8,7 +8,8 @@ const takesDefault = (p: RowOf<"Payee"> | undefined): p is RowOf<"Payee"> =>
 /**
  * The category a new transaction of the payee takes in the account when it brings none: its stored
  * default, unless its categorisation is off, or the account is a tracking or loan one, whose own
- * transactions carry no category (FR-013, research R6, Lab L-109).
+ * transactions carry no category (FR-013, research R6, Lab L-109). None either once the default pays
+ * a loan: a paired category takes only that loan's payments (feature 004, FR-003).
  */
 export function defaultCategoryOf(
   state: PlanState,
@@ -18,7 +19,9 @@ export function defaultCategoryOf(
   const p = state.payees.find((x) => x.id === payeeId);
   const account = state.accounts.find((a) => a.id === accountId);
   if (account === undefined || !isOnBudget(account.type)) return null;
-  return takesDefault(p) && p.categorization !== "off" ? p.defaultCategoryId : null;
+  if (!takesDefault(p) || p.categorization === "off") return null;
+  const category = state.categories.find((c) => c.id === p.defaultCategoryId);
+  return category?.linkedAccountId == null ? p.defaultCategoryId : null;
 }
 
 /**
