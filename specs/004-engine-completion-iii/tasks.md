@@ -71,7 +71,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
       Cases (`domain/actions/loans.test.ts`, `accounts.test.ts`): US1-AS7 (L-140); US1-AS8 (L-139) and each refused type; EC: a mortgage to personal loan and back (L-145), an earlier month's escrow kept, none stored when it had none, and none written by a migration; SC-004 round trips of closing, reopening, deleting and the type change; deleting a paired loan with no entries unpairs it; a migration closing an open loan unpairs it, and one re-run on a closed loan changes nothing
 - [x] T009 [US1] Send a stored account's new loan type from `packages/ynab-migration/src/map.ts`, and let a migration set any target on a paired category in `packages/domain/src/actions/targets.ts`
       Cases (`migration/map.test.ts`, `domain/actions/migration.test.ts`): a loan type changed in YNAB is carried; an unchanged one sends nothing; FR-004: a run after pairing succeeds with a debt target, a target of another kind, a payment to another loan and spending in the paired category; the same writes by a person refused
-- [ ] T010 [US1] Close US1 with review
+- [x] T010 [US1] Close US1 with review
 
 **Parallel example**: none inside the story.
 

@@ -438,11 +438,7 @@ export const deleteAccount = defineAction<PlanState, z.infer<typeof deleteInput>
       }
       changes.push({ op: "delete", type: "Category", key: { id: payment.id } });
     }
-    for (const c of state.categories) {
-      // A deleted one too: its link is a reference to the account (review F7).
-      if (c.kind !== "creditCardPayment" && c.linkedAccountId === id)
-        changes.push({ op: "update", type: "Category", row: { id: c.id, linkedAccountId: null } });
-    }
+    changes.push(...unpairing(state, id));
     for (const payee of state.payees) {
       if (payee.transferAccountId === id)
         changes.push({ op: "delete", type: "Payee", key: { id: payee.id } });

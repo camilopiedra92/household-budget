@@ -109,16 +109,25 @@ export const pairLoanCategory = defineAction<PlanState, PairInput>({
 
 const unpairInput = z.object({ accountId: f.id().schema });
 
+const linkedTo = (state: PlanState, accountId: string) =>
+  state.categories.filter((c) => c.kind === "standard" && c.linkedAccountId === accountId);
+const unlink = (c: RowOf<"Category">): FactChange => ({
+  op: "update",
+  type: "Category",
+  row: { id: c.id, linkedAccountId: null },
+});
+
 /**
- * Clears the loan's link from its category, which keeps its target, snoozes and history (register
- * YR-89, Lab L-138; the article says the target goes, and the Lab outranks it). None when the loan
- * is not paired. A deleted category that once paid the loan keeps its link, as a tombstone does.
+ * Clears the links to a loan that closes or goes, a deleted category's too: undoing that deletion
+ * later would pair a closed loan. A category keeps its target, snoozes and history (register YR-89,
+ * Lab L-138; the article says the target goes, and the Lab outranks it).
  */
-export function unpairing(state: PlanState, accountId: string): FactChange[] {
-  return state.categories
-    .filter((c) => c.kind === "standard" && !c.deleted && c.linkedAccountId === accountId)
-    .map((c) => ({ op: "update", type: "Category", row: { id: c.id, linkedAccountId: null } }));
-}
+export const unpairing = (state: PlanState, accountId: string): FactChange[] =>
+  linkedTo(state, accountId).map(unlink);
+
+/** The loan's category, not a deleted one, which undoing its deletion gives back as it was. */
+const livePair = (state: PlanState, accountId: string) =>
+  linkedTo(state, accountId).filter((c) => !c.deleted);
 
 /** Unpairs a loan, open or closed, from its category (FR-001; Lab L-138, L-140). */
 export const unpairLoanCategory = defineAction<PlanState, z.infer<typeof unpairInput>>({
@@ -127,7 +136,7 @@ export const unpairLoanCategory = defineAction<PlanState, z.infer<typeof unpairI
   preconditions: (state, input) => {
     const { account, error } = loanOf(state, input.accountId);
     if (error) return error;
-    return unpairing(state, account.id).length === 0 ? invalid("the loan is not paired") : null;
+    return livePair(state, account.id).length === 0 ? invalid("the loan is not paired") : null;
   },
-  apply: (state, input) => unpairing(state, input.accountId),
+  apply: (state, input) => livePair(state, input.accountId).map(unlink),
 });

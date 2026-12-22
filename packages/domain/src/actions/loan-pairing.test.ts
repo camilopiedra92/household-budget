@@ -15,7 +15,7 @@ import { applyChanges } from "./apply-changes.ts";
 import { duplicateTransactions, moveTransactions } from "./bulk.ts";
 import { createCategory, createCategoryGroup, deleteCategory } from "./categories.ts";
 import { runAction, type Action } from "./define.ts";
-import { importTransactions } from "./imports.ts";
+import { importTransactions, unmatchTransaction } from "./imports.ts";
 import { pairLoanCategory, unpairLoanCategory } from "./loan-pairing.ts";
 import { upsertPayee } from "./payees.ts";
 import { createScheduledTransaction, updateScheduledTransaction } from "./schedules.ts";
@@ -263,6 +263,25 @@ describe("a paired loan closed, deleted or changed (FR-001, FR-005)", () => {
     expect(s.accounts.some((a) => a.id === loan)).toBe(false);
     expect(linkOf(s)).toBeNull();
     expect(s.targets.some((t) => t.categoryId === pay)).toBe(true);
+  });
+
+  it("clears a deleted category's link on closing, so undoing its deletion pairs no closed loan (T010 M3)", () => {
+    const gone = step(paired(), deleteCategory, {
+      categoryId: pay,
+      movementIds: [],
+      movedAt: "2026-12-20T10:00:00.000Z",
+    });
+    expect(linkOf(gone)).toBe(loan);
+    expect(runAction(unpairLoanCategory, gone, { accountId: loan })).toMatchObject({
+      ok: false,
+      error: { code: "input.invalid" },
+    });
+    const closed = step(gone, closeAccount, {
+      accountId: loan,
+      adjustmentTransactionId: uuid(82),
+      adjustmentPayeeId: uuid(83),
+    });
+    expect(linkOf(closed)).toBeNull();
   });
 
   it("keeps the pairing when its type changes (US1-AS8, L-139)", () => {
@@ -570,5 +589,49 @@ describe("a paired loan's payments carry its category (FR-003, FR-004, YR-88)", 
         }
       }),
     );
+  });
+
+  it("unmatches an import whose category pays a loan since, as it was (T010 M2)", () => {
+    const lunch = payment({
+      categoryId: food,
+      transferAccountId: null,
+      transferTransactionId: null,
+    });
+    let s = step(unpaired(), recordTransaction, lunch);
+    s = step(s, importTransactions, {
+      accountId: checking,
+      includeBeforeReconciled: false,
+      rows: [
+        {
+          transactionId: uuid(41),
+          payeeId: uuid(42),
+          date: "2026-12-10",
+          amount: -50_000,
+          payeeText: "Garage",
+          importId: "row-1",
+          categoryId: pay,
+        },
+      ],
+    });
+    expect(s.matchedPartners).toHaveLength(1);
+    s = step(pairWith(s, loan, pay), unmatchTransaction, { transactionId: tx });
+    expect(s.transactions.find((t) => t.id === uuid(41))?.categoryId).toBe(pay);
+  });
+
+  it("moves another part's other side beside a payment stored before the pairing (FR-004)", () => {
+    const given = split({ categoryId: food });
+    const [spent, paid] = given.subtransactions;
+    const both = {
+      ...given,
+      subtransactions: [
+        { ...spent, transferAccountId: tracking, transferTransactionId: uuid(18) },
+        paid,
+      ],
+    };
+    const s = pairWith(step(unpaired(), recordTransaction, both), loan, pay);
+    const move = (id: string, accountId: string) =>
+      runAction(updateTransaction, s, { transactionId: id, accountId });
+    expect(move(uuid(18), other)).toMatchObject(accepted);
+    expect(move(uuid(18), loan)).toMatchObject(refused);
   });
 });
