@@ -73,8 +73,9 @@ function checkCategory(state: PlanState, input: SetTargetInput): ActionError | n
   const loan = paysLoan(state, category);
   const debt = input.kind === "debtPayment";
   // YNAB links a loan's category to its loan (client `debtAccountId`), but its public API does
-  // not publish the link: a migration keeps a debt target where YNAB holds it, unlinked.
-  if (debt && !loan && isMigration(state.actor)) return null;
+  // not publish the link: a migration keeps a debt target where YNAB holds it, unlinked, and any
+  // target on a category paired here since (feature 004, FR-004), or a later run would stop.
+  if ((debt || loan) && isMigration(state.actor)) return null;
   if (loan !== debt) {
     return wrongCategory("a loan's category holds a debt payment target, and only it does");
   }

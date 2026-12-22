@@ -1812,6 +1812,84 @@ describe("scheduled transactions (T040, FR-023, research R11)", () => {
   });
 });
 
+describe("a loan kept in step over a plan where it was paired (feature 004, FR-004, FR-005)", () => {
+  const actor = `migration:ynab:${owner}`;
+  const names = (steps: ReturnType<typeof planToSteps>) => steps.map((s) => s.action.name);
+  const typed = (type: string) => {
+    const p = plan();
+    p.accounts = (p.accounts ?? []).map((a) =>
+      a.id === id(32) ? ({ ...a, type } as typeof a) : a,
+    );
+    return p;
+  };
+
+  it("carries a loan's type changed in YNAB, and sends nothing when it is unchanged (YR-90)", () => {
+    const stored = applySteps(planToSteps(read(plan()), options), actor, "2026-12-12");
+    expect(names(planToSteps(read(plan()), options, stored))).toEqual(["recordMigrationRun"]);
+    const steps = planToSteps(read(typed("personalLoan")), options, stored);
+    expect(names(steps)).toEqual(["updateAccount", "recordMigrationRun"]);
+    expect(inputOf(steps, "updateAccount")).toEqual({ accountId: id(32), type: "personalLoan" });
+    const after = applySteps(steps, actor, "2026-12-12", stored);
+    const before = stored.accounts.find((a) => a.id === id(32));
+    expect(after.accounts.find((a) => a.id === id(32))).toEqual({
+      ...before,
+      type: "personalLoan",
+    });
+  });
+
+  it("runs over a plan whose owner paired the loan, whatever YNAB holds in the category", () => {
+    const first = applySteps(planToSteps(read(plan()), options), actor, "2026-12-12");
+    const paired = {
+      ...first,
+      categories: first.categories.map((c) =>
+        c.id === id(23) ? { ...c, linkedAccountId: id(32) } : c,
+      ),
+    };
+    const later = plan({
+      transactions: [
+        // A payment to the loan in no category, and spending in the paired category.
+        tx(90, 30, -5_000, {
+          transfer_account_id: id(32),
+          transfer_transaction_id: id(91),
+          payee_id: id(132),
+        }),
+        tx(91, 32, 5_000, {
+          transfer_account_id: id(30),
+          transfer_transaction_id: id(90),
+          payee_id: id(130),
+        }),
+        tx(92, 30, -7_000, { category_id: id(23) }),
+      ],
+      categories: (plan().categories ?? []).map((c) =>
+        c.id === id(23)
+          ? {
+              ...c,
+              goal_type: "MF",
+              goal_cadence: 1,
+              goal_cadence_frequency: 1,
+              goal_target: 200_000,
+              goal_creation_month: "2026-12-01",
+            }
+          : c,
+      ),
+    } as Partial<PlanDetail>);
+    const after = applySteps(
+      planToSteps(read(later), options, paired),
+      actor,
+      "2026-12-12",
+      paired,
+    );
+    expect(after.transactions.map((t) => [t.id, t.categoryId])).toEqual(
+      expect.arrayContaining([
+        [id(90), null],
+        [id(92), id(23)],
+      ]) as unknown,
+    );
+    expect(after.targets).toMatchObject([{ categoryId: id(23), kind: "monthlySavings" }]);
+    expect(names(planToSteps(read(later), options, after))).toEqual(["recordMigrationRun"]);
+  });
+});
+
 describe("YNAB's imports, matches and renaming rules (T047, US9, research R13)", () => {
   const actor = `migration:ynab:${owner}`;
   const importId = "YNAB:-80000:2026-11-05:1";

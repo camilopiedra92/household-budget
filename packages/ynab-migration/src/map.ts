@@ -565,7 +565,7 @@ function derivedId(name: string): string {
 
 /**
  * What createAccount does not carry: closing, the last reconciliation and, for a stored
- * account, its name, note and loan details. YNAB never clears a reconciliation time, so a
+ * account, its name, type, note and loan details. Only a loan's type changes (YR-90). YNAB never clears a reconciliation time, so a
  * missing one keeps the stored time; two spellings of one instant are the same time.
  */
 function accountStateSteps(a: Account, known: Known): MigrationStep[] {
@@ -573,6 +573,7 @@ function accountStateSteps(a: Account, known: Known): MigrationStep[] {
   const note = textOf(a.note);
   const prior = known.accounts.get(a.id) ?? {
     name: a.name,
+    type: a.type,
     closed: false,
     note,
     lastReconciledAt: null,
@@ -586,6 +587,7 @@ function accountStateSteps(a: Account, known: Known): MigrationStep[] {
   const reconciledAt = sameInstant ? prior.lastReconciledAt : reconciled;
   const next = {
     name: a.name,
+    type: a.type,
     closed: a.closed,
     note,
     loanDetails,
