@@ -106,11 +106,11 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 
 **Goal**: owner-only deletion, restoring and transfer. **Independent Test**: each step as owner and member.
 
-- [ ] T015 [US4] Add data-model.md `PlanDeletion.planId` and `PlanDeletion.deletedAt` to `packages/domain/src/ontology/objects.ts` with its SQL migration, the gate in `packages/domain/src/actions/define.ts`, and `deletePlan` and `restorePlan` in `packages/domain/src/actions/plan.ts`
+- [x] T015 [US4] Add data-model.md `PlanDeletion.planId` and `PlanDeletion.deletedAt` to `packages/domain/src/ontology/objects.ts` with its SQL migration, the gate in `packages/domain/src/actions/define.ts`, and `deletePlan` and `restorePlan` in `packages/domain/src/actions/plan.ts`
       Cases (`domain/actions/plan-lifecycle.test.ts`): US4-AS1 to AS3; every registered Action but `restorePlan` refused on a deleted plan, invalid input included; `createPlan` and `createPerson` unaffected; restoring a live plan refused; neither step undone
-- [ ] T016 [US4] Make the exported readers refuse a deleted plan in `packages/store/src/load.ts`, over an inner reader for the Action loader, and report it in `packages/ynab-migration/src/cli.ts`
+- [x] T016 [US4] Make the exported readers refuse a deleted plan in `packages/store/src/load.ts`, over an inner reader for the Action loader, and report it in `packages/ynab-migration/src/cli.ts`
       Cases (`store/plans.integration.test.ts`, `migration/cli.test.ts`): each of the three readers throws `PlanDeleted`; facts equal after restoring; EC: a new offline change refused with a reason, a replay of an applied one returns its first result; `migrate` and `reconcile` exit 1 with the message
-- [ ] T017 [US4] Add `transferPlanOwnership` in `packages/domain/src/actions/plan.ts` (data-model.md `Plan.ownerId`)
+- [x] T017 [US4] Add `transferPlanOwnership` in `packages/domain/src/actions/plan.ts` (data-model.md `Plan.ownerId`)
       Cases (`domain/actions/plan-lifecycle.test.ts`): US4-AS4 with each owner-only Action tried by both; US4-AS5; to the present owner refused; not undone
       Cases (`migration/cli.test.ts`): a later migration run keeps the new owner
 - [ ] T018 [US4] Close US4 with review

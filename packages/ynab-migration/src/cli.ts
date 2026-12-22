@@ -9,6 +9,7 @@ import {
   loadPlanFacts,
   migratedKnowledge,
   personExists,
+  PlanDeleted,
   planStateLoader,
   todayIn,
   type BatchItem,
@@ -177,7 +178,8 @@ export async function migrate(input: MigrateInput, io: MigrateIo): Promise<Comma
     };
     return { code: 0, stdout: JSON.stringify(summary), stderr: "" };
   } catch (error) {
-    if (error instanceof MigrationRefused) return failed(1, error.message);
+    if (error instanceof MigrationRefused || error instanceof PlanDeleted)
+      return failed(1, error.message);
     if (error instanceof RateLimited || error instanceof YnabApiError) {
       return failed(2, error.message);
     }
@@ -316,7 +318,8 @@ export async function reconcileCommand(
       stderr: "",
     };
   } catch (error) {
-    if (error instanceof ExportUnreadable) return failed(1, error.message);
+    if (error instanceof ExportUnreadable || error instanceof PlanDeleted)
+      return failed(1, error.message);
     if (error instanceof RateLimited || error instanceof YnabApiError)
       return failed(2, error.message);
     throw error;

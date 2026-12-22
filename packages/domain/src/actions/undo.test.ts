@@ -1121,6 +1121,10 @@ const notUndone = [
   // Membership: who may see the plan is not undone (FR-018, undo.unsupported).
   "addMember",
   "removeMember",
+  // Deleting, restoring and handing over a plan: each has its own opposite (feature 004, FR-013).
+  "deletePlan",
+  "restorePlan",
+  "transferPlanOwnership",
   // A Fresh Start: the archive and the new plan are both kept (FR-018, undo.unsupported).
   "freshStart",
   // The reversals themselves: an undo is taken back by redo, a redo by undo.

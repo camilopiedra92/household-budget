@@ -233,6 +233,15 @@ export const objectTypes = {
       key: ["planId", "personId"],
     },
   ),
+  /**
+   * A plan its owner deleted: while the row exists only restorePlan runs, and no fact is lost
+   * (feature 004, FR-011; research R8). Not a field of Plan, whose rows the operation log holds.
+   */
+  PlanDeletion: objectType(
+    "PlanDeletion",
+    { planId: f.ref("Plan"), deletedAt: f.timestamp() },
+    { key: ["planId"] },
+  ),
   Account: objectType(
     "Account",
     {
@@ -626,6 +635,8 @@ export interface PlanState extends PlanFacts {
   readonly monthNotes: readonly RowOf<"MonthNote">[];
   /** Where a migrated plan came from, or null for a plan never migrated (data-model MigrationSource). */
   readonly migrationSource: RowOf<"MigrationSource"> | null;
+  /** When the owner deleted the plan, or null for a live one (data-model PlanDeletion). */
+  readonly planDeletion: RowOf<"PlanDeletion"> | null;
   /** The plan's members besides its owner, who is implicit (data-model PlanMember). */
   readonly members: readonly RowOf<"PlanMember">[];
   /** The payees' renaming rules (data-model PayeeRenameRule). */

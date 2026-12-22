@@ -42,14 +42,17 @@ const undoInput = z.object({
 type UndoInput = z.infer<typeof undoInput>;
 
 /**
- * Steps no undo reverses (FR-018, contracts/actions.md): who may see the plan, a Fresh Start, and
- * anything a migration wrote, which re-running the migration settles.
+ * Steps no undo reverses (FR-018, contracts/actions.md): who may see the plan, deleting, restoring
+ * or handing it over (feature 004, FR-013), a Fresh Start, and anything a migration wrote, which re-running the migration settles.
  */
 const notUndoable = new Set([
   "createPerson",
   "createPlan",
   "addMember",
   "removeMember",
+  "deletePlan",
+  "restorePlan",
+  "transferPlanOwnership",
   "freshStart",
 ]);
 const reversals = new Set(["undoOperation", "redoOperation"]);

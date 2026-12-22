@@ -13,6 +13,7 @@ export function stateOf(facts: PlanFacts, today = "2026-03-12", actor = "person-
     blockedImportIds: [],
     matchedPartners: [],
     migrationSource: null,
+    planDeletion: null,
     today: isoDate(today),
     actor,
   };

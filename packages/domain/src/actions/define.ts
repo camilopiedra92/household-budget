@@ -30,6 +30,8 @@ export interface Action<S, I> {
   readonly apply: (state: S, input: I) => readonly FactChange[];
   /** For undo and redo: the operation or group this one reverses, recorded as Operation.undoes. */
   readonly undoes?: (input: I) => string;
+  /** Runs on a plan its owner deleted, which refuses every other Action: restorePlan (R8). */
+  readonly onDeletedPlan?: true;
 }
 
 export type ActionResult =
@@ -38,7 +40,18 @@ export type ActionResult =
 
 export const defineAction = <S, I>(action: Action<S, I>): Action<S, I> => action;
 
+/** Whether an Action's state is a deleted plan's; createPlan and createPerson run on none. */
+const isDeletedPlan = (state: unknown): boolean =>
+  typeof state === "object" &&
+  state !== null &&
+  "planDeletion" in state &&
+  state.planDeletion !== null;
+
 export function runAction<S, I>(action: Action<S, I>, state: S, rawInput: unknown): ActionResult {
+  // One gate for every Action, before its input is read (feature 004, FR-011; YR-95).
+  if (action.onDeletedPlan !== true && isDeletedPlan(state)) {
+    return { ok: false, error: { code: "plan.deleted", message: "the plan's owner deleted it" } };
+  }
   const parsed = action.input.safeParse(rawInput);
   if (!parsed.success) {
     return {

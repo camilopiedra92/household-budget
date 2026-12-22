@@ -141,6 +141,13 @@
       "when": 1797947826987,
       "tag": "0019_one_expected_income",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797948162265,
+      "tag": "0020_plan_deletions",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,7 @@ import { flagColors, isOnBudget, objectTypes, type PlanState } from "../ontology
 import { monthOf, type YearMonth } from "../time/time.ts";
 import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
+import type { ActionError } from "./errors.ts";
 import { transactionChanges } from "./transactions.ts";
 
 const isCurrency = (code: string): boolean => Intl.supportedValuesOf("currency").includes(code);
@@ -258,6 +259,69 @@ export const removeMember = defineAction<PlanState, MemberInput>({
   ],
 });
 
+const planOwnerOnly = (state: PlanState, what: string): ActionError | null =>
+  state.actor === state.plan.ownerId
+    ? null
+    : { code: "plan.notOwner", message: `only the plan's owner ${what}` };
+
+const deletePlanInput = z.strictObject({ at: f.timestamp().schema });
+
+/**
+ * Deletes the plan: no one can read or change it until its owner restores it, and every fact stays
+ * (feature 004, FR-010, FR-011; register YR-95; research R8). Not undone: restorePlan is its
+ * opposite (FR-013).
+ */
+export const deletePlan = defineAction<PlanState, z.infer<typeof deletePlanInput>>({
+  name: "deletePlan",
+  input: deletePlanInput,
+  preconditions: (state) => planOwnerOnly(state, "deletes it"),
+  apply: (state, input) => [
+    { op: "insert", type: "PlanDeletion", row: { planId: state.plan.id, deletedAt: input.at } },
+  ],
+});
+
+const restorePlanInput = z.strictObject({});
+
+/** Brings a deleted plan back as it was: the one Action a deleted plan takes (FR-011, YR-95). */
+export const restorePlan = defineAction<PlanState, z.infer<typeof restorePlanInput>>({
+  name: "restorePlan",
+  input: restorePlanInput,
+  onDeletedPlan: true,
+  preconditions: (state) =>
+    planOwnerOnly(state, "restores it") ??
+    (state.planDeletion === null
+      ? { code: "input.invalid", message: "the plan is not deleted" }
+      : null),
+  apply: (state) => [{ op: "delete", type: "PlanDeletion", key: { planId: state.plan.id } }],
+});
+
+/**
+ * Makes a member the plan's owner, and the former owner a member (feature 004, FR-012; register
+ * YR-95; research R9). The owner is implicit in the plan, so never has a member row. Not undone:
+ * the new owner may hand it back (FR-013).
+ */
+export const transferPlanOwnership = defineAction<PlanState, MemberInput>({
+  name: "transferPlanOwnership",
+  input: memberInput,
+  preconditions: (state, input) => {
+    const notOwner = planOwnerOnly(state, "hands it over");
+    if (notOwner) return notOwner;
+    if (!isMember(state, input.personId))
+      return { code: "ref.missing", message: "not a member of the plan" };
+    return input.personId === state.plan.ownerId
+      ? { code: "input.invalid", message: "they own the plan already" }
+      : null;
+  },
+  apply: (state, input) => {
+    const planId = state.plan.id;
+    return [
+      { op: "update", type: "Plan", row: { id: planId, ownerId: input.personId } },
+      { op: "delete", type: "PlanMember", key: { planId, personId: input.personId } },
+      { op: "insert", type: "PlanMember", row: { planId, personId: state.plan.ownerId } },
+    ];
+  },
+});
+
 const freshStartInput = z.object({
   newPlanId: f.id().schema,
   name: f.text().schema,
@@ -325,7 +389,7 @@ function idsInUse(state: PlanState): Set<string> {
  * L-116). A new plan, under the name given and today's month, carries the settings, the members,
  * every account (closed ones closed, notes and loan terms kept) with a 0.00 Starting Balance today,
  * cleared, for each open one; the groups and categories not deleted, hidden state and notes
- * included; targets; expected income from this month on; payees, a default learned from history
+ * included; targets; expected income; payees, a default learned from history
  * forgotten; renaming rules and schedules, a closed account's included; all under new ids. No other
  * transaction, assignment, movement, month note or snooze. This plan keeps its id as
  * "<name> (Archived on YYYY-MM-DD)". Only the owner makes one: YNAB's client offers it only with
@@ -336,9 +400,8 @@ export const freshStart = defineAction<PlanState, FreshStartInput>({
   name: "freshStart",
   input: freshStartInput,
   preconditions: (state, input) => {
-    if (state.actor !== state.plan.ownerId) {
-      return { code: "plan.notOwner", message: "only the plan's owner makes a Fresh Start" };
-    }
+    const notOwner = planOwnerOnly(state, "makes a Fresh Start");
+    if (notOwner) return notOwner;
     const carries = freshStartCarries(state);
     if (!sameSet(Object.keys(input.ids), carries.rows)) {
       return { code: "input.invalid", message: "ids name every row carried, and nothing else" };

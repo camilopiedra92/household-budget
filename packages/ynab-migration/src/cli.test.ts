@@ -1,3 +1,11 @@
+import {
+  addMember,
+  createPerson,
+  deletePlan,
+  transferPlanOwnership,
+  type Action,
+} from "@ynab-v2/domain";
+import { applyAction, planStateLoader } from "@ynab-v2/store";
 import { freshDatabase } from "@ynab-v2/store/testing";
 import { RateLimited } from "@ynab-v2/ynab-api";
 import { describe, expect, it } from "vitest";
@@ -72,6 +80,34 @@ async function setup() {
     migrate({ ynabPlanId: planId, timeZone: "America/Bogota", ...extra }, io);
   const query = async <R>(sql: string) => (await database.client.query<R>(sql)).rows;
   return { ynab, run, query, db: database.db };
+}
+
+/** An export folder as YNAB and ynab-snapshot leave it, with one Plan.csv row and no Register row. */
+async function exportFolder(knowledge: number) {
+  const dir = await mkdtemp(path.join(tmpdir(), "ynab-export-"));
+  const stem = "Casa as of 2026-11-20 10-00";
+  const quoted = (cells: string[]) => cells.map((c) => `"${c}"`).join(",");
+  await writeFile(
+    path.join(dir, `${stem} - Plan.csv`),
+    `\uFEFF${quoted(["Month", "Category Group/Category", "Category Group", "Category", "Assigned", "Activity", "Available"])}\r\n${quoted(["Nov 2026", "Credit Card Payments: Nowhere", "Credit Card Payments", "Nowhere"])},$0.00,$0.00,$0.00\r\n`,
+  );
+  await writeFile(
+    path.join(dir, `${stem} - Register.csv`),
+    `\uFEFF${quoted(["Account", "Flag", "Date", "Payee", "Category Group/Category", "Category Group", "Category", "Memo", "Outflow", "Inflow", "Cleared"])}\r\n`,
+  );
+  await writeFile(path.join(dir, "server-knowledge.json"), JSON.stringify(knowledge));
+  await writeFile(path.join(dir, "months.json"), "[]");
+  await writeFile(
+    path.join(dir, "currency-format.json"),
+    JSON.stringify({
+      decimal_separator: ".",
+      group_separator: ",",
+      currency_symbol: "$",
+      symbol_first: true,
+      decimal_digits: 2,
+    }),
+  );
+  return dir;
 }
 
 describe("pnpm migrate (T043, contracts/migration-cli.md)", () => {
@@ -282,6 +318,58 @@ describe("pnpm migrate (T043, contracts/migration-cli.md)", () => {
   });
 });
 
+describe("a plan its owner deleted or handed over since (feature 004, US4, R8, R9)", () => {
+  /** Sends an Action of the plan's owner, as the app would. */
+  const send = async <I>(
+    db: Awaited<ReturnType<typeof setup>>["db"],
+    action: Action<never, I>,
+    input: unknown,
+  ) => {
+    const envelope = { operationId: id(++next), planId, actor: owner, input };
+    const result = await applyAction(
+      db,
+      action,
+      planStateLoader(() => now) as Parameters<typeof applyAction<never, I>>[2],
+      envelope,
+    );
+    if (!result.ok) throw new Error(result.error.message);
+  };
+
+  it("is neither migrated nor reconciled while deleted: each exits 1 and says why", async () => {
+    const { ynab, run, query, db } = await setup();
+    await run();
+    await send(db, deletePlan, { at: now.toISOString() });
+    const operations = await query("select id from operations");
+    const refused = { code: 1, stdout: "", stderr: expect.stringContaining("deleted") as string };
+    expect(await run({})).toEqual(refused);
+    expect(await query("select id from operations")).toEqual(operations);
+    const exportDir = await exportFolder(7);
+    expect(
+      await reconcileCommand(
+        { ynabPlanId: planId, exportDir },
+        { reader: ynab.reader, db, clock: () => now },
+      ),
+    ).toEqual(refused);
+  });
+
+  it("keeps its new owner through a later run", async () => {
+    const { run, query, db } = await setup();
+    await run();
+    const ben = id(3);
+    await applyAction(db, createPerson, () => Promise.resolve(null), {
+      operationId: id(++next),
+      planId: null,
+      actor: ben,
+      input: { personId: ben, displayName: "Ben" },
+    });
+    await send(db, addMember, { personId: ben });
+    await send(db, transferPlanOwnership, { personId: ben });
+    expect((await run({})).code).toBe(0);
+    expect(await query("select owner_id from plans")).toEqual([{ owner_id: ben }]);
+    expect(await query("select person_id from plan_members")).toEqual([{ person_id: owner }]);
+  });
+});
+
 describe("pnpm ynab-snapshot (T044, contracts/migration-cli.md)", () => {
   it("writes YNAB's months, server knowledge and currency format into the export folder", async () => {
     const { reader } = fakeYnab();
@@ -303,34 +391,6 @@ describe("pnpm ynab-snapshot (T044, contracts/migration-cli.md)", () => {
 });
 
 describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
-  /** An export folder as YNAB and ynab-snapshot leave it, with one Plan.csv row and no Register row. */
-  async function exportFolder(knowledge: number) {
-    const dir = await mkdtemp(path.join(tmpdir(), "ynab-export-"));
-    const stem = "Casa as of 2026-11-20 10-00";
-    const quoted = (cells: string[]) => cells.map((c) => `"${c}"`).join(",");
-    await writeFile(
-      path.join(dir, `${stem} - Plan.csv`),
-      `\uFEFF${quoted(["Month", "Category Group/Category", "Category Group", "Category", "Assigned", "Activity", "Available"])}\r\n${quoted(["Nov 2026", "Credit Card Payments: Nowhere", "Credit Card Payments", "Nowhere"])},$0.00,$0.00,$0.00\r\n`,
-    );
-    await writeFile(
-      path.join(dir, `${stem} - Register.csv`),
-      `\uFEFF${quoted(["Account", "Flag", "Date", "Payee", "Category Group/Category", "Category Group", "Category", "Memo", "Outflow", "Inflow", "Cleared"])}\r\n`,
-    );
-    await writeFile(path.join(dir, "server-knowledge.json"), JSON.stringify(knowledge));
-    await writeFile(path.join(dir, "months.json"), "[]");
-    await writeFile(
-      path.join(dir, "currency-format.json"),
-      JSON.stringify({
-        decimal_separator: ".",
-        group_separator: ",",
-        currency_symbol: "$",
-        symbol_first: true,
-        decimal_digits: 2,
-      }),
-    );
-    return dir;
-  }
-
   it("refuses to judge when YNAB changed since the export (exit 3)", async () => {
     const { ynab, run, db } = await setup();
     await run();
