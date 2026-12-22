@@ -20,6 +20,7 @@ export * from "./engine/costToBeMe.ts";
 export * from "./engine/breakdowns.ts";
 export * from "./engine/autoAssign.ts";
 export * from "./engine/averages.ts";
+export * from "./engine/views.ts";
 export * from "./actions/accounts.ts";
 export * from "./actions/account-order.ts";
 export * from "./actions/loan-pairing.ts";
