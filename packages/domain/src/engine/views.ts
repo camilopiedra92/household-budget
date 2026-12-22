@@ -1,4 +1,4 @@
-import type { PlanFacts, RowOf } from "../ontology/objects.ts";
+import { movablePresets, type PlanFacts, type RowOf } from "../ontology/objects.ts";
 import type { IsoDate, YearMonth } from "../time/time.ts";
 import {
   fundingOf,
@@ -10,13 +10,7 @@ import {
 import { monthFigures, openedThrough, type CategoryMonth } from "./monthFigures.ts";
 
 /** The views every plan has beside All, in the order a new plan lists them (register YR-94). */
-export const presetViewNames = [
-  "overspent",
-  "underfunded",
-  "overfunded",
-  "moneyAvailable",
-  "snoozed",
-] as const;
+export const presetViewNames = ["overspent", ...movablePresets] as const;
 export type PresetView = (typeof presetViewNames)[number];
 
 /**

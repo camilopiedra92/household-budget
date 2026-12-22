@@ -23,6 +23,7 @@ export * from "./engine/averages.ts";
 export * from "./engine/views.ts";
 export * from "./actions/accounts.ts";
 export * from "./actions/account-order.ts";
+export * from "./actions/saved-views.ts";
 export * from "./actions/loan-pairing.ts";
 export * from "./engine/state.ts";
 export * from "./actions/categories.ts";

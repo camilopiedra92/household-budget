@@ -69,6 +69,7 @@ import {
   enterScheduledOccurrence,
   updateScheduledTransaction,
 } from "./schedules.ts";
+import { createSavedView, deleteSavedView, updateSavedView } from "./saved-views.ts";
 import { removeTarget, setExpectedIncome, setTarget, snoozeTarget } from "./targets.ts";
 import { deleteTransaction, recordTransaction, updateTransaction } from "./transactions.ts";
 import { redoOperation, undoOperation, type RecordedChange, type UndoState } from "./undo.ts";
@@ -590,6 +591,15 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
     step(createCategory, { categoryId, groupId: bills, name: `${word()} ${suffix}` });
   }
   step(updateCategory, { categoryId: rent, note: memo(), sortOrder: 3 });
+  // Two views: one renamed and given other categories, one deleted.
+  step(createSavedView, { viewId: id(180), name: `${word()} Fixed`, categoryIds: [rent, fun] });
+  step(createSavedView, { viewId: id(181), name: `${word()} Treats`, categoryIds: [fun] });
+  step(updateSavedView, {
+    viewId: id(180),
+    name: `${word()} Needs`,
+    categoryIds: [rent, saving],
+  });
+  step(deleteSavedView, { viewId: id(181) });
   step(createCategoryGroup, { groupId: spare, name: `${word()} Spare` });
   step(deleteCategoryGroup, { groupId: spare });
 

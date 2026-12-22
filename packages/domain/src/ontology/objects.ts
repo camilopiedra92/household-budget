@@ -119,6 +119,9 @@ export const payeeKinds = [
 ] as const;
 export type PayeeKind = (typeof payeeKinds)[number];
 
+/** The preset views a plan can reorder, as a new plan lists them (register YR-94, Lab L-150). */
+export const movablePresets = ["underfunded", "overfunded", "moneyAvailable", "snoozed"] as const;
+
 /** YNAB's goal_type NEED, TB, TBD, MF and DEBT (data-model Target, research R2). */
 export const targetKinds = [
   "neededForSpending",
@@ -331,6 +334,31 @@ export const objectTypes = {
         },
       ],
     },
+  ),
+  /** A set of categories a member chose and named, seen by the whole plan (feature 004, US6; YR-94). */
+  SavedView: objectType(
+    "SavedView",
+    {
+      id: f.id(),
+      planId: f.ref("Plan"),
+      name: f.text(),
+      /** The name as names are compared (`foldText`), so an undo cannot make two alike (R7). */
+      nameKey: f.text(),
+      /** One order with PresetViewPlace; a tie falls to the presets, then to the lower id. */
+      sortOrder: f.int(),
+    },
+    { unique: [{ fields: ["planId", "nameKey"] }] },
+  ),
+  SavedViewCategory: objectType(
+    "SavedViewCategory",
+    { viewId: f.ref("SavedView"), categoryId: f.ref("Category"), planId: f.ref("Plan") },
+    { key: ["viewId", "categoryId"] },
+  ),
+  /** Where the plan lists each preset view that can move: All and Overspent stay first (L-150). */
+  PresetViewPlace: objectType(
+    "PresetViewPlace",
+    { planId: f.ref("Plan"), preset: f.enum(movablePresets), sortOrder: f.int() },
+    { key: ["planId", "preset"] },
   ),
   Target: objectType(
     "Target",
@@ -651,6 +679,10 @@ export interface PlanState extends PlanFacts {
   readonly moneyMovements: readonly RowOf<"MoneyMovement">[];
   readonly moneyMovementGroups: readonly RowOf<"MoneyMovementGroup">[];
   readonly monthNotes: readonly RowOf<"MonthNote">[];
+  /** The views the members saved, their categories, and the movable presets' places (feature 004). */
+  readonly savedViews: readonly RowOf<"SavedView">[];
+  readonly savedViewCategories: readonly RowOf<"SavedViewCategory">[];
+  readonly presetViewPlaces: readonly RowOf<"PresetViewPlace">[];
   /** Where a migrated plan came from, or null for a plan never migrated (data-model MigrationSource). */
   readonly migrationSource: RowOf<"MigrationSource"> | null;
   /** When the owner deleted the plan, or null for a live one (data-model PlanDeletion). */

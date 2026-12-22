@@ -192,7 +192,7 @@ const recorded = (before: PlanState, action: string, changes: readonly FactChang
   }),
 });
 
-it("refuses to star a closed account by undoing the star's removal, until it is reopened (T022)", () => {
+it("refuses to star a closed account by undoing the star's removal (T022)", () => {
   const before = star(plan(), one);
   const removal = runAction(setAccountStar, before, { accountId: one, starred: false });
   if (!removal.ok) throw new Error(removal.error.message);

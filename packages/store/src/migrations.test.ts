@@ -646,3 +646,28 @@ describe("0021: a place for every account (feature 004, FR-016, research R12)", 
     expect((await facts()).accountPlaces.map((p) => p.accountId)).toEqual([uuid(11)]);
   });
 });
+
+it("0022: gives every plan the four movable presets' places (feature 004, R7)", async () => {
+  const client = new PGlite();
+  await apply(client, (f) => f < "0022");
+  await client.exec("SET session_replication_role = replica");
+  for (const n of [1, 2])
+    await client.query(
+      `insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+       values ($1, 'Home', $2, 'USD', 2, '{}', 'DD/MM/YYYY', '{}', 'UTC', '2026-01', '2026-12')`,
+      [uuid(n), uuid(9)],
+    );
+  await apply(client, (f) => f >= "0022");
+  const { rows } = await client.query(
+    "select plan_id, preset, sort_order from preset_view_places order by plan_id, sort_order",
+  );
+  expect(rows).toEqual(
+    [1, 2].flatMap((n) =>
+      ["underfunded", "overfunded", "moneyAvailable", "snoozed"].map((preset, sort_order) => ({
+        plan_id: uuid(n),
+        preset,
+        sort_order,
+      })),
+    ),
+  );
+});

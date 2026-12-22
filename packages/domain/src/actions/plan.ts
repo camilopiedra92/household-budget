@@ -1,6 +1,12 @@
 import * as z from "zod";
 import { f } from "../ontology/fields.ts";
-import { flagColors, isOnBudget, objectTypes, type PlanState } from "../ontology/objects.ts";
+import {
+  flagColors,
+  movablePresets,
+  isOnBudget,
+  objectTypes,
+  type PlanState,
+} from "../ontology/objects.ts";
 import { monthOf, type YearMonth } from "../time/time.ts";
 import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type FactChange } from "./define.ts";
@@ -133,6 +139,11 @@ export const createPlan = defineAction<null, z.infer<typeof input>>({
         deleted: false,
       },
     },
+    ...movablePresets.map((preset, sortOrder): FactChange => ({
+      op: "insert",
+      type: "PresetViewPlace",
+      row: { planId: plan.planId, preset, sortOrder },
+    })),
   ],
 });
 

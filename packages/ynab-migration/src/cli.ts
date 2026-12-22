@@ -270,7 +270,7 @@ export async function reconcileCommand(
       io.reader.plan(input.ynabPlanId),
       io.reader.everyTransaction(input.ynabPlanId),
     ]);
-    // Before any comparison: it refuses a plan its owner deleted, whatever YNAB holds now.
+    // Before any comparison: it refuses a plan its owner deleted, whatever YNAB answered.
     const migratedAt = await migratedKnowledge(io.db, input.ynabPlanId);
     const moved = [serverKnowledge, history.serverKnowledge].find((k) => k !== files.knowledge);
     if (moved !== undefined)

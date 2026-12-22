@@ -319,6 +319,12 @@ async function readContents(tx: Database | Transaction, planId: string): Promise
       await rowsOf(tx, "MoneyMovementGroup", planId),
     ),
     monthNotes: parseRows("MonthNote", await rowsOf(tx, "MonthNote", planId)),
+    savedViews: parseRows("SavedView", await rowsOf(tx, "SavedView", planId)),
+    savedViewCategories: parseRows(
+      "SavedViewCategory",
+      await rowsOf(tx, "SavedViewCategory", planId),
+    ),
+    presetViewPlaces: parseRows("PresetViewPlace", await rowsOf(tx, "PresetViewPlace", planId)),
     members: parseRows("PlanMember", await rowsOf(tx, "PlanMember", planId)),
     payeeRenameRules: parseRows("PayeeRenameRule", await rowsOf(tx, "PayeeRenameRule", planId)),
     blockedImportIds: parseRows("BlockedImportId", await rowsOf(tx, "BlockedImportId", planId)),
