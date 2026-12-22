@@ -48,6 +48,6 @@ input. A replay of an operation id already applied still returns its first resul
 
 **Undo**: `deletePlan`, `restorePlan` and `transferPlanOwnership` join the steps no undo reverses
 (`undo.unsupported`). Every other Action here is undone and redone as any other. Undo checks the ontology's
-unique rules, and neither the pairing rule nor the limit of 12 views (R2, R7).
+unique rules, that no closed account is starred and that no view holds a deleted category, and neither the pairing rule nor the limit of 12 views (R2, R7).
 
 New error codes: `account.closed`, `order.invalid`, `view.limit`, `plan.deleted`.

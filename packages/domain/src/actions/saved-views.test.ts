@@ -10,7 +10,7 @@ import { deleteCategory } from "./categories.ts";
 import { runAction, type Action } from "./define.ts";
 import { createPlan } from "./plan.ts";
 import { createSavedView, deleteSavedView, moveView, updateSavedView } from "./saved-views.ts";
-import { undoOperation, type RecordedChange, type UndoState } from "./undo.ts";
+import { redoOperation, undoOperation, type RecordedChange, type UndoState } from "./undo.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const [food, rent, card, gone] = [1, 2, 3, 4].map(uuid) as [string, string, string, string];
@@ -239,7 +239,7 @@ describe("the order of views (feature 004, US6-AS6, FR-018; L-150)", () => {
 });
 
 /** A step, and its operation as the store records it. */
-function recorded<I>(before: PlanState, action: Action<PlanState, I>, input: unknown) {
+function recorded<S extends PlanState, I>(before: S, action: Action<S, I>, input: unknown) {
   const result = runAction(action, before, input);
   if (!result.ok) throw new Error(`${action.name}: ${result.error.message}`);
   const operation = {
@@ -287,6 +287,38 @@ describe("a category that leaves its views (feature 004, US6-AS7, research R7)",
     });
     const gone = step(after, deleteSavedView, { viewId: uuid(11) });
     expect(undo(gone, history)).toMatchObject({ ok: false, error: { code: "undo.changed" } });
+  });
+
+  it("is not deleted again by a redo while a view made since holds it", () => {
+    const opened = step(plan(), createAccount, {
+      accountId: uuid(30),
+      name: "Visa",
+      type: "creditCard",
+      transferPayeeId: uuid(31),
+      paymentCategoryId: uuid(32),
+      paymentGroupId: uuid(33),
+    });
+    const deletions: [string, ReturnType<typeof recorded>][] = [
+      [food, recorded(opened, deleteCategory, { categoryId: food, movementIds: [], movedAt: at })],
+      [uuid(32), recorded(opened, deleteAccount, { accountId: uuid(30) })],
+    ];
+    for (const [category, { after, history }] of deletions) {
+      const deleted: UndoState = { ...after, history };
+      const undone = recorded(deleted, undoOperation, {
+        target: uuid(900),
+        at,
+      });
+      const steps = [
+        ...history,
+        ...undone.history.map((o) => ({ ...o, id: uuid(901), undoes: uuid(900) })),
+      ];
+      const redo = (state: PlanState) =>
+        runAction(redoOperation, { ...state, history: steps }, { target: uuid(901), at });
+      const viewed = saved(undone.after, 10, "Bills", [category]);
+      expect(redo(viewed)).toMatchObject({ ok: false, error: { code: "undo.changed" } });
+      const left = step(viewed, updateSavedView, { viewId: uuid(10), categoryIds: [] });
+      expect(redo(left)).toMatchObject({ ok: true });
+    }
   });
 
   it("goes with its card, and comes back with it", () => {

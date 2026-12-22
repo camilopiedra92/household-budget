@@ -111,7 +111,8 @@ Evidence is cited by register row (`docs/ynab-reference.md`, YR-87 to YR-97) and
   - Deleting a category removes its `SavedViewCategory` rows first, in `deleteCategory` (its migration path
     too) and in `deleteAccount`, which deletes a card's payment category. Hiding it does not. Undoing the
     deletion of a category after one of its views was deleted is refused (`undo.changed`) until the view's own
-    deletion is undone, as for any other row whose reference is gone.
+    deletion is undone, as for any other row whose reference is gone. Redoing a deletion while a view made since
+    holds the category is refused the same way, until the category leaves it.
 - **Names**: trimmed, 1 to 50 characters, compared without case against the plan's views, the five
   presets' English names and "All". `nameKey` holds the folded name under a unique rule, as
   `PayeeRenameRule.operandKey` does, so an undo cannot make two alike. The limit of 12 binds creating only:

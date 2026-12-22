@@ -194,13 +194,20 @@ function starsHold(after: PlanState): boolean {
   return after.accountPlaces.every((p) => p.starOrder === null || !closed.has(p.accountId));
 }
 
+/** Whether no view holds a deleted category (feature 004, US6-AS7): deleting took it from them. */
+function viewsHold(after: PlanState): boolean {
+  const deleted = new Set(after.categories.filter((c) => c.deleted).map((c) => c.id));
+  return after.savedViewCategories.every((c) => !deleted.has(c.categoryId));
+}
+
 type Reversal = { readonly changes: readonly FactChange[] } | ActionError;
 
 /**
  * Takes back the given operations (research R10). An auto-assign goes back through
  * undoAutoAssign, which records its own movements (YR-60); anything else through the inverse of
  * each change, last first, once every row they touched is still as they left it and the result
- * keeps every reference and unique rule, and stars no closed account (US6-AS3, constitution V).
+ * keeps every reference and unique rule, stars no closed account and leaves no deleted category in a
+ * view (US6-AS3, constitution V).
  */
 function reverse(state: UndoState, ops: readonly RecordedOperation[], input: UndoInput): Reversal {
   const group =
@@ -227,7 +234,10 @@ function reverse(state: UndoState, ops: readonly RecordedOperation[], input: Und
   }
   const inverse = [...ops].reverse().flatMap((op) => [...op.changes].reverse().map(inverseOf));
   const after = applyChanges(state, inverse);
-  return refsHold(state, after, inverse) && uniqueHolds(after, inverse) && starsHold(after)
+  return refsHold(state, after, inverse) &&
+    uniqueHolds(after, inverse) &&
+    starsHold(after) &&
+    viewsHold(after)
     ? { changes: inverse }
     : changed;
 }
