@@ -4,6 +4,7 @@ import { f } from "../ontology/fields.ts";
 import type { AccountType, PlanState, RowOf } from "../ontology/objects.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
+import { withMoved } from "./ordering.ts";
 import { checkRef } from "./refs.ts";
 
 type Place = RowOf<"AccountPlace">;
@@ -53,12 +54,11 @@ function moved(
   accountId: string,
   afterAccountId: string | null,
 ): FactChange[] {
-  const rest = places.filter((p) => p.accountId !== accountId);
-  const own = places.filter((p) => p.accountId === accountId);
-  const at = rest.findIndex((p) => p.accountId === afterAccountId) + 1;
-  return [...rest.slice(0, at), ...own, ...rest.slice(at)].flatMap((p, i) =>
-    p[order] === i ? [] : [update(p.accountId, { [order]: i })],
-  );
+  return withMoved(
+    places,
+    (p) => p.accountId === accountId,
+    (p) => p.accountId === afterAccountId,
+  ).flatMap((p, i) => (p[order] === i ? [] : [update(p.accountId, { [order]: i })]));
 }
 
 const moveInput = z.object({

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
 import { stateOf } from "../engine/state.ts";
+import { viewOrder } from "../engine/views.ts";
 import type { PlanState } from "../ontology/objects.ts";
 import { applyChanges, rowAt } from "./apply-changes.ts";
 import { runAction, type Action } from "./define.ts";
 import { createPlan } from "./plan.ts";
-import { createSavedView, deleteSavedView, updateSavedView } from "./saved-views.ts";
+import { createSavedView, deleteSavedView, moveView, updateSavedView } from "./saved-views.ts";
 import { undoOperation, type RecordedChange, type UndoState } from "./undo.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -157,6 +158,80 @@ describe("saved views (feature 004, US6, FR-018; register YR-94, L-150)", () => 
       categories: state.categories.map((c) => (c.id === food ? { ...c, hidden: true } : c)),
     };
     expect(held(saved(hidden, 10, "Bills", [food]), 10)).toEqual([food]);
+  });
+});
+
+describe("the order of views (feature 004, US6-AS6, FR-018; L-150)", () => {
+  const moving = (state: PlanState, view: string, after: string | null) =>
+    step(state, moveView, { view, after });
+  const two = () => saved(saved(plan(), 10, "Bills"), 11, "Fun");
+  const presets = ["underfunded", "overfunded", "moneyAvailable", "snoozed"];
+
+  it("mixes saved and preset views, Overspent staying first", () => {
+    expect(viewOrder(two())).toEqual(["overspent", ...presets, uuid(10), uuid(11)]);
+    const mixed = moving(moving(two(), uuid(11), null), "snoozed", uuid(11));
+    expect(viewOrder(mixed)).toEqual([
+      "overspent",
+      uuid(11),
+      "snoozed",
+      "underfunded",
+      "overfunded",
+      "moneyAvailable",
+      uuid(10),
+    ]);
+    // Down again, and where it is already: nothing to write.
+    expect(viewOrder(moving(mixed, uuid(11), "moneyAvailable"))).toEqual([
+      "overspent",
+      "snoozed",
+      "underfunded",
+      "overfunded",
+      "moneyAvailable",
+      uuid(11),
+      uuid(10),
+    ]);
+    expect(code(mixed, moveView, { view: uuid(11), after: null })).toBe(0);
+  });
+
+  it("refuses All, Overspent and itself on either side, and a view that is not there", () => {
+    const refusals: [string, string | null, string][] = [
+      ["all", null, "order.invalid"],
+      ["overspent", null, "order.invalid"],
+      [uuid(10), "all", "order.invalid"],
+      ["snoozed", "overspent", "order.invalid"],
+      ["snoozed", "snoozed", "order.invalid"],
+      [uuid(10), uuid(10), "order.invalid"],
+      [uuid(99), null, "ref.missing"],
+      [uuid(10), uuid(99), "ref.missing"],
+      ["other", null, "input.invalid"],
+    ];
+    for (const [view, after, refusal] of refusals)
+      expect(code(two(), moveView, { view, after })).toBe(refusal);
+  });
+
+  it("gives a tie to the presets, by name, then to the lower id", () => {
+    const tied = {
+      ...two(),
+      savedViews: [...two().savedViews].reverse().map((v) => ({ ...v, sortOrder: 0 })),
+      presetViewPlaces: plan().presetViewPlaces.map((p) => ({ ...p, sortOrder: 0 })),
+    };
+    const order = ["overspent", ...[...presets].sort(), uuid(10), uuid(11)];
+    expect(viewOrder(tied)).toEqual(order);
+    // Moving from a tie numbers it.
+    const moved = moving(tied, uuid(11), uuid(10));
+    expect(viewOrder(moved)).toEqual(order);
+    expect(moved.savedViews.map((v) => v.sortOrder).sort()).toEqual([4, 5]);
+  });
+
+  it("takes two offline edits in turn, the later winning where they meet (EC)", () => {
+    expect(viewOrder(moving(moving(two(), uuid(10), null), uuid(11), null)).slice(1, 3)).toEqual([
+      uuid(11),
+      uuid(10),
+    ]);
+    const edit = (state: PlanState, name: string, categoryIds: string[]) =>
+      step(state, updateSavedView, { viewId: uuid(10), name, categoryIds });
+    const both = edit(edit(two(), "Mine", [food]), "Theirs", [rent]);
+    expect(both.savedViews.find((v) => v.id === uuid(10))?.name).toBe("Theirs");
+    expect(held(both, 10)).toEqual([rent]);
   });
 });
 

@@ -1,9 +1,11 @@
 import * as z from "zod";
 import { f } from "../ontology/fields.ts";
 import { foldText } from "../engine/payees.ts";
+import { placedViews, presetViewNames } from "../engine/views.ts";
 import type { PlanState } from "../ontology/objects.ts";
 import { defineAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
+import { withMoved } from "./ordering.ts";
 import { checkRef } from "./refs.ts";
 
 /** YNAB's limit ([VIEWS]; register YR-94). It binds creating alone: an undo may pass it (R7). */
@@ -151,4 +153,51 @@ export const deleteSavedView = defineAction<PlanState, z.infer<typeof deleteInpu
     ...releasing(viewId, held(state, viewId)),
     { op: "delete", type: "SavedView", key: { id: viewId } },
   ],
+});
+
+const viewInput = z.union([f.id().schema, z.enum(["all", ...presetViewNames])]);
+const moveInput = z.object({
+  /** A saved view's id, or a preset. */
+  view: viewInput,
+  /** The view it goes after, or null to go first of those that can move. */
+  after: viewInput.nullable(),
+});
+
+type MoveInput = z.infer<typeof moveInput>;
+
+/**
+ * Moves a saved or preset view after another, or first, and renumbers them all (US6-AS6; register
+ * YR-94, Lab L-150: All and Overspent stay first). Named by its neighbour, as an account's move is.
+ */
+export const moveView = defineAction<PlanState, MoveInput>({
+  name: "moveView",
+  input: moveInput,
+  preconditions: (state, { view, after }) => {
+    const named = after === null ? [view] : [view, after];
+    if (view === after || named.some((v) => v === "all" || v === "overspent"))
+      return {
+        code: "order.invalid",
+        message: "All and Overspent stay first, and no view follows itself",
+      };
+    const placed = new Set(placedViews(state).map((v) => v.view));
+    const missing = named.find((v) => !placed.has(v));
+    return missing === undefined ? null : { code: "ref.missing", message: `no view ${missing}` };
+  },
+  apply: (state, { view, after }) =>
+    withMoved(
+      placedViews(state),
+      (v) => v.view === view,
+      (v) => v.view === after,
+    ).flatMap((v, sortOrder): FactChange[] => {
+      if (v.sortOrder === sortOrder) return [];
+      return v.preset === null
+        ? [{ op: "update", type: "SavedView", row: { id: v.view, sortOrder } }]
+        : [
+            {
+              op: "update",
+              type: "PresetViewPlace",
+              row: { planId: state.plan.id, preset: v.preset, sortOrder },
+            },
+          ];
+    }),
 });

@@ -1,4 +1,4 @@
-import { movablePresets, type PlanFacts, type RowOf } from "../ontology/objects.ts";
+import { movablePresets, type PlanFacts, type PlanState, type RowOf } from "../ontology/objects.ts";
 import type { IsoDate, YearMonth } from "../time/time.ts";
 import {
   fundingOf,
@@ -49,4 +49,45 @@ export function presetViews(
     moneyAvailable: list(all, (cell) => cell.available > 0),
     snoozed: list(shown, (_, c) => asleep.has(c.id)),
   };
+}
+
+/** A view that can move: a preset, or a saved view by its id. */
+export interface PlacedView {
+  readonly view: string;
+  /** The preset it is, or null for a saved view. */
+  readonly preset: (typeof movablePresets)[number] | null;
+  readonly sortOrder: number;
+}
+
+/** The views that can move, in order: a tie falls to the presets, by name, then to the lower id. */
+export function placedViews(state: PlanState): PlacedView[] {
+  const placed: PlacedView[] = [
+    ...state.presetViewPlaces.map(({ preset, sortOrder }) => ({ view: preset, preset, sortOrder })),
+    ...state.savedViews.map(({ id, sortOrder }) => ({ view: id, preset: null, sortOrder })),
+  ];
+  return placed.sort(
+    (a, b) =>
+      a.sortOrder - b.sortOrder ||
+      Number(a.preset === null) - Number(b.preset === null) ||
+      (a.view < b.view ? -1 : 1),
+  );
+}
+
+/**
+ * The views in the plan's one order, presets by name and saved ones by id: Overspent stays first,
+ * after All, which lists everything and is the app's own (US6-AS6, FR-018; register YR-94, L-150).
+ */
+export const viewOrder = (state: PlanState): readonly string[] => [
+  "overspent",
+  ...placedViews(state).map((v) => v.view),
+];
+
+/** A saved view's categories in the plan's order, without the hidden ones it holds (US6-AS2). */
+export function savedViewCategories(state: PlanState, viewId: string): readonly string[] {
+  const held = new Set(
+    state.savedViewCategories.filter((c) => c.viewId === viewId).map((c) => c.categoryId),
+  );
+  return shownCategories(state)
+    .map((c) => c.id)
+    .filter((id) => held.has(id));
 }

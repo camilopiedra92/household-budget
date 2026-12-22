@@ -3,7 +3,8 @@ import type { PlanFacts, RowOf } from "../ontology/objects.ts";
 import { isoDate, yearMonth } from "../time/time.ts";
 import { autoAssignProposal } from "./autoAssign.ts";
 import { planFacts } from "./facts-builder.ts";
-import { presetViews } from "./views.ts";
+import { stateOf } from "./state.ts";
+import { presetViews, savedViewCategories } from "./views.ts";
 
 const today = isoDate("2026-12-15");
 const december = yearMonth("2026-12");
@@ -159,4 +160,22 @@ describe("the preset views (feature 004, US6, FR-017; register YR-94, [VIEWS])",
     expect(views(scheduled(-10_001)).underfunded).toEqual(["rent"]);
     expect(views(scheduled(-10_000)).underfunded).toEqual([]);
   });
+});
+
+it("lists a saved view's shown categories in the plan's order, a hidden one again once shown (US6-AS2)", () => {
+  const facts = eachState();
+  const state = (of: PlanFacts) => ({
+    ...stateOf(of),
+    savedViewCategories: ["over", "spent", "under"].map((categoryId) => ({
+      viewId: "v",
+      categoryId,
+      planId: "plan",
+    })),
+  });
+  expect(savedViewCategories(state(facts), "v")).toEqual(["spent", "under", "over"]);
+  expect(savedViewCategories(state(facts), "other")).toEqual([]);
+  const hidden = change(facts, "under", { hidden: true });
+  expect(savedViewCategories(state(hidden), "v")).toEqual(["spent", "over"]);
+  const group = facts.categoryGroups.map((g) => ({ ...g, hidden: g.id === "group" }));
+  expect(savedViewCategories(state({ ...facts, categoryGroups: group }), "v")).toEqual([]);
 });
