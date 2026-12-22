@@ -11,7 +11,7 @@ import {
   updateAccount,
 } from "./accounts.ts";
 import { migrationActor } from "./actor.ts";
-import { applyChanges } from "./apply-changes.ts";
+import { applyChanges, rowAt } from "./apply-changes.ts";
 import { duplicateTransactions, moveTransactions } from "./bulk.ts";
 import { createCategory, createCategoryGroup, deleteCategory } from "./categories.ts";
 import { runAction, type Action } from "./define.ts";
@@ -19,8 +19,9 @@ import { importTransactions, unmatchTransaction } from "./imports.ts";
 import { pairLoanCategory, unpairLoanCategory } from "./loan-pairing.ts";
 import { upsertPayee } from "./payees.ts";
 import { createScheduledTransaction, updateScheduledTransaction } from "./schedules.ts";
-import { setTarget, snoozeTarget } from "./targets.ts";
+import { removeTarget, setTarget, snoozeTarget } from "./targets.ts";
 import { recordTransaction, updateTransaction } from "./transactions.ts";
+import { undoOperation, type RecordedChange } from "./undo.ts";
 
 const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 
@@ -282,6 +283,51 @@ describe("a paired loan closed, deleted or changed (FR-001, FR-005)", () => {
       adjustmentPayeeId: uuid(83),
     });
     expect(linkOf(closed)).toBeNull();
+  });
+
+  /** Takes a step, then `later`, then undoes the step. */
+  const undoing = <I>(
+    before: PlanState,
+    action: Action<PlanState, I>,
+    input: unknown,
+    later: (s: PlanState) => PlanState = (s) => s,
+  ) => {
+    const taken = runAction(action, before, input);
+    if (!taken.ok) throw new Error(taken.error.message);
+    const changes = taken.changes.map((c): RecordedChange => {
+      const prior =
+        c.op === "insert" ? undefined : rowAt(before, c.type, c.op === "delete" ? c.key : c.row);
+      return prior === undefined ? c : { ...c, prior };
+    });
+    const step = { action: action.name, actor: before.actor, groupId: null, undoes: null, changes };
+    const now = later(applyChanges(before, taken.changes));
+    const undone = runAction(
+      undoOperation,
+      { ...now, history: [{ id: uuid(99), ...step }] },
+      { target: uuid(99), at: "2026-12-20T10:00:00.000Z" },
+    );
+    if (!undone.ok) throw new Error(undone.error.message);
+    return applyChanges(now, undone.changes);
+  };
+
+  it("undoes a step on a paired category whose target only a migration may set (T038, R3)", () => {
+    const saving = { categoryId: pay, kind: "monthlySavings", amount: 10_000, month: "2026-12" };
+    const migrated = step({ ...paired(), actor: migrationActor("person-1") }, setTarget, saving);
+    const s = { ...migrated, actor: "person-1" };
+    expect(undoing(s, removeTarget, { categoryId: pay }).targets).toEqual(s.targets);
+    expect(linkOf(undoing(s, unpairLoanCategory, { accountId: loan }))).toBe(loan);
+  });
+
+  it("pairs a loan closed since by undoing its unpairing, and it can be unpaired (T038, R3)", () => {
+    const back = undoing(paired(), unpairLoanCategory, { accountId: loan }, (s) =>
+      step(s, closeAccount, {
+        accountId: loan,
+        adjustmentTransactionId: uuid(82),
+        adjustmentPayeeId: uuid(83),
+      }),
+    );
+    expect([isClosed(back), linkOf(back)]).toEqual([true, loan]);
+    expect(linkOf(step(back, unpairLoanCategory, { accountId: loan }))).toBeNull();
   });
 
   it("keeps the pairing when its type changes (US1-AS8, L-139)", () => {

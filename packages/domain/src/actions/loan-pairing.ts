@@ -118,9 +118,9 @@ const unlink = (c: RowOf<"Category">): FactChange => ({
 });
 
 /**
- * Clears the links to a loan that closes or goes, a deleted category's too: undoing that deletion
- * later would pair a closed loan, so it is refused until the closing is undone. A category keeps its target, snoozes and history (register YR-89,
- * Lab L-138; the article says the target goes, and the Lab outranks it).
+ * Clears the links to a loan that closes or goes, a deleted category's too, so its deletion is
+ * undone only once the closing is. A category keeps its target, snoozes and history (register
+ * YR-89, Lab L-138; the article says the target goes, and the Lab outranks it).
  */
 export const unpairing = (state: PlanState, accountId: string): FactChange[] =>
   linkedTo(state, accountId).map(unlink);

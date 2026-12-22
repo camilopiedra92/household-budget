@@ -51,6 +51,12 @@ Evidence is cited by register row (`docs/ynab-reference.md`, YR-87 to YR-97) and
   refused (`undo.changed`).
 - **Kept targets**: a target left by either path is computed as before. It can be removed or replaced by a
   kind the category may then hold; its own kind cannot be set again there, as `setTarget` already rules.
+- **Undo does not check the pairing rules** (T038): undoing an unpairing pairs the loan again even if it has
+  closed since, and undoing an unpairing or a target's removal may leave a paired category with a target
+  `setTarget` refuses a person there. Both states exist without undo: YNAB offers pairing on a closed loan
+  (L-140), and a migration keeps any target on a paired category (FR-004). The engine computes both, and both
+  can be changed or unpaired. Refusing them was considered: undo cannot tell such a migrated target from a new
+  one, so it would refuse to take back a step just taken, against SC-004.
 - **Rationale**: YR-89 and YR-91; deletion, client `:226464` (hypothesis). A debt target left on an unpaired
   category is a state the engine already computes: a migration keeps such targets (YR-61).
 - **Alternatives considered**: two pairing Actions: they would share every precondition. Always clearing:

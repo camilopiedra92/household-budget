@@ -34,19 +34,20 @@ Option 1. The features become:
 
 Where each thing the review found goes:
 
-| Found missing or different                                                             | Owner                                                                                     |
-| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Expected income is one figure per plan (YR-87)                                         | 004                                                                                       |
-| Loan pairing: payments, unpairing, targets, closing, change of loan type (YR-88 to 91) | 004                                                                                       |
-| Setting an account's balance (YR-92)                                                   | 004                                                                                       |
-| Order of accounts and stars (YR-93)                                                    | 004                                                                                       |
-| Preset and saved views (YR-94)                                                         | 004; the selected view is each device's, 005                                              |
-| Deleting, restoring and passing on a plan (YR-95)                                      | 004                                                                                       |
-| Distributing a split (YR-96), a card's interest charges (YR-97)                        | 004                                                                                       |
-| Exporting a plan                                                                       | 008, with reports and settings                                                            |
-| The API's text limits (memo 500, payee 200, group 50)                                  | 009: they are the API's contract                                                          |
-| Erasing a deleted plan for good                                                        | 005, with sign-in and privacy; until then it stays restorable                             |
-| Photos on transactions                                                                 | After cutover: no rule or figure reads them, and they need file storage nothing else does |
+| Found missing or different                                                                                             | Owner                                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Expected income is one figure per plan (YR-87)                                                                         | 004                                                                                       |
+| Loan pairing: payments, unpairing, targets, closing, change of loan type (YR-88 to 91)                                 | 004                                                                                       |
+| Setting an account's balance (YR-92)                                                                                   | 004                                                                                       |
+| Order of accounts and stars (YR-93)                                                                                    | 004                                                                                       |
+| Preset and saved views (YR-94)                                                                                         | 004; the selected view is each device's, 005                                              |
+| Deleting, restoring and passing on a plan (YR-95)                                                                      | 004                                                                                       |
+| Distributing a split (YR-96), a card's interest charges (YR-97)                                                        | 004                                                                                       |
+| Making the Credit Card Interest category on its first use, which today only a migration can (`recordInterestCategory`) | 005, with recording interest on a card                                                    |
+| Exporting a plan                                                                                                       | 008, with reports and settings                                                            |
+| The API's text limits (memo 500, payee 200, group 50)                                                                  | 009: they are the API's contract                                                          |
+| Erasing a deleted plan for good                                                                                        | 005, with sign-in and privacy; until then it stays restorable                             |
+| Photos on transactions                                                                                                 | After cutover: no rule or figure reads them, and they need file storage nothing else does |
 
 **New plan data gets a type of its own**, not a field on an existing one: `AccountPlace`, `SavedViewPlace`,
 `PlanDeletion`. Undo compares whole rows (0010), so a shared field makes one member's step block the undo of
