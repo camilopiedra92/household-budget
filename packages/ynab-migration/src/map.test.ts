@@ -2099,6 +2099,34 @@ describe("YNAB's imports, matches and renaming rules (T047, US9, research R13)",
       ]);
     });
 
+    it("takes the money moves of both to the one kept, and leaves out one between them", () => {
+      const given = two();
+      const [first] = imported().movements;
+      if (first === undefined) throw new Error("no movement in the fixture");
+      const moved = (n: number, from: string | null, to: string | null) => ({
+        ...first,
+        id: id(n),
+        from_category_id: from,
+        to_category_id: to,
+      });
+      const moneyMovements = [
+        first,
+        moved(92, null, id(25)),
+        moved(93, id(25), id(23)),
+        moved(94, id(25), id(24)),
+      ];
+      const state = applySteps(
+        planToSteps({ ...given, moneyMovements }, options),
+        actor,
+        "2026-12-12",
+      );
+      expect(state.moneyMovements.map((m) => [m.id, m.fromCategoryId, m.toCategoryId])).toEqual([
+        [first.id, first.from_category_id, first.to_category_id],
+        [id(92), null, id(24)],
+        [id(93), id(24), id(23)],
+      ]);
+    });
+
     it("still refuses an internal category of another name beside it", () => {
       const given = two();
       const other = category(26, id(10), "Another", { internal: true });

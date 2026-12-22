@@ -43,7 +43,7 @@ interface Sent {
   readonly amount: Money;
   /** The card it pays, or null when it reaches cash. */
   readonly to: string | null;
-  /** The receiving side's transaction. */
+  /** The receiving side's row. */
   readonly id: string;
 }
 
@@ -140,7 +140,7 @@ export class CardLedger {
     // the Action never lets a split's parent itself be a transfer.
     const parents = new Map(facts.transactions.map((t) => [t.id, t]));
     const legs = [
-      ...facts.transactions.map((t) => ({ ...t, transactionId: t.id })),
+      ...facts.transactions,
       ...facts.subtransactions.flatMap((p) => {
         const parent = parents.get(p.transactionId);
         return parent === undefined
@@ -157,14 +157,14 @@ export class CardLedger {
           amount: leg.amount,
           debt: ZERO,
           offBudget: !onBudget.has(other),
-          id: leg.transactionId,
+          id: leg.id,
         });
       } else if (onBudget.has(other)) {
         // Out of a card to off budget it is a flow under Uncategorized (YR-10, L-34, L-62).
         dayOf(leg.accountId, leg.date).sent.push({
           amount: neg(leg.amount),
           to: cards.has(other) ? other : null,
-          id: leg.transferTransactionId ?? leg.transactionId,
+          id: leg.transferTransactionId ?? leg.id,
         });
       }
     }

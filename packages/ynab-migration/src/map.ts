@@ -201,7 +201,7 @@ export function planToSteps(
   options: MigrationOptions,
   stored: PlanState | null = null,
 ): MigrationStep[] {
-  const { plan, line } = planAsHeld(read.plan, stored);
+  const { plan, line, moves } = planAsHeld(read.plan, stored);
   const known = knownOf(stored);
   const start = stored === null ? [createPlanStep(plan, options)] : [];
   const groups = plan.category_groups ?? [];
@@ -338,7 +338,7 @@ export function planToSteps(
           ...given("performedBy", g.performed_by_user_id),
         }),
       ),
-    ...read.moneyMovements
+    ...moves(read.moneyMovements)
       .filter((m) => !known.movements.has(m.id))
       .map((m) =>
         step(recordMoneyMovement, {
@@ -550,7 +550,7 @@ const pair = (ynabId: string | null | undefined) => (ynabId == null ? null : own
 
 /**
  * YNAB's plan as this app holds it: transaction ids that are UUIDs, undone matches undone and one
- * Credit Card Interest category. `line` gives a row read apart from the plan its category.
+ * Credit Card Interest category, with `line` and `moves` for the rows read apart from the plan.
  */
 export const planAsHeld = (plan: PlanDetail, stored: PlanFacts | null) =>
   withOneInterestCategory(withoutUndoneMatches(withUuidTransactionIds(plan)), stored);
@@ -965,12 +965,17 @@ interface Lined {
  * A YNAB plan with one Credit Card Interest category, as this app holds it: a Fresh Start left
  * the Lab plan two (seen 2026-12-22, register YR-97). The category the stored plan
  * holds stays, else the first by id, as with YNAB's own payees; every line and every month's
- * figures of the others join it. `line` does the same for a row read apart from the plan.
+ * figures of the others join it. `line` does the same for a row read apart from the plan, and
+ * `moves` for its money moves, without those between the categories joined.
  */
 function withOneInterestCategory(
   plan: PlanDetail,
   stored: PlanFacts | null,
-): { readonly plan: PlanDetail; readonly line: <T extends Lined>(row: T) => T } {
+): {
+  readonly plan: PlanDetail;
+  readonly line: <T extends Lined>(row: T) => T;
+  readonly moves: (rows: readonly MoneyMovement[]) => readonly MoneyMovement[];
+} {
   const ids = interestCategoriesOf(plan.categories ?? [])
     .filter((c) => c.name === ynabNames.interest)
     .map((c) => c.id)
@@ -978,9 +983,19 @@ function withOneInterestCategory(
   const held = stored?.categories.find((c) => c.kind === "creditCardInterest")?.id;
   const kept = ids.find((id) => id === held) ?? ids[0];
   const others = new Set(ids.filter((id) => id !== kept));
-  if (kept === undefined || others.size === 0) return { plan, line: (row) => row };
+  if (kept === undefined || others.size === 0)
+    return { plan, line: (row) => row, moves: (rows) => rows };
+  const joined = (id: string) => (others.has(id) ? kept : id);
   const line = <T extends Lined>(row: T): T =>
-    row.category_id != null && others.has(row.category_id) ? { ...row, category_id: kept } : row;
+    row.category_id == null ? row : { ...row, category_id: joined(row.category_id) };
+  const moves = (rows: readonly MoneyMovement[]) =>
+    rows
+      .map((m) => ({
+        ...m,
+        from_category_id: m.from_category_id == null ? null : joined(m.from_category_id),
+        to_category_id: m.to_category_id == null ? null : joined(m.to_category_id),
+      }))
+      .filter((m) => m.from_category_id === null || m.from_category_id !== m.to_category_id);
   const lines = (
     key:
       "transactions" | "subtransactions" | "scheduled_transactions" | "scheduled_subtransactions",
@@ -990,6 +1005,7 @@ function withOneInterestCategory(
   };
   return {
     line,
+    moves,
     plan: {
       ...plan,
       categories: (plan.categories ?? []).filter((c) => !others.has(c.id)),
@@ -1001,9 +1017,9 @@ function withOneInterestCategory(
         ? {}
         : {
             months: plan.months.map((m) => {
-              const joined = m.categories.filter((c) => others.has(c.id) && !c.deleted);
+              const extra = m.categories.filter((c) => others.has(c.id) && !c.deleted);
               const total = (of: "budgeted" | "activity" | "balance", own: number) =>
-                joined.reduce((sum, c) => sum + c[of], own);
+                extra.reduce((sum, c) => sum + c[of], own);
               return {
                 ...m,
                 categories: m.categories

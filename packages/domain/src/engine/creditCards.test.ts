@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { PlanFacts } from "../ontology/objects.ts";
 import { isoDate, yearMonth } from "../time/time.ts";
 import { cardInterestCharges } from "./creditCards.ts";
 import { planFacts, type FactsBuilder } from "./facts-builder.ts";
@@ -931,11 +932,27 @@ describe("payments, transfers and starting debt (H4, YR-5, C-7, C-8)", () => {
       10_000,
       "2026-12-05",
     ).build();
-    for (const f of [facts, sent])
+    // Both payments as parts of one split on the card.
+    const parts = funded()
+      .transaction("B", "2026-12-12", 30_000, null, { id: "payments" })
+      .split("payments", [
+        { amount: 15_000, category: null, transferAccountId: "checking" },
+        { amount: 15_000, category: null, transferAccountId: "tracking" },
+      ])
+      .transaction("checking", "2026-12-12", -15_000, null, { transferAccountId: "B" })
+      .transaction("tracking", "2026-12-12", -15_000, null, { transferAccountId: "B" })
+      .build();
+    const reversed = (f: PlanFacts): PlanFacts => ({
+      ...f,
+      transactions: [...f.transactions].reverse(),
+      subtransactions: [...f.subtransactions].reverse(),
+    });
+    for (const f of [facts, sent, parts])
       expect(
-        monthFigures({ ...f, transactions: [...f.transactions].reverse() }, today).months.map(
-          (m) => [m.readyToAssign, m.categories.get("pay-B")?.activity],
-        ),
+        monthFigures(reversed(f), today).months.map((m) => [
+          m.readyToAssign,
+          m.categories.get("pay-B")?.activity,
+        ]),
       ).toEqual(
         monthFigures(f, today).months.map((m) => [
           m.readyToAssign,

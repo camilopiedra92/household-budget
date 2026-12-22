@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isoDate } from "../time/time.ts";
+import { accountBalances } from "./accountBalances.ts";
 import { planFacts } from "./facts-builder.ts";
 import { monthFigures } from "./monthFigures.ts";
 
@@ -99,5 +100,24 @@ describe("month figures: range and rollover (H1, research R8)", () => {
     const december = monthFigures(facts, isoDate("2026-12-22")).months[0];
     expect(december?.categories.get("a")).toMatchObject({ activity: -4_500, available: -4_500 });
     expect(december?.readyToAssign).toBe(100_010);
+  });
+
+  // Lab L-201, 2026-12-22: YNAB's categories count -1.51 each and its account -3.01.
+  it("counts each part of a split at the step, though they then pass its total (YR-79, L-201)", () => {
+    const facts = planFacts("2026-12")
+      .account("checking", "checking")
+      .categoryNamed("a")
+      .categoryNamed("b")
+      .transaction("checking", "2026-12-22", -3_010, null, { id: "split" })
+      .split("split", [
+        { amount: -1_505, category: "a" },
+        { amount: -1_505, category: "b" },
+      ])
+      .build();
+    const today = isoDate("2026-12-22");
+    const december = monthFigures(facts, today).months[0];
+    const activity = (id: string) => december?.categories.get(id)?.activity;
+    expect([activity("a"), activity("b")]).toEqual([-1_510, -1_510]);
+    expect(accountBalances(facts, today).get("checking")?.total).toBe(-3_010);
   });
 });
