@@ -10,6 +10,7 @@ export function stateOf(facts: PlanFacts, today = "2026-03-12", actor = "person-
     monthNotes: [],
     savedViews: [],
     savedViewCategories: [],
+    savedViewPlaces: [],
     presetViewPlaces: [],
     members: [],
     payeeRenameRules: [],

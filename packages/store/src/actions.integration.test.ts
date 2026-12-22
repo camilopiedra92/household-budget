@@ -1,4 +1,5 @@
 import {
+  addMember,
   accountSections,
   applyAutoAssign,
   assign,
@@ -267,23 +268,26 @@ describe("every Action through the store (T035)", () => {
     const views = [uuid(200), uuid(201)] as const;
     for (const [n, viewId] of views.entries())
       await ok(createSavedView, { viewId, name: `View ${String(n)}`, categoryIds: [food] });
+    const other = uuid(4);
+    await client.query("insert into persons (id, display_name) values ($1, 'Luis')", [other]);
+    await ok(addMember, { personId: other });
     // Each made offline, from the order both saw.
     await ok(moveAccount, { accountId: savings, afterAccountId: null });
-    await ok(moveAccount, { accountId: checking, afterAccountId: null });
+    await ok(moveAccount, { accountId: checking, afterAccountId: null }, plan, other);
     await ok(moveView, { view: views[1], after: null });
-    await ok(moveView, { view: "snoozed", after: null });
+    await ok(moveView, { view: "snoozed", after: null }, plan, other);
     const state = await findPlanState(db, plan, person, () => new Date(movedAt));
     if (state === null) throw new Error("the plan is stored");
     expect(accountSections(state).open.cash).toEqual([checking, savings]);
     expect(viewOrder(state).slice(0, 3)).toEqual(["overspent", "snoozed", views[1]]);
     const { rows } = await client.query(
-      "select action, input from operations where action like 'move%' order by sequence",
+      "select actor, action, input from operations where action like 'move%' order by sequence",
     );
     expect(rows).toEqual([
-      { action: "moveAccount", input: { accountId: savings, afterAccountId: null } },
-      { action: "moveAccount", input: { accountId: checking, afterAccountId: null } },
-      { action: "moveView", input: { view: views[1], after: null } },
-      { action: "moveView", input: { view: "snoozed", after: null } },
+      { actor: person, action: "moveAccount", input: { accountId: savings, afterAccountId: null } },
+      { actor: other, action: "moveAccount", input: { accountId: checking, afterAccountId: null } },
+      { actor: person, action: "moveView", input: { view: views[1], after: null } },
+      { actor: other, action: "moveView", input: { view: "snoozed", after: null } },
     ]);
   });
 

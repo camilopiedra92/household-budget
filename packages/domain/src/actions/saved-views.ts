@@ -89,16 +89,15 @@ export const createSavedView = defineAction<PlanState, z.infer<typeof createInpu
     {
       op: "insert",
       type: "SavedView",
+      row: { id: viewId, planId: state.plan.id, name, nameKey: foldText(name) },
+    },
+    {
+      op: "insert",
+      type: "SavedViewPlace",
       row: {
-        id: viewId,
+        viewId,
         planId: state.plan.id,
-        name,
-        nameKey: foldText(name),
-        sortOrder:
-          Math.max(
-            -1,
-            ...[...state.savedViews, ...state.presetViewPlaces].map((v) => v.sortOrder),
-          ) + 1,
+        sortOrder: Math.max(-1, ...placedViews(state).map((v) => v.sortOrder)) + 1,
       },
     },
     ...holding(state, viewId, categoryIds),
@@ -149,7 +148,7 @@ export const updateSavedView = defineAction<PlanState, z.infer<typeof updateInpu
 
 const deleteInput = z.object({ viewId: f.id().schema });
 
-/** Deletes a view, its categories' rows first as they refer to it (US6-AS3). */
+/** Deletes a view, its categories' rows and its place first as they refer to it (US6-AS3). */
 export const deleteSavedView = defineAction<PlanState, z.infer<typeof deleteInput>>({
   name: "deleteSavedView",
   input: deleteInput,
@@ -157,6 +156,7 @@ export const deleteSavedView = defineAction<PlanState, z.infer<typeof deleteInpu
     checkRef(state.savedViews, input.viewId, state.plan.id, "SavedView"),
   apply: (state, { viewId }) => [
     ...releasing(viewId, held(state, viewId)),
+    { op: "delete", type: "SavedViewPlace", key: { viewId } },
     { op: "delete", type: "SavedView", key: { id: viewId } },
   ],
 });
@@ -197,7 +197,7 @@ export const moveView = defineAction<PlanState, MoveInput>({
     ).flatMap((v, sortOrder): FactChange[] => {
       if (v.sortOrder === sortOrder) return [];
       return v.preset === null
-        ? [{ op: "update", type: "SavedView", row: { id: v.view, sortOrder } }]
+        ? [{ op: "update", type: "SavedViewPlace", row: { viewId: v.view, sortOrder } }]
         : [
             {
               op: "update",

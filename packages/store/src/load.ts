@@ -324,6 +324,7 @@ async function readContents(tx: Database | Transaction, planId: string): Promise
       "SavedViewCategory",
       await rowsOf(tx, "SavedViewCategory", planId),
     ),
+    savedViewPlaces: parseRows("SavedViewPlace", await rowsOf(tx, "SavedViewPlace", planId)),
     presetViewPlaces: parseRows("PresetViewPlace", await rowsOf(tx, "PresetViewPlace", planId)),
     members: parseRows("PlanMember", await rowsOf(tx, "PlanMember", planId)),
     payeeRenameRules: parseRows("PayeeRenameRule", await rowsOf(tx, "PayeeRenameRule", planId)),

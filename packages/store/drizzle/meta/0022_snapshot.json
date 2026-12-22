@@ -1,5 +1,5 @@
 {
-  "id": "6c76cdb3-5053-4ba5-9493-702b889f62f0",
+  "id": "9c9b2c9a-bc9f-435f-afee-0d40e574dfa6",
   "prevId": "4435af8e-343c-4770-b55c-9e9d4f9588f3",
   "version": "7",
   "dialect": "postgresql",
@@ -1832,6 +1832,71 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.saved_view_places": {
+      "name": "saved_view_places",
+      "schema": "",
+      "columns": {
+        "view_id": {
+          "name": "view_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "saved_view_places_view_id_fkey": {
+          "name": "saved_view_places_view_id_fkey",
+          "tableFrom": "saved_view_places",
+          "tableTo": "saved_views",
+          "columnsFrom": [
+            "view_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "saved_view_places_plan_id_fkey": {
+          "name": "saved_view_places_plan_id_fkey",
+          "tableFrom": "saved_view_places",
+          "tableTo": "plans",
+          "columnsFrom": [
+            "plan_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "saved_view_places_pkey": {
+          "name": "saved_view_places_pkey",
+          "columns": [
+            "view_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.saved_views": {
       "name": "saved_views",
       "schema": "",
@@ -1857,12 +1922,6 @@
         "name_key": {
           "name": "name_key",
           "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
           "primaryKey": false,
           "notNull": true
         }

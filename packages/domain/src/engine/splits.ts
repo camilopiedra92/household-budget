@@ -7,7 +7,8 @@ import { rational, roundHalfUpToStep } from "../money/rounding.ts";
  * towards the greater amount, and the first takes what is left, even from 0 (feature 004, FR-021,
  * research R10; register YR-96, Lab L-144;
  * https://support.ynab.com/en_us/split-transactions-a-guide-SJLEKwY0q). Parts that sum to 0
- * without all being 0 give no proportion: the first takes it all.
+ * without all being 0 give no proportion: the first takes it all. Exact, so a tie YNAB's float misses
+ * by a hair can fall one step apart from it: kept ours (YR-96).
  */
 export function distributeSplit(
   total: Money,

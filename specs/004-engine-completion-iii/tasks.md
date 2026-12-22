@@ -59,7 +59,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 
 **Independent Test**: pair, pay, unpair, re-pair and close loans in a synthetic plan and compare with the Lab.
 
-- [x] T003 [US1] Widen the unique rule of data-model.md `Category.linkedAccountId` in `packages/domain/src/ontology/objects.ts`, with migration 0022's content as this story's SQL migration in `packages/store/drizzle/`
+- [x] T003 [US1] Widen the unique rule of data-model.md `Category.linkedAccountId` in `packages/domain/src/ontology/objects.ts`, with migration 0018's content as this story's SQL migration in `packages/store/drizzle/`
       Cases (`store/schema.test.ts`, `store/migrations.test.ts`): a second live standard category on one loan is refused by the store; a deleted one is not counted; the upgrade stops with its message on a plan that has two; a card still has one payment category; a loan already closed and paired stays paired
 - [x] T004 [US1] Move `pairLoanCategory` to `packages/domain/src/actions/loan-pairing.ts`, add `from` and `unpairLoanCategory`, and pair from the loan in `replaceWithLoanAccount`
       Cases (`domain/actions/loan-pairing.test.ts`): US1-AS5 and US1-AS6 both ways (L-138), snoozes included; unpairing a loan not paired, a card; from `category` refused for a new category, one with no target and one with a target of another kind (L-152); a closed loan unpaired; undo of an unpairing after the loan was paired elsewhere refused; SC-004 round trips
@@ -141,14 +141,14 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 
 - [x] T023 [US6] Move the underfunded and overfunded rules out of `packages/domain/src/engine/autoAssign.ts` into `packages/domain/src/engine/funding.ts`, and add `presetViews` in `packages/domain/src/engine/views.ts`
       Cases (`domain/engine/views.test.ts`): US6-AS1 for each preset; US6-AS2; a card's whole uncovered debt against auto-assign's remaining one (R7, L-151); Uncategorized in Overspent and Money Available only; an upcoming transaction; `autoAssign.test.ts` stays green untouched
-- [x] T024 [US6] Add data-model.md `SavedView.name`, `SavedView.nameKey`, `SavedView.sortOrder`, `SavedViewCategory.viewId`, `SavedViewCategory.categoryId`, `PresetViewPlace.preset` and `PresetViewPlace.sortOrder` to `packages/domain/src/ontology/objects.ts` with their SQL migration; `createSavedView`, `updateSavedView`, `deleteSavedView` in `packages/domain/src/actions/saved-views.ts`; the four places in `createPlan`
+- [x] T024 [US6] Add data-model.md `SavedView.name`, `SavedView.nameKey`, `SavedViewPlace.sortOrder`, `SavedViewCategory.viewId`, `SavedViewCategory.categoryId`, `PresetViewPlace.preset` and `PresetViewPlace.sortOrder` to `packages/domain/src/ontology/objects.ts` with their SQL migration; `createSavedView`, `updateSavedView`, `deleteSavedView` in `packages/domain/src/actions/saved-views.ts`; the four places in `createPlan`
       Cases (`domain/actions/saved-views.test.ts`, `store/migrations.test.ts`): US6-AS3 to AS5; names of 50 and 51 characters, trimmed; "All" and each preset refused; a repeated, internal or deleted category refused; renamed to a taken name refused, to its own in another case kept; EC: a category in two views; SC-004 round trips of each Action; an empty view kept; undo of a deletion with 12 others brings it back, and with its name taken is refused; the upgrade gives each plan four places
 - [x] T025 [US6] Add `moveView` in `packages/domain/src/actions/saved-views.ts`, and `viewOrder` and `savedViewCategories` in `packages/domain/src/engine/views.ts`
       Cases (`domain/actions/saved-views.test.ts`, `domain/engine/views.test.ts`): US6-AS6; US6-AS2 for a saved view; ties; All, Overspent and itself refused; SC-004 round trip; EC: two offline edits of the order, and of one view, applied in turn, the later winning
       Cases (`store/actions.integration.test.ts`): EC: both edits of the order in the log, for accounts and for views
 - [x] T026 [US6] Remove a deleted category from its views in `packages/domain/src/actions/categories.ts` and `packages/domain/src/actions/accounts.ts`, and carry views and preset places in `freshStart` in `packages/domain/src/actions/plan.ts`
       Cases (`domain/actions/categories.test.ts`, `accounts.test.ts`, `plan.test.ts`): US6-AS7 by a person and by a migration; a card deleted whose payment category is in a view; undo of each; undo refused once the view is gone (R7); FR-020 with the new plan's categories and the shared order of saved and preset views kept, and an id missing for a view refused
-- [ ] T027 [US6] Close US6 with review
+- [x] T027 [US6] Close US6 with review
 
 **Parallel example**: none inside the story.
 
@@ -162,7 +162,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
       Cases (`domain/engine/splits.test.ts`): US7-AS1 to AS3; EC: parts of −10 and +10; a first part of 0 with a remainder (L-144); mixed signs; one part; no parts; a currency with no decimals; property SC-003, up to 100 parts
 - [x] T029 [US7] Add `cardInterestCharges` in `packages/domain/src/engine/creditCards.ts`
       Cases (`domain/engine/creditCards.test.ts`): US7-AS4; another month and another card left out; a card with none is 0
-- [ ] T030 [US7] Close US7 with review
+- [x] T030 [US7] Close US7 with review
 
 **Parallel example**: none inside the story.
 

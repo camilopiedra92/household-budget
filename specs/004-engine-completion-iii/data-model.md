@@ -18,15 +18,16 @@ Declared once in `packages/domain/src/ontology/objects.ts`; tables, checks and k
 | ----------------- | ----------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | AccountPlace      | `accountId` → Account, `planId`, `sortOrder`, `starOrder` or none                   | `accountId`            | One per account. `starOrder` only on an open cash or credit account. Ties fall to the account id (R6)                     |
 | PlanDeletion      | `planId`, `deletedAt`                                                               | `planId`               | While it exists only `restorePlan` runs (R8)                                                                              |
-| SavedView         | `id`, `planId`, `name`, `nameKey`, `sortOrder`                                      | `id`                   | Name trimmed, 1 to 50 characters; `nameKey` unique in the plan and not a preset's or "All"; at most 12 when creating (R7) |
+| SavedView         | `id`, `planId`, `name`, `nameKey`                                                   | `id`                   | Name trimmed, 1 to 50 characters; `nameKey` unique in the plan and not a preset's or "All"; at most 12 when creating (R7) |
 | SavedViewCategory | `viewId` → SavedView, `categoryId` → Category, `planId`                             | `viewId`, `categoryId` | Standard or card payment categories, not deleted. Hidden ones may be held                                                 |
-| PresetViewPlace   | `planId`, `preset`: underfunded, overfunded, moneyAvailable or snoozed; `sortOrder` | `planId`, `preset`     | Always four rows per plan. Shares one order with SavedView; ties fall to the preset name or view id, presets first        |
+| SavedViewPlace    | `viewId` → SavedView, `planId`, `sortOrder`                                         | `viewId`               | One per saved view, last when created (R7)                                                                                |
+| PresetViewPlace   | `planId`, `preset`: underfunded, overfunded, moneyAvailable or snoozed; `sortOrder` | `planId`, `preset`     | Always four rows per plan. Shares one order with SavedViewPlace; ties fall to the preset name or view id, presets first   |
 
 Sections, derived from the account's type and never stored: cash (checking, savings, cash), credit (credit
 card, line of credit), loans, tracking.
 
 Rows are deleted before what they refer to: AccountPlace before its Account, SavedViewCategory before its
-Category or SavedView.
+Category or SavedView, SavedViewPlace before its SavedView.
 
 ## States
 
@@ -40,8 +41,8 @@ Category or SavedView.
 
 | Migration | Existing rows                                                                                                                                                | Operation log                                                                |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| 0018      | An AccountPlace for each account, by section, name, id; no stars                                                                                             | An AccountPlace added beside each recorded insert and deletion of an Account |
+| 0018      | The unique index on `linked_account_id` rebuilt with the wider rule, after checking no loan has two live categories. Loans already closed and paired stay so | Unchanged                                                                    |
 | 0019      | `expected_incomes`: each plan's latest month kept, `month` dropped, new key                                                                                  | `month` removed from the kept month's rows only                              |
 | 0020      | `plan_deletions`, empty                                                                                                                                      | Unchanged                                                                    |
-| 0021      | The view tables; four PresetViewPlace rows for each plan                                                                                                     | Unchanged                                                                    |
-| 0022      | The unique index on `linked_account_id` rebuilt with the wider rule, after checking no loan has two live categories. Loans already closed and paired stay so | Unchanged                                                                    |
+| 0021      | An AccountPlace for each account, by section, name, id; no stars                                                                                             | An AccountPlace added beside each recorded insert and deletion of an Account |
+| 0022      | The view tables; four PresetViewPlace rows for each plan                                                                                                     | Unchanged                                                                    |

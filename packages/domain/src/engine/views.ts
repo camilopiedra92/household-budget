@@ -63,7 +63,7 @@ export interface PlacedView {
 export function placedViews(state: PlanState): PlacedView[] {
   const placed: PlacedView[] = [
     ...state.presetViewPlaces.map(({ preset, sortOrder }) => ({ view: preset, preset, sortOrder })),
-    ...state.savedViews.map(({ id, sortOrder }) => ({ view: id, preset: null, sortOrder })),
+    ...state.savedViewPlaces.map((p) => ({ view: p.viewId, preset: null, sortOrder: p.sortOrder })),
   ];
   return placed.sort(
     (a, b) =>

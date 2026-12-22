@@ -344,8 +344,6 @@ export const objectTypes = {
       name: f.text(),
       /** The name as names are compared (`foldText`), so an undo cannot make two alike (R7). */
       nameKey: f.text(),
-      /** One order with PresetViewPlace; a tie falls to the presets, then to the lower id. */
-      sortOrder: f.int(),
     },
     { unique: [{ fields: ["planId", "nameKey"] }] },
   ),
@@ -353,6 +351,15 @@ export const objectTypes = {
     "SavedViewCategory",
     { viewId: f.ref("SavedView"), categoryId: f.ref("Category"), planId: f.ref("Plan") },
     { key: ["viewId", "categoryId"] },
+  ),
+  /**
+   * A saved view's place, in one order with PresetViewPlace: a tie falls to the presets, then to
+   * the lower id. Apart from its view, so that a move never stops the undo of a rename (R7).
+   */
+  SavedViewPlace: objectType(
+    "SavedViewPlace",
+    { viewId: f.ref("SavedView"), planId: f.ref("Plan"), sortOrder: f.int() },
+    { key: ["viewId"] },
   ),
   /** Where the plan lists each preset view that can move: All and Overspent stay first (L-150). */
   PresetViewPlace: objectType(
@@ -679,9 +686,10 @@ export interface PlanState extends PlanFacts {
   readonly moneyMovements: readonly RowOf<"MoneyMovement">[];
   readonly moneyMovementGroups: readonly RowOf<"MoneyMovementGroup">[];
   readonly monthNotes: readonly RowOf<"MonthNote">[];
-  /** The views the members saved, their categories, and the movable presets' places (feature 004). */
+  /** The views the members saved, their categories and places, and the presets' (feature 004). */
   readonly savedViews: readonly RowOf<"SavedView">[];
   readonly savedViewCategories: readonly RowOf<"SavedViewCategory">[];
+  readonly savedViewPlaces: readonly RowOf<"SavedViewPlace">[];
   readonly presetViewPlaces: readonly RowOf<"PresetViewPlace">[];
   /** Where a migrated plan came from, or null for a plan never migrated (data-model MigrationSource). */
   readonly migrationSource: RowOf<"MigrationSource"> | null;

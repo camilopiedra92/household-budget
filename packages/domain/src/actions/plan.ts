@@ -543,6 +543,9 @@ export const freshStart = defineAction<PlanState, FreshStartInput>({
       ...state.savedViews
         .map((v) => ({ ...v, id: to(v.id), planId }))
         .map((row): FactChange => ({ op: "insert", type: "SavedView", row })),
+      ...state.savedViewPlaces
+        .map((p) => ({ ...p, viewId: to(p.viewId), planId }))
+        .map((row): FactChange => ({ op: "insert", type: "SavedViewPlace", row })),
       ...state.savedViewCategories
         .map((c) => ({ viewId: to(c.viewId), categoryId: to(c.categoryId), planId }))
         .map((row): FactChange => ({ op: "insert", type: "SavedViewCategory", row })),

@@ -100,7 +100,9 @@ Evidence is cited by register row (`docs/ynab-reference.md`, YR-87 to YR-97) and
 ## R7. Views
 
 - **Decision**:
-  - `SavedView` {id, planId, name, nameKey, sortOrder} and `SavedViewCategory` {viewId, categoryId, planId}.
+  - `SavedView` {id, planId, name, nameKey}, `SavedViewCategory` {viewId, categoryId, planId} and
+    `SavedViewPlace` {viewId, planId, sortOrder}, one per view: apart from the view for R6's reason, that a
+    move must not stop the undo of another member's rename.
   - `PresetViewPlace` {planId, preset, sortOrder} for the four presets that can move, written by
     `createPlan` and Fresh Start, and by the upgrade for existing plans. Overspent and All are fixed and have
     no row.
@@ -159,7 +161,8 @@ Evidence is cited by register row (`docs/ynab-reference.md`, YR-87 to YR-97) and
 - **Decision**: a pure Function, `distributeSplit(total, parts, step)`: each part gains
   `roundHalfUpToStep(difference × part ÷ sum)`, or `difference ÷ count` when every part is 0; what is left
   goes to the first part. Exact rationals throughout.
-- **Rationale**: YR-96 (L-144). The client rounds with `Math.round`, which `roundHalfUpToStep` already names.
+- **Rationale**: YR-96 (L-144). The client rounds with `Math.round`, which `roundHalfUpToStep` already names;
+  its float can miss an exact tie by a hair, a one-step difference kept ours (YR-96).
 - **Alternatives considered**: `allocate` (largest remainder): fairer by at most one step, and not YNAB's
   answer. An Action: the app writes the parts through the transaction's own Action.
 

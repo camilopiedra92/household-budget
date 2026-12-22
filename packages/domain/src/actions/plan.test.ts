@@ -381,8 +381,10 @@ describe("freshStart (US7, R11, YR-76, L-116)", () => {
         planId: uuid(4999),
         name: "Bills",
         nameKey: "bills",
-        sortOrder: 1,
       },
+    ]);
+    expect(inserted(changes, "SavedViewPlace")).toEqual([
+      { viewId: freshId(state, uuid(270)), planId: uuid(4999), sortOrder: 1 },
     ]);
     expect(inserted(changes, "SavedViewCategory")).toEqual(
       [food, uuid(210)].map((id) => ({

@@ -66,13 +66,13 @@ describe("saved views (feature 004, US6, FR-018; register YR-94, L-150)", () => 
   it("saves a view last in the one order, renames it, and deletes it (US6-AS3)", () => {
     const one = saved(plan(), 10, "  Bills ", [food, card]);
     expect(one.savedViews).toEqual([
-      { id: uuid(10), planId: "plan", name: "Bills", nameKey: "bills", sortOrder: 4 },
+      { id: uuid(10), planId: "plan", name: "Bills", nameKey: "bills" },
     ]);
     expect(held(one, 10)).toEqual([food, card].sort());
     const two = saved(one, 11, "Fun", [food]);
-    expect(two.savedViews.map((v) => v.sortOrder)).toEqual([4, 5]);
+    expect(two.savedViewPlaces.map((v) => v.sortOrder)).toEqual([4, 5]);
     const renamed = step(two, updateSavedView, { viewId: uuid(10), name: "Fixed" });
-    expect(renamed.savedViews[0]).toMatchObject({ name: "Fixed", nameKey: "fixed", sortOrder: 4 });
+    expect(renamed.savedViews[0]).toMatchObject({ name: "Fixed", nameKey: "fixed" });
     expect(held(renamed, 10)).toEqual(held(two, 10));
     const deleted = step(renamed, deleteSavedView, { viewId: uuid(10) });
     expect(deleted.savedViews.map((v) => v.id)).toEqual([uuid(11)]);
@@ -97,7 +97,7 @@ describe("saved views (feature 004, US6, FR-018; register YR-94, L-150)", () => 
   it("refuses a 13th view, and nothing else, once 12 are saved (US6-AS4)", () => {
     const full = withViews(12);
     const more = { viewId: uuid(200), name: "More", categoryIds: [] };
-    expect(code(withViews(11), createSavedView, more)).toBe(1);
+    expect(code(withViews(11), createSavedView, more)).toBe(2);
     expect(code(full, createSavedView, more)).toBe("view.limit");
     expect(code(full, updateSavedView, { viewId: uuid(100), name: "More" })).toBe(1);
   });
@@ -122,7 +122,7 @@ describe("saved views (feature 004, US6, FR-018; register YR-94, L-150)", () => 
       expect(code(one, updateSavedView, { viewId: uuid(11), name })).toBe(refusal);
     }
     const long = ` ${"x".repeat(50)} `;
-    expect(code(one, createSavedView, { viewId: uuid(12), name: long, categoryIds: [] })).toBe(1);
+    expect(code(one, createSavedView, { viewId: uuid(12), name: long, categoryIds: [] })).toBe(2);
     // Its own name in another case is not taken; as it is already, nothing to write.
     expect(
       step(one, updateSavedView, { viewId: uuid(10), name: "BILLS" }).savedViews[0]?.name,
@@ -214,7 +214,7 @@ describe("the order of views (feature 004, US6-AS6, FR-018; L-150)", () => {
   it("gives a tie to the presets, by name, then to the lower id", () => {
     const tied = {
       ...two(),
-      savedViews: [...two().savedViews].reverse().map((v) => ({ ...v, sortOrder: 0 })),
+      savedViewPlaces: [...two().savedViewPlaces].reverse().map((v) => ({ ...v, sortOrder: 0 })),
       presetViewPlaces: plan().presetViewPlaces.map((p) => ({ ...p, sortOrder: 0 })),
     };
     const order = ["overspent", ...[...presets].sort(), uuid(10), uuid(11)];
@@ -222,7 +222,7 @@ describe("the order of views (feature 004, US6-AS6, FR-018; L-150)", () => {
     // Moving from a tie numbers it.
     const moved = moving(tied, uuid(11), uuid(10));
     expect(viewOrder(moved)).toEqual(order);
-    expect(moved.savedViews.map((v) => v.sortOrder).sort()).toEqual([4, 5]);
+    expect(moved.savedViewPlaces.map((v) => v.sortOrder).sort()).toEqual([4, 5]);
   });
 
   it("takes two offline edits in turn, the later winning where they meet (EC)", () => {
@@ -306,6 +306,17 @@ describe("a category that leaves its views (feature 004, US6-AS7, research R7)",
     if (!undone.ok) throw new Error(undone.error.message);
     expect(held(applyChanges(after, undone.changes), 10)).toEqual([rent, uuid(32)].sort());
   });
+});
+
+it("undoes a view's rename after another member moved it (T027, as R6 for accounts)", () => {
+  const one = saved(plan(), 10, "Bills", [food]);
+  const { after, history } = recorded(one, updateSavedView, { viewId: uuid(10), name: "Fixed" });
+  const moved = step({ ...after, actor: "person-2" }, moveView, { view: uuid(10), after: null });
+  const undone = undo({ ...moved, actor: one.actor }, history);
+  if (!undone.ok) throw new Error(undone.error.message);
+  const back = applyChanges(moved, undone.changes);
+  expect(back.savedViews.map((v) => v.name)).toEqual(["Bills"]);
+  expect(viewOrder(back)[1]).toBe(uuid(10));
 });
 
 describe("undoing a view's deletion (research R7)", () => {

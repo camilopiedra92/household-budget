@@ -12,13 +12,13 @@ describe("sharing out a split's difference (feature 004, US7, FR-021; register Y
     ["equally when all are 0 (US7-AS2)", -100_000, [0, 0, 0], [-33_340, -33_330, -33_330]],
     ["leaving a part at 0 beside others (US7-AS3)", -80_000, [-50_000, 0], [-80_000, 0]],
     ["to the first when they sum to 0 (EC)", -5_000, [-10_000, 10_000], [-15_000, 10_000]],
-    // -10.005 each rounds towards the greater amount, and the first takes the cent left.
     [
       "the remainder to a first part at 0, for an inflow",
       40_010,
       [0, 10_000, 10_000],
       [-10, 20_010, 20_010],
     ],
+    // -10.005 each rounds towards the greater amount, and the first takes the cent left.
     [
       "the remainder to a first part at 0, as Lab L-144 showed",
       -40_010,

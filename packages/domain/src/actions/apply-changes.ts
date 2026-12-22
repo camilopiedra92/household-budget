@@ -23,6 +23,7 @@ const collections = {
   MonthNote: "monthNotes",
   SavedView: "savedViews",
   SavedViewCategory: "savedViewCategories",
+  SavedViewPlace: "savedViewPlaces",
   PresetViewPlace: "presetViewPlaces",
   PlanMember: "members",
   PayeeRenameRule: "payeeRenameRules",
