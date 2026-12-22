@@ -265,6 +265,8 @@ export async function reconcileCommand(
   io: { readonly reader: YnabReader; readonly db: Database; readonly clock: () => Date },
 ): Promise<CommandResult> {
   try {
+    // First, as it says so of a plan its owner deleted, whatever YNAB holds now.
+    const migratedAt = await migratedKnowledge(io.db, input.ynabPlanId);
     const files = await readExport(input.exportDir);
     const [{ plan, serverKnowledge }, history] = await Promise.all([
       io.reader.plan(input.ynabPlanId),
@@ -277,7 +279,6 @@ export async function reconcileCommand(
         stdout: "",
         stderr: `YNAB changed since the export (server knowledge ${String(files.knowledge)}, now ${String(moved)}): export the plan again and rerun ynab-snapshot`,
       };
-    const migratedAt = await migratedKnowledge(io.db, input.ynabPlanId);
     if (migratedAt === null)
       return failed(1, `plan ${input.ynabPlanId} is not migrated: run pnpm migrate first`);
     // The facts must be YNAB's at the export, or a difference may only be a later edit.

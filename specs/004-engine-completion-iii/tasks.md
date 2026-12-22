@@ -113,7 +113,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 - [x] T017 [US4] Add `transferPlanOwnership` in `packages/domain/src/actions/plan.ts` (data-model.md `Plan.ownerId`)
       Cases (`domain/actions/plan-lifecycle.test.ts`): US4-AS4 with each owner-only Action tried by both; US4-AS5; to the present owner refused; not undone
       Cases (`migration/cli.test.ts`): a later migration run keeps the new owner
-- [ ] T018 [US4] Close US4 with review
+- [x] T018 [US4] Close US4 with review
 
 **Parallel example**: none inside the story.
 

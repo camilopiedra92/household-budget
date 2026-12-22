@@ -12,6 +12,7 @@ import {
   recordTransaction,
   removeMember,
   restorePlan,
+  undoOperation,
   type Action,
   type PlanState,
 } from "@ynab-v2/domain";
@@ -21,9 +22,11 @@ import { freshDatabase } from "./testing.ts";
 import {
   findPlanState,
   loadPlanFacts,
+  migratedKnowledge,
   PlanDeleted,
   planStateLoader,
   readPlanState,
+  undoStateLoader,
 } from "./load.ts";
 
 /** Synthetic ids only (constitution VII). */
@@ -285,7 +288,9 @@ describe("a deleted plan through the store (feature 004, US4, FR-011, research R
     await expect(findPlanState(database.db, planId, ana, () => new Date(now))).rejects.toThrow(
       PlanDeleted,
     );
+    await expect(migratedKnowledge(database.db, planId)).rejects.toThrow(PlanDeleted);
     await ok(restorePlan, planId, {});
+    expect(await migratedKnowledge(database.db, planId)).toBeNull();
     expect(await readPlanState(database.db, planId)).toEqual(before);
   });
 
@@ -297,6 +302,20 @@ describe("a deleted plan through the store (feature 004, US4, FR-011, research R
     });
     expect(first.ok).toBe(true);
     expect(await applyAction(database.db, recordTransaction, load, entry)).toEqual(first);
+  });
+
+  it("refuses an undo before reading its input, whatever that holds (T018)", async () => {
+    const { database, home } = await deleted();
+    const undoLoader = undoStateLoader(() => new Date(now));
+    for (const input of [null, { target: "nope", at }, { target: uuid(1), at }]) {
+      const result = await applyAction(database.db, undoOperation, undoLoader, {
+        operationId: uuid(++op),
+        planId: home.planId,
+        actor: ana,
+        input,
+      });
+      expect(result).toMatchObject({ ok: false, error: { code: "plan.deleted" } });
+    }
   });
 
   it("refuses the steps a batch takes after deleting it, applying none", async () => {

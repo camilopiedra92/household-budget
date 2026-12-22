@@ -1,5 +1,6 @@
 import {
   applyChanges,
+  f,
   objectTypes,
   type FactChange,
   type PlanContents,
@@ -69,8 +70,8 @@ async function deletionOf(db: Database | Transaction, planId: string) {
 }
 
 /**
- * Loads every fact of one plan, and nothing of any other plan (FR-004). Like every reader this
- * package exports, it throws `PlanDeleted` for a plan its owner deleted.
+ * Loads every fact of one plan, and nothing of any other plan (FR-004). It throws `PlanDeleted` for
+ * a plan its owner deleted, as every reader here does but the Action loaders (R8).
  */
 export async function loadPlanFacts(
   db: Database | Transaction,
@@ -182,8 +183,11 @@ export function undoStateLoader(clock: () => Date): StateLoader<UndoState> {
   const planState = planStateLoader(clock);
   return async (tx: Transaction, envelope: Envelope): Promise<UndoState> => {
     const state = await planState(tx, envelope);
-    const { target } = envelope.input as { target?: unknown };
-    if (typeof target !== "string") return { ...state, history: [] };
+    // Read before runAction refuses a deleted plan or a bad input: a target that is no id, or
+    // none, names no operation.
+    const named = f.id().schema.safeParse((envelope.input as { target?: unknown } | null)?.target);
+    if (!named.success) return { ...state, history: [] };
+    const target = named.data;
     const found = new Map<string, StoredOperation>();
     const read = async (where: ReturnType<typeof or>) => {
       const rows = (await tx
@@ -304,7 +308,7 @@ export async function readPlanState(
   return contents;
 }
 
-/** A plan's contents, a deleted one's too: for the Action loader alone, whose gate needs it (R8). */
+/** A plan's contents, a deleted one's too, as the Action loader's gate needs them (R8). */
 async function readContents(tx: Database | Transaction, planId: string): Promise<PlanContents> {
   const facts = await readFacts(tx, planId);
   return {
@@ -360,6 +364,7 @@ export async function personExists(db: Database, personId: string): Promise<bool
 
 /** The server knowledge a migrated plan was last brought to, or null when it was never migrated. */
 export async function migratedKnowledge(db: Database, planId: string): Promise<number | null> {
+  if ((await deletionOf(db, planId)) !== null) throw new PlanDeleted(planId);
   const [source] = parseRows("MigrationSource", await rowsOf(db, "MigrationSource", planId));
   return source?.serverKnowledge ?? null;
 }

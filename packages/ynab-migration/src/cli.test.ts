@@ -343,13 +343,21 @@ describe("a plan its owner deleted or handed over since (feature 004, US4, R8, R
     const refused = { code: 1, stdout: "", stderr: expect.stringContaining("deleted") as string };
     expect(await run({})).toEqual(refused);
     expect(await query("select id from operations")).toEqual(operations);
-    const exportDir = await exportFolder(7);
-    expect(
-      await reconcileCommand(
-        { ynabPlanId: planId, exportDir },
-        { reader: ynab.reader, db, clock: () => now },
-      ),
-    ).toEqual(refused);
+    // Whether the export, the last run and YNAB agree or not: the deletion is said first (T018).
+    for (const [exported, current] of [
+      [7, 7],
+      [8, 8],
+      [6, 7],
+    ] as const) {
+      ynab.state.knowledge = current;
+      const exportDir = await exportFolder(exported);
+      expect(
+        await reconcileCommand(
+          { ynabPlanId: planId, exportDir },
+          { reader: ynab.reader, db, clock: () => now },
+        ),
+      ).toEqual(refused);
+    }
   });
 
   it("keeps its new owner through a later run", async () => {
