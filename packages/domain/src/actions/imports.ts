@@ -4,7 +4,7 @@ import { assignImportIds } from "../import/importIds.ts";
 import { f } from "../ontology/fields.ts";
 import { flagColors, notImported, type PlanState, type RowOf } from "../ontology/objects.ts";
 import { addDays, type IsoDate } from "../time/time.ts";
-import { defineAction, runAction, type FactChange } from "./define.ts";
+import { defineAction, plannedAction, runAction, type FactChange } from "./define.ts";
 import { matchCandidates } from "../engine/matching.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { defaultCategoryOf, withDefaultUpkeep } from "./payee-defaults.ts";
@@ -258,6 +258,7 @@ function planImport(state: PlanState, input: ImportInput): Planned | ActionError
     state.blockedImportIds.filter((b) => b.accountId === input.accountId).map((b) => b.importId),
   );
   const earliest = earliestFileDate(state, input);
+  const present = importIdsIn(state, input.accountId);
   let now = state;
   const changes: FactChange[] = [];
   const outcomes: RowOutcome[] = [];
@@ -278,11 +279,12 @@ function planImport(state: PlanState, input: ImportInput): Planned | ActionError
     const importId = file ? (idOf.get(row) ?? "") : (row.importId ?? "");
     // An id on a transaction of the account, or blocked there by a rejection or deletion, is never
     // created again (FR-002, R3).
-    const present = importIdsIn(now, input.accountId).has(importId);
-    if (present || blocked.has(importId)) {
-      outcomes.push(present ? "duplicate" : "blocked");
+    if (present.has(importId) || blocked.has(importId)) {
+      outcomes.push(present.has(importId) ? "duplicate" : "blocked");
       continue;
     }
+    // Created or matched, the row leaves its id on a transaction or its partner.
+    present.add(importId);
     const arrival: Arrival = {
       row,
       file,
@@ -337,17 +339,12 @@ function planImport(state: PlanState, input: ImportInput): Planned | ActionError
   return { changes, outcomes };
 }
 
-export const importTransactions = defineAction<PlanState, ImportInput>({
+export const importTransactions = plannedAction<PlanState, ImportInput>({
   name: "importTransactions",
   input: importInput,
-  preconditions: (state, input) => {
+  plan: (state, input) => {
     const planned = planImport(state, input);
-    return "code" in planned ? planned : null;
-  },
-  apply: (state, input) => {
-    const planned = planImport(state, input);
-    if ("code" in planned) throw new Error(planned.message);
-    return planned.changes;
+    return "code" in planned ? planned : planned.changes;
   },
 });
 

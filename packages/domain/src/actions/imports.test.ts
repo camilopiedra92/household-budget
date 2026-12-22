@@ -166,6 +166,27 @@ describe("importTransactions", () => {
     expect(imported(blocked, again).transactions.map((t) => t.id)).toEqual([uuid(100), uuid(101)]);
   });
 
+  it("creates nothing for an id an earlier row of the same import brought, created or matched (FR-002)", () => {
+    const entered = stateOf(
+      planFacts("2026-11")
+        .account(checking, "checking")
+        .transaction(checking, "2026-12-10", -5_000, null, { id: uuid(50) })
+        .build(),
+      "2026-12-21",
+    );
+    const after = imported(
+      entered,
+      input([
+        { importId: "bank-1" },
+        { importId: "bank-1" },
+        { importId: "bank-2", amount: -5_000 },
+        { importId: "bank-2", amount: -5_000 },
+      ]),
+    );
+    expect(after.transactions.map((t) => t.id)).toEqual([uuid(50), uuid(100)]);
+    expect(after.matchedPartners.map((p) => p.id)).toEqual([uuid(102)]);
+  });
+
   it("files a row under its own category, else the payee's latest entered one, and counts it unapproved (US1-AS5, FR-003)", () => {
     const facts = planFacts("2026-11")
       .account(checking, "checking")

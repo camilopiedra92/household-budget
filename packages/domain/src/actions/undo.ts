@@ -4,7 +4,7 @@ import { objectTypes, type ObjectTypeName, type PlanState } from "../ontology/ob
 import { isMigration } from "./actor.ts";
 import { applyChanges, rowAt, rowIndex, rowsOf } from "./apply-changes.ts";
 import { autoAssignGroupOf, undoAutoAssign } from "./auto-assign.ts";
-import { defineAction, runAction, type FactChange } from "./define.ts";
+import { plannedAction, runAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 
 /** A fact change as the store applied it, with the prior row of anything updated or deleted. */
@@ -200,7 +200,7 @@ function viewsHold(after: PlanState): boolean {
   return after.savedViewCategories.every((c) => !deleted.has(c.categoryId));
 }
 
-type Reversal = { readonly changes: readonly FactChange[] } | ActionError;
+type Reversal = readonly FactChange[] | ActionError;
 
 /**
  * Takes back the given operations (research R10). An auto-assign goes back through
@@ -223,7 +223,7 @@ function reverse(state: UndoState, ops: readonly RecordedOperation[], input: Und
       createdAt: input.at,
     });
     if (!result.ok) return result.error.code === "autoAssign.changed" ? changed : result.error;
-    return { changes: result.changes };
+    return result.changes;
   }
   const atNow = rowIndex(state);
   for (const { type, key, row } of leftBehind(ops).values()) {
@@ -238,7 +238,7 @@ function reverse(state: UndoState, ops: readonly RecordedOperation[], input: Und
     uniqueHolds(after, inverse) &&
     starsHold(after) &&
     viewsHold(after)
-    ? { changes: inverse }
+    ? inverse
     : changed;
 }
 
@@ -272,18 +272,7 @@ function planRedo(state: UndoState, input: UndoInput): Reversal {
   return reverse(state, [undo], input);
 }
 
-const asAction = (plan: (state: UndoState, input: UndoInput) => Reversal) => ({
-  preconditions: (state: UndoState, input: UndoInput) => {
-    const planned = plan(state, input);
-    return "code" in planned ? planned : null;
-  },
-  apply: (state: UndoState, input: UndoInput) => {
-    const planned = plan(state, input);
-    if ("code" in planned) throw new Error(planned.message);
-    return planned.changes;
-  },
-  undoes: (input: UndoInput) => input.target,
-});
+const undoes = (input: UndoInput) => input.target;
 
 /**
  * Undoes a step a member took, an operation or a bulk step's group, as one step (US6, FR-018,
@@ -291,15 +280,17 @@ const asAction = (plan: (state: UndoState, input: UndoInput) => Reversal) => ({
  * register YR-85; a manual assignment's movement deleted, not offset, YR-72): recorded as an Operation
  * that names what it undoes.
  */
-export const undoOperation = defineAction<UndoState, UndoInput>({
+export const undoOperation = plannedAction<UndoState, UndoInput>({
   name: "undoOperation",
   input: undoInput,
-  ...asAction(planUndo),
+  plan: planUndo,
+  undoes,
 });
 
 /** Redoes an undone step: the undo taken back under the same checks (US6-AS1, R10). */
-export const redoOperation = defineAction<UndoState, UndoInput>({
+export const redoOperation = plannedAction<UndoState, UndoInput>({
   name: "redoOperation",
   input: undoInput,
-  ...asAction(planRedo),
+  plan: planRedo,
+  undoes,
 });

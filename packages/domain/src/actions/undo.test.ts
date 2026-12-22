@@ -1066,10 +1066,18 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) =>
     v !== null && typeof v === "object" && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
       : v,
   );
 }
+
+/** A row's canonical JSON, kept: a step replaces the rows it changes and shares every other. */
+const canonicalRow = (row: object): string => {
+  const known = canonicalRows.get(row) ?? canonical(row);
+  canonicalRows.set(row, known);
+  return known;
+};
+const canonicalRows = new WeakMap<object, string>();
 
 /**
  * The facts as the store holds them: each collection a set of rows. A row an undo puts back
@@ -1079,7 +1087,7 @@ const asSets = (state: UndoState) =>
   Object.fromEntries(
     Object.entries(factsOf(state)).map(([key, value]) => [
       key,
-      Array.isArray(value) ? value.map(canonical).sort() : canonical(value),
+      Array.isArray(value) ? (value as object[]).map(canonicalRow).sort() : canonical(value),
     ]),
   );
 

@@ -13,7 +13,7 @@ import {
   type RowOf,
 } from "../ontology/objects.ts";
 import { isMigration, migrationOnly } from "./actor.ts";
-import { defineAction, type Action, type FactChange } from "./define.ts";
+import { defineAction, plannedAction, type Action, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { newPlace, reopenedPlace, unstarred } from "./account-order.ts";
 import { checkRef } from "./refs.ts";
@@ -797,18 +797,10 @@ function planReplace(state: PlanState, input: ReplaceInput): FactChange[] | Acti
 }
 
 /** Replaces a liability tracking account with a loan account, as one Action (US4-AS7, FR-016). */
-export const replaceWithLoanAccount = defineAction<PlanState, ReplaceInput>({
+export const replaceWithLoanAccount = plannedAction<PlanState, ReplaceInput>({
   name: "replaceWithLoanAccount",
   input: replaceInput,
-  preconditions: (state, input) => {
-    const planned = planReplace(state, input);
-    return "code" in planned ? planned : null;
-  },
-  apply: (state, input) => {
-    const planned = planReplace(state, input);
-    if ("code" in planned) throw new Error(planned.message);
-    return planned;
-  },
+  plan: planReplace,
 });
 
 const rememberInput = z.discriminatedUnion("format", [

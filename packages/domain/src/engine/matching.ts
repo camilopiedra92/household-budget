@@ -32,14 +32,15 @@ export function matchCandidates(
     readonly date: IsoDate;
     readonly id: string;
   }[] = facts.transactions
+    // A split matches by its total, which is the transaction's amount (L-106). First, as few pass
+    // it: an import asks this of every transaction for each of its rows.
+    .filter((t) => t.accountId === accountId && t.amount === row.amount && near(t.date))
     // An import, or what an import already matched, is never matched again (R4).
     .filter((t) => t.importId === null && t.matchedTransactionId === null)
     // Nor is a transaction of YNAB's own payees: an API import of a starting balance's or a
     // reconciliation adjustment's amount on its date stays apart (Lab L-125, L-127, 2026-12-21);
     // a manual balance adjustment, the third, was not tried (YR-78).
     .filter((t) => t.payeeId === null || !ownPayees.has(t.payeeId))
-    // A split matches by its total, which is the transaction's amount (L-106).
-    .filter((t) => t.accountId === accountId && t.amount === row.amount && near(t.date))
     .map((transaction) => ({
       candidate: { kind: "transaction", transaction },
       date: transaction.date,

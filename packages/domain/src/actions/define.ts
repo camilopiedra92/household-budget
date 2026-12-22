@@ -28,6 +28,8 @@ export interface Action<S, I> {
   readonly input: z.ZodType<I>;
   readonly preconditions: (state: S, input: I) => ActionError | null;
   readonly apply: (state: S, input: I) => readonly FactChange[];
+  /** Checks and makes the changes in one pass, in place of the two above: see plannedAction. */
+  readonly plan?: (state: S, input: I) => readonly FactChange[] | ActionError;
   /** For undo and redo: the operation or group this one reverses, recorded as Operation.undoes. */
   readonly undoes?: (input: I) => string;
   /** Runs on a plan its owner deleted, which refuses every other Action: restorePlan (R8). */
@@ -39,6 +41,31 @@ export type ActionResult =
   | { readonly ok: false; readonly error: ActionError };
 
 export const defineAction = <S, I>(action: Action<S, I>): Action<S, I> => action;
+
+/**
+ * An Action that can only be checked by making its changes, such as an import, whose every row is
+ * read against what the rows before it left. `runAction` makes them once; `preconditions` and
+ * `apply` serve a caller that folds the Action into its own.
+ */
+export const plannedAction = <S, I>({
+  plan,
+  ...rest
+}: Pick<Action<S, I>, "name" | "input" | "undoes"> & Required<Pick<Action<S, I>, "plan">>): Action<
+  S,
+  I
+> => ({
+  ...rest,
+  plan,
+  preconditions: (state, input) => {
+    const planned = plan(state, input);
+    return "code" in planned ? planned : null;
+  },
+  apply: (state, input) => {
+    const planned = plan(state, input);
+    if ("code" in planned) throw new Error(planned.message);
+    return planned;
+  },
+});
 
 /** Whether an Action's state is a deleted plan's; createPlan and createPerson run on none. */
 const isDeletedPlan = (state: unknown): boolean =>
@@ -65,9 +92,16 @@ export function runAction<S, I>(action: Action<S, I>, state: S, rawInput: unknow
       },
     };
   }
-  const refused = action.preconditions(state, parsed.data);
-  if (refused) return { ok: false, error: refused };
-  const changes = action.apply(state, parsed.data);
+  let changes: readonly FactChange[];
+  if (action.plan === undefined) {
+    const refused = action.preconditions(state, parsed.data);
+    if (refused) return { ok: false, error: refused };
+    changes = action.apply(state, parsed.data);
+  } else {
+    const planned = action.plan(state, parsed.data);
+    if ("code" in planned) return { ok: false, error: planned };
+    changes = planned;
+  }
   return action.undoes === undefined
     ? { ok: true, changes }
     : { ok: true, changes, undoes: action.undoes(parsed.data) };

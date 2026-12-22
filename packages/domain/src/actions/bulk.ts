@@ -9,7 +9,7 @@ import {
 
 type FlagColor = (typeof flagColors)[number];
 import { applyChanges } from "./apply-changes.ts";
-import { defineAction, type Action, type FactChange } from "./define.ts";
+import { plannedAction, type Action, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
 import {
@@ -161,18 +161,10 @@ function planMove(state: PlanState, input: MoveInput): FactChange[] | ActionErro
 }
 
 /** Moves transactions to another account as YNAB's move does (US4-AS6, FR-015, research R8, register YR-83). */
-export const moveTransactions = defineAction<PlanState, MoveInput>({
+export const moveTransactions = plannedAction<PlanState, MoveInput>({
   name: "moveTransactions",
   input: moveInput,
-  preconditions: (state, input) => {
-    const planned = planMove(state, input);
-    return "code" in planned ? planned : null;
-  },
-  apply: (state, input) => {
-    const planned = planMove(state, input);
-    if ("code" in planned) throw new Error(planned.message);
-    return planned;
-  },
+  plan: planMove,
 });
 
 /** One edit applied to every selected transaction (FR-017). */
@@ -374,16 +366,8 @@ function planCopy(state: PlanState, input: CopyInput): FactChange[] | ActionErro
 }
 
 /** Duplicates transactions as YNAB's duplicate does (US5-AS4, FR-017). */
-export const duplicateTransactions = defineAction<PlanState, CopyInput>({
+export const duplicateTransactions = plannedAction<PlanState, CopyInput>({
   name: "duplicateTransactions",
   input: copyInput,
-  preconditions: (state, input) => {
-    const planned = planCopy(state, input);
-    return "code" in planned ? planned : null;
-  },
-  apply: (state, input) => {
-    const planned = planCopy(state, input);
-    if ("code" in planned) throw new Error(planned.message);
-    return planned;
-  },
+  plan: planCopy,
 });
