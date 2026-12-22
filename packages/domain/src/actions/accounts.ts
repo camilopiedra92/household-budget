@@ -16,7 +16,7 @@ import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
 import { checkAmount, transactionChanges } from "./transactions.ts";
 import { applyChanges } from "./apply-changes.ts";
-import { createCategory } from "./categories.ts";
+import { pairLoanCategory } from "./loan-pairing.ts";
 import { deleteScheduledTransaction } from "./schedules.ts";
 import { accountBalances } from "../engine/accountBalances.ts";
 import { neg, ZERO } from "../money/money.ts";
@@ -681,6 +681,7 @@ function planReplace(state: PlanState, input: ReplaceInput): FactChange[] | Acti
     () =>
       run(pairLoanCategory, {
         accountId: input.loanAccountId,
+        from: "loan" as const,
         pairedCategory: input.pairedCategory,
       }),
   ];
@@ -703,69 +704,6 @@ export const replaceWithLoanAccount = defineAction<PlanState, ReplaceInput>({
     const planned = planReplace(state, input);
     if ("code" in planned) throw new Error(planned.message);
     return planned;
-  },
-});
-
-const pairInput = z.object({
-  accountId: f.id().schema,
-  pairedCategory: z.union([
-    z.object({ categoryId: f.id().schema, groupId: f.id().schema, name: f.text().schema }),
-    z.object({ categoryId: f.id().schema }),
-  ]),
-});
-
-type PairInput = z.infer<typeof pairInput>;
-const invalid = (message: string): ActionError => ({ code: "input.invalid", message });
-
-/** What pairing refuses: an account that is no loan, a loan paired already, a category not free. */
-function checkPair(state: PlanState, input: PairInput): ActionError | null {
-  const missing = checkRef(state.accounts, input.accountId, state.plan.id, "Account");
-  if (missing) return missing;
-  const account = state.accounts.find((a) => a.id === input.accountId);
-  if (account === undefined || !isLoan(account.type)) {
-    return { code: "account.type", message: "a category is paired with a loan account" };
-  }
-  if (state.categories.some((c) => c.linkedAccountId === account.id && !c.deleted)) {
-    return invalid("the loan has a paired category already");
-  }
-  if ("groupId" in input.pairedCategory) {
-    return createCategory.preconditions(state, {
-      ...input.pairedCategory,
-      hidden: false,
-      sortOrder: 0,
-    });
-  }
-  const { categoryId } = input.pairedCategory;
-  const category = state.categories.find((c) => c.id === categoryId);
-  if (category === undefined)
-    return checkRef(state.categories, categoryId, state.plan.id, "Category");
-  return category.kind === "standard" && !category.deleted && category.linkedAccountId === null
-    ? null
-    : invalid(`category ${categoryId} cannot be paired with the loan`);
-}
-
-/**
- * Pairs a category with a loan account, a new one in a group or an existing one, as YNAB's loan
- * account offers in its pair-a-category banner (its setting
- * `dismissed_loan_account_pair_category_banner_for_account_ids`; [CHTYPE] for the replacement that
- * pairs one; register YR-70). The category then carries the loan's link (`linkedAccountId`).
- */
-export const pairLoanCategory = defineAction<PlanState, PairInput>({
-  name: "pairLoanCategory",
-  input: pairInput,
-  preconditions: checkPair,
-  apply: (state, input) => {
-    const made =
-      "groupId" in input.pairedCategory
-        ? createCategory.apply(state, { ...input.pairedCategory, hidden: false, sortOrder: 0 })
-        : [];
-    const now = applyChanges(state, made);
-    const category = now.categories.find((c) => c.id === input.pairedCategory.categoryId);
-    if (category === undefined) throw new Error("checked by the preconditions");
-    return [
-      ...made,
-      { op: "update", type: "Category", row: { ...category, linkedAccountId: input.accountId } },
-    ];
   },
 });
 

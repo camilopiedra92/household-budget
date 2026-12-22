@@ -11,7 +11,6 @@ import {
   closeAccount,
   createAccount,
   deleteAccount,
-  pairLoanCategory,
   reopenAccount,
   rememberImportSettings,
   replaceWithLoanAccount,
@@ -60,6 +59,7 @@ import {
   setMonthNote,
   updatePlanSettings,
 } from "./plan.ts";
+import { pairLoanCategory, unpairLoanCategory } from "./loan-pairing.ts";
 import { reconcileAccount, updateLoanBalance } from "./reconciliation.ts";
 import {
   createScheduledTransaction,
@@ -258,6 +258,31 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
       transferPayeeId: uuid(33),
     });
     expect(refusal(taken, undoOperation, renaming)).toMatchObject({
+      ok: false,
+      error: { code: "undo.changed" },
+    });
+  });
+
+  it("refuses to undo an unpairing once the loan pays from another category (feature 004, research R3)", () => {
+    const loan = uuid(34);
+    const pairing = (state: UndoState, name: string, n: number) =>
+      did(state, pairLoanCategory, {
+        accountId: loan,
+        from: "loan",
+        pairedCategory: { categoryId: uuid(n), groupId: uuid(13), name },
+      });
+    let s = did(plan(), createCategoryGroup, { groupId: uuid(13), name: "Debts" });
+    s = did(s, createAccount, {
+      accountId: loan,
+      name: "Car",
+      type: "autoLoan",
+      transferPayeeId: uuid(35),
+    });
+    s = did(pairing(s, "Car payment", 36), unpairLoanCategory, { accountId: loan });
+    const unpairing = lastId(s);
+    expect(refusal(s, undoOperation, unpairing)).toMatchObject({ ok: true });
+    s = pairing(s, "New car payment", 37);
+    expect(refusal(s, undoOperation, unpairing)).toMatchObject({
       ok: false,
       error: { code: "undo.changed" },
     });
@@ -596,7 +621,23 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
   });
   step(pairLoanCategory, {
     accountId: mortgage,
+    from: "loan",
     pairedCategory: { categoryId: home, groupId: bills, name: `${word()} Home` },
+  });
+  // Unpaired, then paired again from the loan, which takes the target and its snooze.
+  step(setTarget, { categoryId: home, kind: "debtPayment", amount: amount(), month });
+  step(snoozeTarget, { categoryId: home, month, snoozed: true, snoozedAt: at });
+  step(unpairLoanCategory, { accountId: mortgage });
+  step(pairLoanCategory, {
+    accountId: mortgage,
+    from: "category",
+    pairedCategory: { categoryId: home },
+  });
+  step(unpairLoanCategory, { accountId: mortgage });
+  step(pairLoanCategory, {
+    accountId: mortgage,
+    from: "loan",
+    pairedCategory: { categoryId: home },
   });
   step(replaceWithLoanAccount, {
     accountId: liability,
