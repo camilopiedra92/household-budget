@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { amendableOpening } from "../engine/reconciliation.ts";
 import { f } from "../ontology/fields.ts";
 import {
   importFormatSettings,
@@ -639,14 +640,6 @@ const setBalanceInput = z.object({
   adjustmentPayeeId: f.id().schema,
 });
 
-/** An account's only entry when it is a zero starting balance of today, which takes the amount. */
-function untouchedOpening(state: PlanState, accountId: string): RowOf<"Transaction"> | null {
-  const [only, ...more] = state.transactions.filter((t) => t.accountId === accountId);
-  if (only === undefined || more.length > 0) return null;
-  const starting = state.payees.find((p) => p.id === only.payeeId)?.kind === "startingBalance";
-  return starting && only.amount === ZERO && only.date === state.today ? only : null;
-}
-
 /**
  * Sets an open account's balance outside a reconciliation, as YNAB's Edit Account does: the
  * difference from its balance over every entry is recorded as an adjustment with no memo, and a new
@@ -672,8 +665,8 @@ export const setAccountBalance = defineAction<PlanState, z.infer<typeof setBalan
     if (account === undefined) throw new Error("checked by the preconditions");
     const amount = sub(money(input.balance), wholeBalance(state, account.id));
     if (amount === ZERO) return [];
-    const opening = untouchedOpening(state, account.id);
-    if (opening !== null) return transactionEdit(state, { transactionId: opening.id, amount });
+    const opening = amendableOpening(state, account.id, state.today);
+    if (opening !== null) return transactionEdit(state, { transactionId: opening, amount });
     const adjustment = {
       transactionId: input.adjustmentTransactionId,
       payeeId: input.adjustmentPayeeId,

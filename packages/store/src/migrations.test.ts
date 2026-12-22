@@ -405,6 +405,28 @@ describe("0019: one expected income for each plan (feature 004, US2-AS3, researc
     expect(await incomeOf(2)).toEqual([4_000]);
   });
 
+  it("undoes every step of a plan with no figure, back to its last month's first (T012)", async () => {
+    const { undo, incomeOf } = await upgraded({
+      1: {
+        rows: [],
+        steps: [
+          set(1, "2026-11", 1_000),
+          clear(1, "2026-11", 1_000),
+          set(1, "2026-12", 5_000),
+          clear(1, "2026-12", 5_000),
+        ],
+      },
+    });
+    expect(await undo(1, 3)).toBe("applied");
+    expect(await incomeOf(1)).toEqual([5_000]);
+    expect(await undo(1, 2)).toBe("applied");
+    expect(await incomeOf(1)).toEqual([]);
+    // A month before it is still another month's: its clearing alone comes back.
+    expect(await undo(1, 1)).toBe("applied");
+    expect(await incomeOf(1)).toEqual([1_000]);
+    expect(await undo(1, 0)).toBe("undo.changed");
+  });
+
   it("removes the month from the kept month's rows alone, and leaves every other change", async () => {
     const other = { op: "update", type: "MonthNote", row: { month: "2026-12" } };
     const { client } = await upgraded({

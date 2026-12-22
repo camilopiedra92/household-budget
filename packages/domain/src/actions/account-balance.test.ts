@@ -152,6 +152,37 @@ describe("setting an account's balance by hand (feature 004, US3, FR-009, YR-92)
     expect(second.payees.some((p) => p.id === uuid(53))).toBe(false);
   });
 
+  it("adjusts, and amends no split, transfer or other payee's zero entry of today (T014)", () => {
+    const only = (extra: object, parts: number[] = []) => {
+      const s = opened("cash");
+      const id = uuid(62);
+      return {
+        ...s,
+        transactions: s.transactions.map((t) => (t.id === id ? { ...t, ...extra } : t)),
+        subtransactions: parts.map((amount, i) => ({
+          id: uuid(70 + i),
+          transactionId: id,
+          amount: amount as never,
+          categoryId: "rta",
+          transferAccountId: null,
+          transferTransactionId: null,
+          payeeId: null,
+          memo: null,
+        })),
+      };
+    };
+    const cases: [string, PlanState][] = [
+      ["a split", only({ categoryId: null }, [5_000, -5_000])],
+      ["a transfer", only({ categoryId: null, transferAccountId: cash })],
+      ["another payee", only({ payeeId: null })],
+    ];
+    for (const [name, state] of cases) {
+      const s = after(state, uuid(60), 7_000);
+      expect(made(s), name).toMatchObject({ amount: 7_000, categoryId: "rta" });
+      expect(s.transactions.find((t) => t.id === uuid(62))?.amount, name).toBe(0);
+    }
+  });
+
   it("refuses a closed account, an unknown one, and an amount off the step or out of range", () => {
     const refused = (state: PlanState, id: string, balance: number, code: string) => {
       expect(set(state, id, balance), code).toMatchObject({ ok: false, error: { code } });

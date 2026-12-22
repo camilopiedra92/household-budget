@@ -84,7 +84,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 - [x] T011 [US2] Key ExpectedIncome by data-model.md `ExpectedIncome.planId`, without month, in `packages/domain/src/ontology/objects.ts`, with its SQL migration in `packages/store/drizzle/`, its Action in `packages/domain/src/actions/targets.ts`, its reading in `packages/domain/src/engine/costToBeMe.ts` and its copy in `packages/domain/src/actions/plan.ts`
       Cases (`domain/actions/targets.test.ts`, `domain/engine/costToBeMe.test.ts`, `domain/actions/plan.test.ts`): US2-AS1, AS2 (L-136; Ready to Assign unchanged), AS4; SC-004 round trips of setting, changing and clearing; 0 with none stored records nothing; amount off the step refused
       Cases (`store/migrations.test.ts`): US2-AS3 with a future month; the kept month's step undone; another month's set refused; another month's clearing undone only when the plan has none (R12)
-- [ ] T012 [US2] Close US2 with review
+- [x] T012 [US2] Close US2 with review
 
 **Parallel example**: none inside the story.
 
@@ -96,7 +96,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 
 - [x] T013 [US3] Extract `balanceAdjustment` from `closeAccount` and add `setAccountBalance` in `packages/domain/src/actions/accounts.ts`
       Cases (`domain/actions/account-balance.test.ts`): US3-AS1 (L-142) to AS5, a card included (L-146 loan and tracking, L-153 a new account); SC-004 round trips of the entry and of the amended starting balance; future-dated and uncleared entries count; a zero starting balance dated yesterday, or with another entry beside it, is not amended; the plan's existing adjustment payee reused; a closed account and an amount off the step refused; `closeAccount`'s own tests stay green
-- [ ] T014 [US3] Close US3 with review
+- [x] T014 [US3] Close US3 with review
 
 **Parallel example**: none inside the story.
 

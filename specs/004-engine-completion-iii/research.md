@@ -177,7 +177,8 @@ Evidence is cited by register row (`docs/ynab-reference.md`, YR-87 to YR-97) and
   with the live row's values, or place 0 and no star when the account is gone, and every recorded deletion gains the deletion of a place before it (place 0,
   not starred). So an account created or deleted before the upgrade is still undone and redone, and never
   without its place.
-- **Expected income in the log**: rows recorded for the month that is kept lose their `month`, so undo still
+- **Expected income in the log**: rows recorded for the month that is kept (of a plan with no figure, the
+  month of its last recorded step) lose their `month`, so undo still
   matches them. Rows of other months keep it, so a figure set or changed then matches no live row
   and its undo is refused (`undo.changed`), instead of deleting a figure it did not set. A figure cleared
   then can be undone only while the plan has none, and becomes the plan's figure: that is what the step
