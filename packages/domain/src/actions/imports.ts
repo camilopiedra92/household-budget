@@ -589,7 +589,8 @@ export const unmatchTransaction = defineAction<PlanState, UnmatchInput>({
     const sides = unmatchable(state, input);
     if ("code" in sides) return sides;
     // The re-created import meets an entry's rules, so no unmatch writes what an entry could not. It
-    // is a line stored already, kept as it was where its category pays a loan since (FR-004, R2).
+    // was stored before, so the category it had is kept where that pays a loan since (FR-004, R2),
+    // also when the entry was moved to another account while matched.
     const recreated = recreatedInput(sides.live, sides.partner);
     return checkTransaction(state, recreated, recreated);
   },

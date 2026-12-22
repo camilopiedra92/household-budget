@@ -265,7 +265,7 @@ describe("a paired loan closed, deleted or changed (FR-001, FR-005)", () => {
     expect(s.targets.some((t) => t.categoryId === pay)).toBe(true);
   });
 
-  it("clears a deleted category's link on closing, so undoing its deletion pairs no closed loan (T010 M3)", () => {
+  it("clears a deleted category's link on closing, and unpairs no loan by it (T010 M3)", () => {
     const gone = step(paired(), deleteCategory, {
       categoryId: pay,
       movementIds: [],
