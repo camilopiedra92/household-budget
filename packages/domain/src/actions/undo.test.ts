@@ -14,6 +14,7 @@ import {
   reopenAccount,
   rememberImportSettings,
   replaceWithLoanAccount,
+  setAccountBalance,
   setLoanTerms,
   updateAccount,
 } from "./accounts.ts";
@@ -933,6 +934,26 @@ function runScenario(given: Values, onStep: (step: Step) => void): void {
     adjustmentPayeeId: id(137),
   });
   step(reopenAccount, { accountId: cash });
+  step(setAccountBalance, {
+    accountId: cash,
+    balance: 123_450,
+    adjustmentTransactionId: id(173),
+    adjustmentPayeeId: id(137),
+  });
+  // A new account's zero opening of today, amended.
+  step(createAccount, {
+    accountId: id(174),
+    name: `${word()} Jar`,
+    type: "cash",
+    transferPayeeId: id(175),
+    startingBalance: { transactionId: id(176), payeeId: id(51), amount: 0 },
+  });
+  step(setAccountBalance, {
+    accountId: id(174),
+    balance: 7_000,
+    adjustmentTransactionId: id(177),
+    adjustmentPayeeId: id(137),
+  });
   // A paired mortgage with escrow: another type and back, closed and reopened, then one deleted.
   step(updateAccount, { accountId: mortgage, type: "personalLoan" });
   step(updateAccount, { accountId: mortgage, type: "mortgage" });

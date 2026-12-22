@@ -94,7 +94,7 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 
 **Goal**: a typed balance records its difference. **Independent Test**: set it on each kind of account.
 
-- [ ] T013 [US3] Extract `balanceAdjustment` from `closeAccount` and add `setAccountBalance` in `packages/domain/src/actions/accounts.ts`
+- [x] T013 [US3] Extract `balanceAdjustment` from `closeAccount` and add `setAccountBalance` in `packages/domain/src/actions/accounts.ts`
       Cases (`domain/actions/account-balance.test.ts`): US3-AS1 (L-142) to AS5, a card included (L-146 loan and tracking, L-153 a new account); SC-004 round trips of the entry and of the amended starting balance; future-dated and uncleared entries count; a zero starting balance dated yesterday, or with another entry beside it, is not amended; the plan's existing adjustment payee reused; a closed account and an amount off the step refused; `closeAccount`'s own tests stay green
 - [ ] T014 [US3] Close US3 with review
 

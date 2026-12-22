@@ -15,13 +15,13 @@ import { isMigration, migrationOnly } from "./actor.ts";
 import { defineAction, type Action, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
 import { checkRef } from "./refs.ts";
-import { checkAmount, transactionChanges } from "./transactions.ts";
+import { checkAmount, transactionChanges, transactionEdit } from "./transactions.ts";
 import { applyChanges } from "./apply-changes.ts";
 import { pairLoanCategory, unpairing } from "./loan-pairing.ts";
 import { deleteScheduledTransaction } from "./schedules.ts";
 import { accountBalances } from "../engine/accountBalances.ts";
 import { loanTermsOn } from "../engine/loans.ts";
-import { neg, ZERO } from "../money/money.ts";
+import { money, MoneyOverflow, neg, sub, ZERO, type Money } from "../money/money.ts";
 import { dayIn, monthOf, type IsoDate, type YearMonth } from "../time/time.ts";
 
 const loanDetails = objectTypes.Account.fields.loanDetails.schema;
@@ -521,8 +521,70 @@ const closeInput = z.object({
   adjustmentPayeeId: f.id().schema,
 });
 
-/** The name YNAB gives the payee of its closing adjustments (research R8, Lab L-111). */
-const closingPayeeName = "Manual Balance Adjustment";
+/** The account's balance over every entry, a later-dated one included. */
+function wholeBalance(state: PlanState, accountId: string) {
+  const last = state.transactions
+    .filter((t) => t.accountId === accountId)
+    .reduce<IsoDate>((d, t) => (t.date > d ? t.date : d), state.today);
+  return accountBalances(state, last).get(accountId)?.total ?? ZERO;
+}
+
+/** The name YNAB gives the payee of its balance adjustments (research R8, Lab L-111, L-142). */
+const adjustmentPayeeName = "Manual Balance Adjustment";
+
+/**
+ * The entry that brings an account to a balance: cleared, approved, dated today, by payee Manual
+ * Balance Adjustment, made on first use. On a budget account, a card in debt included, it is
+ * categorised to Ready to Assign; on a tracking or loan account it is uncategorised, a loan's with
+ * debt type balanceAdjustment (FR-014, FR-009 of feature 004; register YR-69, YR-92; Lab L-111,
+ * L-112, L-142, L-146).
+ */
+function balanceAdjustment(
+  state: PlanState,
+  account: RowOf<"Account">,
+  given: { readonly transactionId: string; readonly payeeId: string; readonly amount: Money },
+  memo: string | null,
+): FactChange[] {
+  const existing = state.payees.find(
+    (p) => p.planId === state.plan.id && p.kind === "manualBalanceAdjustment",
+  );
+  const payee: FactChange[] =
+    existing === undefined
+      ? [
+          {
+            op: "insert",
+            type: "Payee",
+            row: {
+              id: given.payeeId,
+              planId: state.plan.id,
+              name: adjustmentPayeeName,
+              transferAccountId: null,
+              hidden: false,
+              kind: "manualBalanceAdjustment",
+              renameOnImport: true,
+              categorization: "history",
+              defaultCategoryId: null,
+            },
+          },
+        ]
+      : [];
+  const rta = state.categories.find((c) => c.kind === "readyToAssignInflow");
+  return [
+    ...payee,
+    ...transactionChanges(state, {
+      transactionId: given.transactionId,
+      accountId: account.id,
+      date: state.today,
+      amount: given.amount,
+      payeeId: existing?.id ?? given.payeeId,
+      categoryId: isOnBudget(account.type) ? (rta?.id ?? null) : null,
+      memo,
+      cleared: "cleared",
+      approved: true,
+      debtTransactionType: isLoan(account.type) ? "balanceAdjustment" : null,
+    }),
+  ];
+}
 
 /** An account of the plan that is open (`closed` false) or closed (true), or the reason not. */
 function checkClosed(state: PlanState, accountId: string, closed: boolean): ActionError | null {
@@ -559,46 +621,65 @@ export const closeAccount = defineAction<PlanState, z.infer<typeof closeInput>>(
       ...unpairing(state, account.id),
     ];
     if (balance === 0) return close;
-    const existing = state.payees.find(
-      (p) => p.planId === state.plan.id && p.kind === "manualBalanceAdjustment",
-    );
-    const payee: FactChange[] =
-      existing === undefined
-        ? [
-            {
-              op: "insert",
-              type: "Payee",
-              row: {
-                id: input.adjustmentPayeeId,
-                planId: state.plan.id,
-                name: closingPayeeName,
-                transferAccountId: null,
-                hidden: false,
-                kind: "manualBalanceAdjustment",
-                renameOnImport: true,
-                categorization: "history",
-                defaultCategoryId: null,
-              },
-            },
-          ]
-        : [];
-    const rta = state.categories.find((c) => c.kind === "readyToAssignInflow");
-    return [
-      ...payee,
-      ...transactionChanges(state, {
-        transactionId: input.adjustmentTransactionId,
-        accountId: account.id,
-        date: state.today,
-        amount: neg(balance),
-        payeeId: existing?.id ?? input.adjustmentPayeeId,
-        categoryId: isOnBudget(account.type) ? (rta?.id ?? null) : null,
-        memo: "Closed Account",
-        cleared: "cleared",
-        approved: true,
-        debtTransactionType: isLoan(account.type) ? "balanceAdjustment" : null,
-      }),
-      ...close,
-    ];
+    const adjustment = {
+      transactionId: input.adjustmentTransactionId,
+      payeeId: input.adjustmentPayeeId,
+      amount: neg(balance),
+    };
+    return [...balanceAdjustment(state, account, adjustment, "Closed Account"), ...close];
+  },
+});
+
+const setBalanceInput = z.object({
+  accountId: f.id().schema,
+  /** What the account should hold, or owe as a negative amount; checked by the preconditions. */
+  balance: z.number(),
+  adjustmentTransactionId: f.id().schema,
+  /** Used only when the plan has no such payee yet. */
+  adjustmentPayeeId: f.id().schema,
+});
+
+/** An account's only entry when it is a zero starting balance of today, which takes the amount. */
+function untouchedOpening(state: PlanState, accountId: string): RowOf<"Transaction"> | null {
+  const [only, ...more] = state.transactions.filter((t) => t.accountId === accountId);
+  if (only === undefined || more.length > 0) return null;
+  const starting = state.payees.find((p) => p.id === only.payeeId)?.kind === "startingBalance";
+  return starting && only.amount === ZERO && only.date === state.today ? only : null;
+}
+
+/**
+ * Sets an open account's balance outside a reconciliation, as YNAB's Edit Account does: the
+ * difference from its balance over every entry is recorded as an adjustment with no memo, and a new
+ * account's zero starting balance takes the amount instead (feature 004, FR-009; register YR-92,
+ * Lab L-142, L-146, L-153; https://support.ynab.com/en_us/balance-adjustments-a-guide-rko4OwILs).
+ */
+export const setAccountBalance = defineAction<PlanState, z.infer<typeof setBalanceInput>>({
+  name: "setAccountBalance",
+  input: setBalanceInput,
+  preconditions: (state, input) => {
+    const bad = checkClosed(state, input.accountId, false) ?? checkAmount(state, input.balance);
+    if (bad) return bad;
+    try {
+      sub(money(input.balance), wholeBalance(state, input.accountId));
+      return null;
+    } catch (error) {
+      if (!(error instanceof MoneyOverflow)) throw error;
+      return { code: "amount.unsafe", message: "the difference would not be exact" };
+    }
+  },
+  apply: (state, input): FactChange[] => {
+    const account = state.accounts.find((a) => a.id === input.accountId);
+    if (account === undefined) throw new Error("checked by the preconditions");
+    const amount = sub(money(input.balance), wholeBalance(state, account.id));
+    if (amount === ZERO) return [];
+    const opening = untouchedOpening(state, account.id);
+    if (opening !== null) return transactionEdit(state, { transactionId: opening.id, amount });
+    const adjustment = {
+      transactionId: input.adjustmentTransactionId,
+      payeeId: input.adjustmentPayeeId,
+      amount,
+    };
+    return balanceAdjustment(state, account, adjustment, null);
   },
 });
 
@@ -638,14 +719,6 @@ const replaceInput = z.object({
 });
 
 type ReplaceInput = z.infer<typeof replaceInput>;
-
-/** The account's balance over every entry, a later-dated one included. */
-function wholeBalance(state: PlanState, accountId: string) {
-  const last = state.transactions
-    .filter((t) => t.accountId === accountId)
-    .reduce<IsoDate>((d, t) => (t.date > d ? t.date : d), state.today);
-  return accountBalances(state, last).get(accountId)?.total ?? ZERO;
-}
 
 /** What replacing refuses before any step: the old account's type, and the category to pair. */
 function checkReplace(state: PlanState, input: ReplaceInput): ActionError | null {
