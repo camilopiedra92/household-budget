@@ -170,9 +170,9 @@ None: the workspace, toolchain, CI and Lab package exist, and no dependency is a
 
 ## Phase 10: Polish & Cross-Cutting Concerns
 
-- [ ] T031 Add a timing test (tag `bench`) for SC-007 in `packages/domain/src/engine/views.bench.test.ts`
+- [x] T031 Add a timing test (tag `bench`) for SC-007 in `packages/domain/src/engine/views.bench.test.ts`
       Cases: five presets on the 6,000-transaction plan in under 1.1 s
-- [ ] T032 Add the cutover checklist's lines (R13) in `packages/ynab-migration/src/cli.ts`
+- [x] T032 Add the cutover checklist's lines (R13) in `packages/ynab-migration/src/cli.ts`
       Cases (`migration/cli.test.ts`): the checklist names loans, expected income, accounts and views
 - [ ] T033 Migrate and reconcile both real plans on a copy of the local database, and validate `specs/004-engine-completion-iii/quickstart.md` end to end, correcting what a run contradicts
       Cases: SC-002 0 differences and 0 changes on the second run; SC-006 on that copy

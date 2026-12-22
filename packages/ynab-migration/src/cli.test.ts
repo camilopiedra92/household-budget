@@ -479,6 +479,9 @@ describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
     expect(result.stdout.split("\n")).toContain("2026-11, Age of Money, ageOfMoney, 12, none");
   });
 
+  // Feature 004, R13: what no API read brings, for the owner to do.
+  const byHandLine =
+    "by hand at cutover (YNAB's API publishes none of it): pair each loan with its category after the last run, enter the expected income, order and star the accounts, save the views again";
   const rulesLine =
     "rules: 0 implied (YNAB's API publishes no CONTAINS rule, hand-made IS rule or \"don't rename\" setting: copy them from Manage Payees at cutover)";
 
@@ -490,7 +493,7 @@ describe("pnpm reconcile (T045, contracts/migration-cli.md)", () => {
       { reader: ynab.reader, db, clock: () => now },
     );
     expect(result.stdout.split("\n")).toEqual(
-      expect.arrayContaining(["partners: 0 unread", rulesLine]),
+      expect.arrayContaining(["partners: 0 unread", rulesLine, byHandLine]),
     );
   });
 

@@ -313,6 +313,8 @@ export async function reconcileCommand(
         `partners: ${String(partners.unread)} unread`,
         // YNAB's API publishes no rule: the ones the data implies are all a migration carries (R13).
         `rules: ${String(state.payeeRenameRules.length)} implied (YNAB's API publishes no CONTAINS rule, hand-made IS rule or "don't rename" setting: copy them from Manage Payees at cutover)`,
+        // Nor these, which the owner settled or made by hand in YNAB (feature 004, R13).
+        "by hand at cutover (YNAB's API publishes none of it): pair each loan with its category after the last run, enter the expected income, order and star the accounts, save the views again",
         ...(resent === null ? [] : [`imports resent: ${String(resent.sent)}`]),
         `${String(differences.length)} differences`,
       ].join("\n"),
