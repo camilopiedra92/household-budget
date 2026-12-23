@@ -60,8 +60,8 @@ said an Action may declare its own inverse; none does now, and it is amended to 
 ## R6. A month a step opened stays open
 
 **Decision**: undo leaves `Plan.lastMonth` out, for every step: it does not take it back, nor compare it when it
-asks whether the plan's row changed since. An undo recorded before this rule carries the closing it made, so its
-redo opens the month again.
+asks whether the plan's row changed since. Migration 0024 gives each plan back the furthest month its
+operations ever opened, which the log holds, so a month an older undo closed is open again.
 
 **Why**: found by the branch review (2026-12-22). The general undo closed the month, and an assignment another
 step had made in it stayed stored but outside every figure: with 1,000 come in and 50 assigned there, Ready to
@@ -73,5 +73,7 @@ YNAB leaves the month open (Lab L-203), as it does when an assignment is cleared
 - Refuse the undo while something lies in the month: unlike YNAB, and it blocks an undo that harms nothing.
 - Close the month only when it is empty: unlike YNAB, and the rule would have to know every kind of row a month
   can hold.
+- Open the month again when an older undo is redone, in the undo itself: a rule for old data in the engine for ever, and
+  another step undone or redone first would still put money in a closed month (second review, 2026-12-22).
 - Move `lastMonth` to a type of its own, as 0011 asks of new plan data: undo would still have to leave it alone, so
   it would add a table and settle nothing.

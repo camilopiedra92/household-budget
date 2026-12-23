@@ -17,7 +17,7 @@ it, and brings recorded history to the new shape. Decisions and what lost: [rese
 **Primary Dependencies**: unchanged: Zod, Drizzle ORM, PGlite.
 
 **Storage**: Postgres (PGlite in tests and locally); migration 0023 drops `money_movements.assigned_after` and
-its key from the operation log (R3).
+its key from the operation log (R3); migration 0024 opens again the months an older undo closed (R6).
 
 **Testing**: Vitest and fast-check; the sweep in `undo.test.ts` that undoes and redoes every Action.
 

@@ -66,7 +66,8 @@ movements included, after each step.
 - A step that opened a month: its undo leaves the month open, as YNAB does, whatever is in it. So neither a change
   to the plan's settings nor another month opened since refuses the undo, and an opened month does not refuse the undo
   of a change to the settings.
-- An undo recorded before the upgrade that closed the month: its redo opens it again.
+- An undo recorded before the upgrade that closed a month: the upgrade opens it again, so what was assigned there
+  counts.
 - Another member took the step: refused, as for every step.
 
 ## Requirements _(mandatory)_

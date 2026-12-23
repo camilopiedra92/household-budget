@@ -314,7 +314,7 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
       expect(undone.plan).toEqual({ ...before.plan, lastMonth: later });
     });
 
-    it("opens the month again when redoing an undo recorded before, which had closed it", () => {
+    it("redoes an undo recorded before, which had closed the month migration 0024 opened again", () => {
       const before = plan();
       const opened = did(before, applyAutoAssign, inLater);
       const undone = undo(opened);
@@ -326,7 +326,6 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
       };
       const old: UndoState = {
         ...undone,
-        plan: before.plan,
         history: undone.history.map((o) =>
           o.undoes === null ? o : { ...o, changes: [closing, ...o.changes] },
         ),

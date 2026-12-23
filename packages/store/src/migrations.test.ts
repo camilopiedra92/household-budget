@@ -879,3 +879,57 @@ describe("0023: movements without the amount they left (feature 005, research R3
     ]);
   });
 });
+
+it("0024: a month an undo closed is open again (feature 005, US1-AS8, research R6)", async () => {
+  const client = new PGlite();
+  await apply(client, (f) => f < "0024");
+  await client.exec("SET session_replication_role = replica");
+  const change = (row: string | undefined, prior: string | undefined) => ({
+    op: "update",
+    type: "Plan",
+    row: row === undefined ? { dateFormat: "DD/MM/YYYY" } : { lastMonth: row },
+    prior: { lastMonth: prior },
+  });
+  const plans: Record<number, { last: string; steps: unknown[] }> = {
+    // March opened, then closed by an undo recorded before undo left months open.
+    1: {
+      last: "2026-12",
+      steps: [[change("2027-03", "2026-12")], [change("2026-12", "2027-03")]],
+    },
+    // Closed the same way, then a nearer month opened.
+    2: {
+      last: "2027-02",
+      steps: [[change("2026-12", "2027-03")], [change("2027-02", "2026-12")]],
+    },
+    // Never closed; other changes, and an operation with none.
+    3: {
+      last: "2027-01",
+      steps: [
+        [change("2027-01", "2026-12"), change(undefined, "2027-01")],
+        [{ op: "insert", type: "MonthNote", row: { lastMonth: "2030-01" } }],
+        {},
+        [],
+      ],
+    },
+    // Further than its log says, as a migration carries it.
+    4: { last: "2027-06", steps: [[change("2027-03", "2026-12")]] },
+  };
+  for (const [n, { last, steps }] of Object.entries(plans)) {
+    await client.query(
+      `insert into plans (id, name, owner_id, currency, currency_decimals, currency_format, date_format, flag_names, time_zone, first_month, last_month)
+       values ($1, $2, $3, 'COP', 2, '{}', 'DD/MM/YYYY', '{}', 'UTC', '2026-01', $4)`,
+      [uuid(Number(n)), `P${n}`, uuid(9), last],
+    );
+    for (const [i, step] of steps.entries())
+      await client.query(
+        `insert into operations (id, plan_id, action, actor, input, changes, applied_at, sequence)
+         values ($1, $2, 'x', $3, '{}', $4, now(), $5)`,
+        [uuid(Number(n) * 100 + i), uuid(Number(n)), uuid(9), JSON.stringify(step), i + 1],
+      );
+  }
+  await apply(client, (f) => f >= "0024");
+  const { rows } = await client.query<{ last_month: string }>(
+    "select last_month from plans order by name",
+  );
+  expect(rows.map((r) => r.last_month)).toEqual(["2027-03", "2027-03", "2027-01", "2027-06"]);
+});

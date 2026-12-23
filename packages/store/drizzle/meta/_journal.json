@@ -169,6 +169,13 @@
       "when": 1797966305317,
       "tag": "0023_movement_without_amount_left",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797987153858,
+      "tag": "0024_months_stay_open",
+      "breakpoints": true
     }
   ]
 }

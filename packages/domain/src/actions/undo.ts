@@ -1,12 +1,10 @@
 import * as z from "zod";
 import { f } from "../ontology/fields.ts";
 import { objectTypes, type ObjectTypeName, type PlanState } from "../ontology/objects.ts";
-import type { YearMonth } from "../time/time.ts";
 import { isMigration } from "./actor.ts";
 import { applyChanges, rowAt, rowIndex, rowsOf } from "./apply-changes.ts";
 import { plannedAction, type FactChange } from "./define.ts";
 import type { ActionError } from "./errors.ts";
-import { openThrough } from "./plan.ts";
 
 /** A fact change as the store applied it, with the prior row of anything updated or deleted. */
 export type RecordedChange = FactChange & { readonly prior?: Readonly<Record<string, unknown>> };
@@ -201,13 +199,11 @@ function viewsHold(after: PlanState): boolean {
 type Reversal = readonly FactChange[] | ActionError;
 
 /**
- * The month a change to the plan moved its last month from, or null for any other change: only
- * openThrough's changes carry `lastMonth`, and nothing else.
+ * Whether a change only moved the plan's last month: openThrough's, or an undo's from before
+ * undo left months open (feature 005, research R6). Neither changes anything else.
  */
-const openedFrom = (c: RecordedChange): YearMonth | null =>
-  c.op === "update" && c.type === "Plan" && "lastMonth" in c.row
-    ? ((c.prior?.["lastMonth"] as YearMonth | undefined) ?? null)
-    : null;
+const movesLastMonth = (c: FactChange): boolean =>
+  c.op === "update" && c.type === "Plan" && "lastMonth" in c.row;
 
 /** A row as undo compares it: a plan apart from its open months, which no undo takes back. */
 const compared = (type: ObjectTypeName, row: Row): string =>
@@ -219,16 +215,13 @@ const compared = (type: ObjectTypeName, row: Row): string =>
  * unique rule, stars no closed account and leaves no deleted category in a view (US6-AS3,
  * constitution V). A month the operations opened stays open, as in YNAB (register YR-36, Lab
  * L-203): another step may have assigned in it since, and closing it would leave that money out of
- * every figure. An undo recorded before this rule closed it, so its redo opens it again.
+ * every figure.
  */
 function reverse(state: UndoState, recorded: readonly RecordedOperation[]): Reversal {
   const ops = recorded.map((op) => ({
     ...op,
-    changes: op.changes.filter((c) => openedFrom(c) === null),
+    changes: op.changes.filter((c) => !movesLastMonth(c)),
   }));
-  const furthest = recorded
-    .flatMap((op) => op.changes.map(openedFrom))
-    .reduce((last: YearMonth, m) => (m !== null && m > last ? m : last), state.plan.lastMonth);
   const atNow = rowIndex(state);
   for (const { type, key, row } of leftBehind(ops).values()) {
     const now = atNow(type, key);
@@ -238,10 +231,7 @@ function reverse(state: UndoState, recorded: readonly RecordedOperation[]): Reve
         : now !== undefined && compared(type, now) === compared(type, row);
     if (!asLeft) return changed;
   }
-  const inverse = [
-    ...[...ops].reverse().flatMap((op) => [...op.changes].reverse().map(inverseOf)),
-    ...openThrough(state, furthest),
-  ];
+  const inverse = [...ops].reverse().flatMap((op) => [...op.changes].reverse().map(inverseOf));
   const after = applyChanges(state, inverse);
   return refsHold(state, after, inverse) &&
     uniqueHolds(after, inverse) &&
