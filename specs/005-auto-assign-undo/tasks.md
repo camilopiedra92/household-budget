@@ -20,6 +20,8 @@
 - [x] T004 [US1] Record the rule: YR-60, YR-72, YR-76, YR-85, L-176 and L-202 in docs/ynab-reference.md; amend docs/decisions/0010 and 0011
 - [x] T005 Close US1 without review
 
+- [x] T007 [US1] A month a step opened stays open when it is undone in packages/domain/src/actions/undo.ts (branch review, research R6)
+      Cases (packages/domain/src/actions/undo.test.ts): US1-AS8 after an auto-assign and a manual assignment; settings changed or a further month opened since → undone; the settings' own undo; an old undo that closed the month, redone. (packages/store/src/undo.integration.test.ts): US1-AS1 to AS3 through the store
 - [ ] T006 Close the feature
 
 ## Dependencies & Execution Order

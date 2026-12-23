@@ -25,11 +25,6 @@ row no longer as the step left it, one changed and set back is equal again, and 
 category fails the reference check. A migrated auto-assign is refused as every migrated step is
 (`undo.unsupported`), before `input.invalid`.
 
-**What changes**: a step that opened a later month also touched the plan's row, so an undo is refused
-if the plan's settings changed or a further month was opened since, as a manual assignment's already is.
-`undoAutoAssign` left that month open instead. One rule for both is worth more than the exception; loosening it
-belongs to the general undo, for every step.
-
 ## R3. Dropping `assignedAfter`
 
 **Decision**: remove the field from the ontology, and in one migration (0023) drop the column and remove the key
@@ -61,3 +56,22 @@ operations that name them.
 
 This feature takes 005, so the app and every later feature move up one: 0011's table is amended. Decision 0010
 said an Action may declare its own inverse; none does now, and it is amended to say undo has one way.
+
+## R6. A month a step opened stays open
+
+**Decision**: undo leaves `Plan.lastMonth` out, for every step: it does not take it back, nor compare it when it
+asks whether the plan's row changed since. An undo recorded before this rule carries the closing it made, so its
+redo opens the month again.
+
+**Why**: found by the branch review (2026-12-22). The general undo closed the month, and an assignment another
+step had made in it stayed stored but outside every figure: with 1,000 come in and 50 assigned there, Ready to
+Assign showed 1,000 instead of 950. `main` had this for a manual assignment; R1 would have given it to auto-assign.
+YNAB leaves the month open (Lab L-203), as it does when an assignment is cleared (YR-36, L-48).
+
+**Alternatives**:
+
+- Refuse the undo while something lies in the month: unlike YNAB, and it blocks an undo that harms nothing.
+- Close the month only when it is empty: unlike YNAB, and the rule would have to know every kind of row a month
+  can hold.
+- Move `lastMonth` to a type of its own, as 0011 asks of new plan data: undo would still have to leave it alone, so
+  it would add a table and settle nothing.

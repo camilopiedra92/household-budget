@@ -1,9 +1,11 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { planFacts } from "../engine/facts-builder.ts";
+import { monthFigures } from "../engine/monthFigures.ts";
 import { stateOf } from "../engine/state.ts";
 import * as domain from "../index.ts";
 import { flagColors } from "../ontology/objects.ts";
+import { isoDate } from "../time/time.ts";
 import { migrationActor } from "./actor.ts";
 import { applyChanges, rowAt } from "./apply-changes.ts";
 import { assign, moveMoney, recordMoneyMovement, recordMoneyMovementGroup } from "./assignments.ts";
@@ -259,6 +261,77 @@ describe("undo and redo any step (US6, FR-018, research R10)", () => {
     expect(refusal(deleted, undoOperation, target)).toMatchObject({
       ok: false,
       error: { code: "undo.changed" },
+    });
+  });
+
+  describe("a month a step opened stays open when it is undone (feature 005, US1-AS8, L-203, YR-36)", () => {
+    const fun = uuid(5);
+    const later = "2027-03";
+    const inLater = { ...autoAssign, month: later };
+    /** The plan with a second category, in which another step assigns in the opened month. */
+    const wider = () => {
+      const s = did(plan(), createCategoryGroup, { groupId: uuid(4), name: "Wants" });
+      return did(s, createCategory, { categoryId: fun, groupId: uuid(4), name: "Fun" });
+    };
+    const assignFun = (state: UndoState, month = later) =>
+      did(state, assign, {
+        categoryId: fun,
+        month,
+        amount: 50_000,
+        movementId: uuid(69),
+        movedAt: at,
+      });
+    const readyToAssign = (state: UndoState) =>
+      monthFigures(state, isoDate("2026-12-21")).months.find((m) => m.month === "2026-12")
+        ?.readyToAssign;
+
+    it.each([
+      ["an auto-assign", (s: UndoState) => did(s, applyAutoAssign, inLater)],
+      ["a manual assignment", (s: UndoState) => assignFood(s, 80_000, 66, later)],
+    ])("keeps what another step assigned there counted, after %s", (_name, step) => {
+      const opened = step(wider());
+      const both = assignFun(opened);
+      const undone = undo(both, lastId(opened));
+      expect(undone.plan.lastMonth).toBe(later);
+      // 1,000 come in, 20 in Food this month and 50 in Fun in March.
+      expect(readyToAssign(undone)).toBe(930_000);
+      expect(asSets(redo(undone))).toEqual(asSets(both));
+    });
+
+    it("is undone after the plan's settings changed, or a further month was opened", () => {
+      const opened = did(wider(), applyAutoAssign, inLater);
+      const target = lastId(opened);
+      const changed = did(opened, updatePlanSettings, { dateFormat: "DD.MM.YYYY" });
+      const further = undo(assignFun(changed, "2027-05"), target);
+      expect(further.plan).toMatchObject({ dateFormat: "DD.MM.YYYY", lastMonth: "2027-05" });
+      expect(further.assignments.map((a) => a.month)).toEqual(["2026-12", "2027-05"]);
+    });
+
+    it("does not keep a change to the plan's settings from being undone", () => {
+      const before = wider();
+      const changed = did(before, updatePlanSettings, { dateFormat: "DD.MM.YYYY" });
+      const undone = undo(assignFun(changed), lastId(changed));
+      expect(undone.plan).toEqual({ ...before.plan, lastMonth: later });
+    });
+
+    it("opens the month again when redoing an undo recorded before, which had closed it", () => {
+      const before = plan();
+      const opened = did(before, applyAutoAssign, inLater);
+      const undone = undo(opened);
+      const closing: RecordedChange = {
+        op: "update",
+        type: "Plan",
+        row: { id: before.plan.id, lastMonth: before.plan.lastMonth },
+        prior: opened.plan,
+      };
+      const old: UndoState = {
+        ...undone,
+        plan: before.plan,
+        history: undone.history.map((o) =>
+          o.undoes === null ? o : { ...o, changes: [closing, ...o.changes] },
+        ),
+      };
+      expect(factsOf(redo(old))).toEqual(factsOf(opened));
     });
   });
 

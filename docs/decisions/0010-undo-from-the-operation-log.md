@@ -33,6 +33,8 @@ wrote are not undone (`undo.unsupported`).
 - The app's undo button calls these Actions; it keeps no stack of its own, and sync replays an
   undo like any other Operation.
 - The store keeps each Operation's prior rows and its per-plan sequence, which undo depends on.
+- A month a step opened stays open when it is undone, as in YNAB (L-203): `Plan.lastMonth` only moves forward, and
+  undo neither takes it back nor compares it (005, research R6).
 - A field removed from an Object Type is also removed from the rows the log holds, in the same
   migration (0023 does so): undo compares whole rows, and would refuse every step that has it.
 - A refusal is the price of offline use: YNAB would overwrite the other device's change.

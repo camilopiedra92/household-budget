@@ -16,6 +16,7 @@ Constitution VI, before this spec:
   [the register](../../docs/ynab-reference.md). An auto-assign of 150.00 to two categories showed as one entry
   in Recent Moves. Undo removed it, with nothing in its place; Redo brought back that one entry and the same
   amounts. L-115 found the same for a manual assignment.
+  L-203: an auto-assign that opened a month, once undone, leaves it open.
 - **support.ynab.com**: [Undo and Redo](https://support.ynab.com/en_us/how-to-fix-mistakes-with-undo-and-redo-HJzO5CfA9)
   offers both for any action in the plan; it does not say what Recent Moves shows.
 - **api.ynab.com**: publishes money movements and their groups, and no undo.
@@ -54,13 +55,18 @@ movements included, after each step.
    and redone.
 7. **Given** an auto-assign undone before the upgrade, whose reversing movements were recorded, **When** that
    undo is redone after it, **Then** the auto-assigned amounts are back and those reversing movements are gone.
+8. **Given** a step that opened a month, an auto-assign or a manual assignment, **When** another step has assigned
+   in that month and the first is undone, **Then** the month stays open and Ready to Assign still counts what the
+   other step assigned.
 
 ### Edge Cases
 
 - A category changed since and set back to the amount the auto-assign left: the undo is accepted.
 - An auto-assign that came from YNAB with the migration: not undone, as no migrated step is.
-- An auto-assign that opened a month: the undo closes it again, as a manual assignment's does; if the plan's own
-  settings changed since, or a later month was opened, the undo is refused, as it is for a manual assignment.
+- A step that opened a month: its undo leaves the month open, as YNAB does, whatever is in it. So neither a change
+  to the plan's settings nor another month opened since refuses the undo, and an opened month does not refuse the undo
+  of a change to the settings.
+- An undo recorded before the upgrade that closed the month: its redo opens it again.
 - Another member took the step: refused, as for every step.
 
 ## Requirements _(mandatory)_
@@ -68,7 +74,7 @@ movements included, after each step.
 ### Functional Requirements
 
 - **FR-001**: Undoing an auto-assign or a Plan Reset MUST leave the plan's facts exactly as before the step,
-  removing its movements and their group and recording no reversing movement.
+  but for a month it opened, which stays open, removing its movements and their group and recording no reversing movement.
 - **FR-002**: Redoing it MUST restore the same facts, with the same identities, the step had recorded.
 - **FR-003**: The undo and the redo MUST be refused, changing nothing, under the same conditions as for any
   other step; a category whose assigned amount changed since is one.
@@ -88,7 +94,8 @@ movements included, after each step.
 
 ### Measurable Outcomes
 
-- **SC-001**: After an auto-assign or a Plan Reset and its undo, the plan differs from the one before in 0 facts;
+- **SC-001**: After an auto-assign or a Plan Reset and its undo, the plan differs from the one before in 0 facts
+  but a month left open;
   after its redo, in 0 facts from the one after the step.
 - **SC-002**: Recent Moves holds 0 entries for an undone auto-assign, and the one it had after a redo, as YNAB
   shows.
