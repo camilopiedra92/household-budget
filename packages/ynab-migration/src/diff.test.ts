@@ -62,7 +62,7 @@ const month = (m: string, categories: object[]) => ({
 /** The first full read: one account, two categories, a payee, two transactions, assigned money. */
 const first = {
   id: id(2),
-  name: "Casa",
+  name: "Home",
   first_month: "2026-11-01",
   date_format: { format: "DD/MM/YYYY" },
   currency_format: {
@@ -167,7 +167,7 @@ describe("a later run applies exactly YNAB's differences (T042, FR-023)", () => 
       id: id(2),
       transactions: [
         tx(52, -5_000, { category_id: id(24) }),
-        tx(50, -12_000, { payee_id: id(40), memo: "más" }),
+        tx(50, -12_000, { payee_id: id(40), memo: "café" }),
         tx(51, -20_000, { deleted: true }),
       ],
     };
@@ -187,7 +187,7 @@ describe("a later run applies exactly YNAB's differences (T042, FR-023)", () => 
       ],
       [
         "updateTransaction",
-        { transactionId: id(50), amount: -12_000, memo: "más", sideOnly: true },
+        { transactionId: id(50), amount: -12_000, memo: "café", sideOnly: true },
       ],
       ["deleteTransaction", { transactionId: id(51), blockedAt: now }],
       ["recordMigrationRun", { ynabPlanId: id(2), serverKnowledge: 8, ranAt: now }],

@@ -41,7 +41,7 @@ const base = () =>
 
 describe("category, group and payee Actions (contracts/actions.md)", () => {
   it("creates a group and a category in it, keeping names byte for byte (EC:names)", () => {
-    const name = "🛒 Mercado ";
+    const name = "🛒 Groceries ";
     expect(
       runAction(createCategoryGroup, base(), { groupId: uuid(3), name: "Wants", sortOrder: 3 }).ok,
     ).toBe(true);
@@ -367,10 +367,10 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     const named = {
       ...state,
       categories: state.categories.map((c) =>
-        c.id === food ? { ...c, groupId: group, name: "Mercado" } : c,
+        c.id === food ? { ...c, groupId: group, name: "Groceries" } : c,
       ),
     };
-    const input = { categoryId: uuid(43), groupId: group, name: "Mercado", sortOrder: 0 };
+    const input = { categoryId: uuid(43), groupId: group, name: "Groceries", sortOrder: 0 };
     expect(
       runAction(createCategory, { ...named, actor: migrationActor("owner") }, input),
     ).toMatchObject({ ok: true });
@@ -384,7 +384,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     const state = base();
     const original = state.categories.find((c) => c.id === food);
     if (original === undefined) throw new Error("the fixture has the food category");
-    const moved = { ...original, groupId: group, name: "Mercado" };
+    const moved = { ...original, groupId: group, name: "Groceries" };
     const named = {
       ...state,
       categories: [
@@ -392,7 +392,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
         { ...moved, id: uuid(44), name: "Otro" },
       ],
     };
-    const input = { categoryId: uuid(44), name: "Mercado" };
+    const input = { categoryId: uuid(44), name: "Groceries" };
     expect(
       runAction(updateCategory, { ...named, actor: migrationActor("owner") }, input),
     ).toMatchObject({ ok: true });
@@ -407,14 +407,14 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     const named = {
       ...state,
       categories: state.categories.map((c) =>
-        c.id === food ? { ...c, groupId: group, name: "Mercado" } : c,
+        c.id === food ? { ...c, groupId: group, name: "Groceries" } : c,
       ),
     };
     expect(
       runAction(createCategory, named, {
         categoryId: uuid(41),
         groupId: group,
-        name: "Mercado",
+        name: "Groceries",
         sortOrder: 0,
       }),
     ).toMatchObject({
@@ -441,7 +441,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
       runAction(createCategory, otherGroup, {
         categoryId: uuid(43),
         groupId: other,
-        name: "Mercado",
+        name: "Groceries",
         sortOrder: 0,
       }).ok,
     ).toBe(true);
@@ -453,7 +453,7 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
       runAction(createCategory, tombstoned, {
         categoryId: uuid(44),
         groupId: group,
-        name: "Mercado",
+        name: "Groceries",
         sortOrder: 0,
       }).ok,
     ).toBe(true);
@@ -467,10 +467,12 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
           .map((c) => ({ ...c, id: second, name: "Otro" })),
       ],
     };
-    expect(runAction(updateCategory, two, { categoryId: second, name: "Mercado" })).toMatchObject({
-      ok: false,
-      error: { code: "name.taken" },
-    });
+    expect(runAction(updateCategory, two, { categoryId: second, name: "Groceries" })).toMatchObject(
+      {
+        ok: false,
+        error: { code: "name.taken" },
+      },
+    );
   });
 
   it("allows moving a category into a group that already has one with its name, as YNAB's drag and drop does (Lab L-18)", () => {
@@ -513,14 +515,14 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
     const named = {
       ...state,
       categories: state.categories.map((c) =>
-        c.id === food ? { ...c, groupId: group, name: "Mercado" } : c,
+        c.id === food ? { ...c, groupId: group, name: "Groceries" } : c,
       ),
     };
     expect(
       runAction(createCategory, named, {
         categoryId: uuid(48),
         groupId: group,
-        name: "mercado",
+        name: "groceries",
         sortOrder: 0,
       }),
     ).toMatchObject({ ok: false, error: { code: "name.taken" } });
@@ -528,12 +530,12 @@ describe("category, group and payee Actions (contracts/actions.md)", () => {
       runAction(createCategory, named, {
         categoryId: uuid(49),
         groupId: group,
-        name: "  Mercado  ",
+        name: "  Groceries  ",
         sortOrder: 0,
       }),
     ).toMatchObject({
       ok: true,
-      changes: [{ op: "insert", type: "Category", row: { name: "  Mercado  " } }],
+      changes: [{ op: "insert", type: "Category", row: { name: "  Groceries  " } }],
     });
   });
 });

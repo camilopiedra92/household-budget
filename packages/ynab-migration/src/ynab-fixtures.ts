@@ -4,11 +4,11 @@ import type { PlanDetail } from "ynab";
 export const id = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 
 export const names = {
-  plan: "Casa 🏠 — Año",
-  group: "Necesidades ñ – básicas",
-  food: "Comida 🍎 ",
-  card: "Visa — Oro",
-  shop: "Tienda «Ñandú»",
+  plan: "Home 🏠 — Café",
+  group: "Needs é – basics",
+  food: "Food 🍎 ",
+  card: "Visa — Gold",
+  shop: "Shop «Café»",
 };
 
 export const account = (n: number, name: string, type: string, extra: object = {}) => ({
