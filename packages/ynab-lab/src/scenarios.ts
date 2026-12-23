@@ -2876,7 +2876,7 @@ export const webRecipes: readonly WebRecipe[] = [
       "interest estimate after each payment": "100.00, then 100.00",
       "API balance and cleared balance after the first payment": "-9,800.00 and -10,000.00",
       "entries Update Balance wrote: count, amount, date and state":
-        "every entry reconciled; the view shows -100.00 interest reconciled; the API lists no interest transaction (C-12)",
+        "every entry reconciled; the view shows -100.00 interest reconciled; only the API's full-plan read returns it, not its lists (C-12, L-204)",
       "mortgage interest and escrow after its payment": "5.00 and 20.00; API balance -925.00",
       "payoff months shown": "40 at 9,800.00, 39 at 9,600.00; mortgage 13",
     },
