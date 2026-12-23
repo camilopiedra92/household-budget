@@ -22,7 +22,7 @@
 
 - [x] T007 [US1] A month a step opened stays open when it is undone in packages/domain/src/actions/undo.ts (branch review, research R6)
       Cases (packages/domain/src/actions/undo.test.ts): US1-AS8 after an auto-assign and a manual assignment; settings changed or a further month opened since → undone; the settings' own undo; an old undo that closed the month, redone. (packages/store/src/migrations.test.ts): migration 0024 opens again a month an old undo closed. (packages/store/src/undo.integration.test.ts): US1-AS1 to AS3 through the store
-- [ ] T006 Close the feature
+- [x] T006 Close the feature
 
 ## Dependencies & Execution Order
 

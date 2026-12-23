@@ -913,6 +913,11 @@ it("0024: a month an undo closed is open again (feature 005, US1-AS8, research R
     },
     // Further than its log says, as a migration carries it.
     4: { last: "2027-06", steps: [[change("2027-03", "2026-12")]] },
+    // A Fresh Start, logged under the plan it archives, inserts the new plan with its own month.
+    5: {
+      last: "2027-01",
+      steps: [[{ op: "insert", type: "Plan", row: { lastMonth: "2027-04" } }]],
+    },
   };
   for (const [n, { last, steps }] of Object.entries(plans)) {
     await client.query(
@@ -931,5 +936,11 @@ it("0024: a month an undo closed is open again (feature 005, US1-AS8, research R
   const { rows } = await client.query<{ last_month: string }>(
     "select last_month from plans order by name",
   );
-  expect(rows.map((r) => r.last_month)).toEqual(["2027-03", "2027-03", "2027-01", "2027-06"]);
+  expect(rows.map((r) => r.last_month)).toEqual([
+    "2027-03",
+    "2027-03",
+    "2027-01",
+    "2027-06",
+    "2027-01",
+  ]);
 });
