@@ -1258,7 +1258,9 @@ const isAction = (value: unknown): value is { readonly name: string } =>
   "preconditions" in value &&
   "apply" in value;
 
-describe("every Action, undone then redone (SC-004, US6, FR-018)", () => {
+// 20 random runs of every Action: ~0.35 s alone, past 5 s while the rest of the suite and other apps
+// load the machine (observed 2026-12-22). The limit is there to stop a hang, not to time the work.
+describe("every Action, undone then redone (SC-004, US6, FR-018)", { timeout: 30_000 }, () => {
   it("leaves the facts before a step when undone, and those after it when redone", () => {
     fc.assert(
       fc.property(values, (given) => {

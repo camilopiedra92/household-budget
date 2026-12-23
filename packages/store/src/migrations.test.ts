@@ -3,7 +3,7 @@ import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { redoOperation, schemaOf, undoOperation } from "@ynab-v2/domain";
 import { drizzle } from "drizzle-orm/pglite";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { applyAction } from "./apply.ts";
 import { loadPlanFacts, undoStateLoader } from "./load.ts";
 
@@ -11,6 +11,21 @@ const folder = path.join(import.meta.dirname, "..", "drizzle");
 const files = readdirSync(folder)
   .filter((f) => f.endsWith(".sql"))
   .sort();
+
+// Booted once, at import, outside every test's timeout (as testing.ts does): a boot takes ~400 ms and
+// a clone ~70 (measured 2026-12-22), and a boot in each test left the first ones past their 5 s
+// budget on a loaded machine.
+const empty = await PGlite.create();
+afterAll(() => empty.close());
+
+/** A database with no tables, for one test. */
+async function emptyDatabase(): Promise<PGlite> {
+  const client = await empty.clone();
+  // PGlite types clone() as its interface; it returns PGlite.create(), the class drizzle takes.
+  if (!(client instanceof PGlite)) throw new Error("PGlite.clone() returned no PGlite");
+  onTestFinished(() => client.close());
+  return client;
+}
 
 /** Applies, in order, the committed migrations `which` selects. */
 async function apply(client: PGlite, which: (file: string) => boolean): Promise<void> {
@@ -27,7 +42,7 @@ const uuid = (n: number) => `0195c5a0-0000-7000-8000-${String(n).padStart(12, "0
 
 describe("0007: an existing plan's last month (register YR-36)", () => {
   it("is the furthest month it assigned or moved money in, or its first month", async () => {
-    const client = new PGlite();
+    const client = await emptyDatabase();
     await apply(client, (f) => f < "0007");
     // Row data only: the backfill reads months, not the rows they refer to.
     await client.exec("SET session_replication_role = replica");
@@ -55,7 +70,7 @@ describe("0007: an existing plan's last month (register YR-36)", () => {
 
 describe("0011: an existing payee's role (research R10)", () => {
   it("marks YNAB's own payees by name, one per plan, and leaves the rest standard", async () => {
-    const client = new PGlite();
+    const client = await emptyDatabase();
     await apply(client, (f) => f < "0011");
     await client.exec("SET session_replication_role = replica");
     const payee = (n: number, plan: number, name: string, transfer = "null") =>
@@ -86,7 +101,7 @@ describe("0011: an existing payee's role (research R10)", () => {
 
 describe("0015: an existing operation's place (research R10, T043 F2)", () => {
   it("numbers each plan's operations in the order they were written, the numbered ones after", async () => {
-    const client = new PGlite();
+    const client = await emptyDatabase();
     await apply(client, (f) => f < "0015");
     await client.exec("SET session_replication_role = replica");
     const op = (n: number, plan: number, at: string, sequence: number | null) =>
@@ -119,7 +134,7 @@ describe("0015: an existing operation's place (research R10, T043 F2)", () => {
 
 describe("0017: a Payee recorded before its renaming and categorisation settings (branch review F7)", () => {
   it("gives each recorded prior the values 0012 and 0013 gave existing payees, and leaves other types", async () => {
-    const client = new PGlite();
+    const client = await emptyDatabase();
     await apply(client, (f) => f < "0012");
     await client.exec("SET session_replication_role = replica");
     const old = { id: uuid(2), planId: uuid(1), name: "Shop", kind: "standard" };
@@ -176,7 +191,7 @@ describe("0017: a Payee recorded before its renaming and categorisation settings
 
 describe("0017: a Payee row recorded whole before those settings, and shapes 0017 leaves alone", () => {
   it("fills an inserted Payee row too, and leaves a prior that is not an object and changes that are not a list", async () => {
-    const client = new PGlite();
+    const client = await emptyDatabase();
     await apply(client, (f) => f < "0017");
     await client.exec("SET session_replication_role = replica");
     const old = { id: uuid(2), planId: uuid(1), name: "Shop", kind: "standard" };
@@ -209,7 +224,7 @@ describe("0017: a Payee row recorded whole before those settings, and shapes 001
   });
 
   it("fills an inserted Payee row into a whole one, as undo compares it with the live row (post-close review F1)", async () => {
-    const client = new PGlite();
+    const client = await emptyDatabase();
     await apply(client, (f) => f < "0017");
     await client.exec("SET session_replication_role = replica");
     const old = { id: uuid(2), planId: uuid(1), name: "Shop", transferAccountId: null };
@@ -236,7 +251,7 @@ describe("0017: a Payee row recorded whole before those settings, and shapes 001
 describe("0018: one live category for each loan (data-model Category.linkedAccountId)", () => {
   /** A database before 0018 with a loan, closed or not, and its categories: live, or deleted. */
   async function before(...deleted: boolean[]): Promise<PGlite> {
-    const client = new PGlite();
+    const client = await emptyDatabase();
     await apply(client, (f) => f < "0018");
     await client.exec("SET session_replication_role = replica");
     await client.exec(
@@ -297,7 +312,7 @@ describe("0019: one expected income for each plan (feature 004, US2-AS3, researc
 
   /** A database upgraded from 0018 with each plan's stored figures and its recorded steps. */
   async function upgraded(plans: Record<number, { rows: [string, number][]; steps: Change[] }>) {
-    const client = new PGlite();
+    const client = await emptyDatabase();
     await apply(client, (f) => f < "0019");
     await client.exec("SET session_replication_role = replica");
     for (const [n, { rows, steps }] of Object.entries(plans)) {
@@ -481,7 +496,7 @@ describe("0021: a place for every account (feature 004, FR-016, research R12)", 
     accounts: Account[],
     steps: { action: string; changes: unknown; undoes?: number }[],
   ) {
-    const client = new PGlite();
+    const client = await emptyDatabase();
     await apply(client, (f) => f < "0021");
     await client.exec("SET session_replication_role = replica");
     await client.query(
@@ -648,7 +663,7 @@ describe("0021: a place for every account (feature 004, FR-016, research R12)", 
 });
 
 it("0022: gives every plan the four movable presets' places (feature 004, R7)", async () => {
-  const client = new PGlite();
+  const client = await emptyDatabase();
   await apply(client, (f) => f < "0022");
   await client.exec("SET session_replication_role = replica");
   for (const n of [1, 2])
@@ -726,7 +741,7 @@ describe("0023: movements without the amount they left (feature 005, research R3
     recorded: readonly { action: string; changes: unknown; undoes?: number }[],
     left: number,
   ) {
-    const client = new PGlite();
+    const client = await emptyDatabase();
     await apply(client, (f) => f < "0023");
     await client.exec("SET session_replication_role = replica");
     await client.query(
@@ -881,7 +896,7 @@ describe("0023: movements without the amount they left (feature 005, research R3
 });
 
 it("0024: a month an undo closed is open again (feature 005, US1-AS8, research R6)", async () => {
-  const client = new PGlite();
+  const client = await emptyDatabase();
   await apply(client, (f) => f < "0024");
   await client.exec("SET session_replication_role = replica");
   const change = (row: string | undefined, prior: string | undefined) => ({
