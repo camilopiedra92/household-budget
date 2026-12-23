@@ -434,9 +434,9 @@ plans' oracle re-checks the figures the API publishes (R11).
     figures and follow no rule of YNAB's (C-11).
   - "Update Balance" (Lab L-84, L-89; register YR-49): every entry of the loan becomes
     reconciled and the month's estimate shows as reconciled interest; the adjustment has debt
-    type `balanceAdjustment`, no category, the payee and memo of R10. Whether that interest
-    becomes a transaction YNAB's API lists is open (C-12: none listed right after; re-read on or
-    after 2027-01-01); the real plans' entries dated the 1st suggest it does. Kept ours: when
+    type `balanceAdjustment`, no category, the payee and memo of R10. That interest is a
+    transaction the API's full-plan read returns and its lists leave out (C-12, settled
+    2026-12-22 by L-204). Kept ours: when
     the rate changes in the same update, YNAB measured its adjustment against a re-estimate at
     the new rate it did not write (L-89: lender 9,650, adjustment +50, balance left at 9,550);
     ours writes the month's unwritten estimate at the month's terms first and then measures the
