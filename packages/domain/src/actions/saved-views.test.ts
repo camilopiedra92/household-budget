@@ -257,7 +257,7 @@ function recorded<S extends PlanState, I>(before: S, action: Action<S, I>, input
   return { after: applyChanges(before, result.changes), history: [operation] };
 }
 const undo = (state: PlanState, history: UndoState["history"]) =>
-  runAction(undoOperation, { ...state, history }, { target: uuid(900), at });
+  runAction(undoOperation, { ...state, history }, { target: uuid(900) });
 
 describe("a category that leaves its views (feature 004, US6-AS7, research R7)", () => {
   const two = () => saved(saved(plan(), 10, "Bills", [food, rent]), 11, "Fun", [food]);
@@ -306,14 +306,13 @@ describe("a category that leaves its views (feature 004, US6-AS7, research R7)",
       const deleted: UndoState = { ...after, history };
       const undone = recorded(deleted, undoOperation, {
         target: uuid(900),
-        at,
       });
       const steps = [
         ...history,
         ...undone.history.map((o) => ({ ...o, id: uuid(901), undoes: uuid(900) })),
       ];
       const redo = (state: PlanState) =>
-        runAction(redoOperation, { ...state, history: steps }, { target: uuid(901), at });
+        runAction(redoOperation, { ...state, history: steps }, { target: uuid(901) });
       const viewed = saved(undone.after, 10, "Bills", [category]);
       expect(redo(viewed)).toMatchObject({ ok: false, error: { code: "undo.changed" } });
       const left = step(viewed, updateSavedView, { viewId: uuid(10), categoryIds: [] });

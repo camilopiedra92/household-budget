@@ -307,7 +307,7 @@ describe("a deleted plan through the store (feature 004, US4, FR-011, research R
   it("refuses an undo before reading its input, whatever that holds (T018)", async () => {
     const { database, home } = await deleted();
     const undoLoader = undoStateLoader(() => new Date(now));
-    for (const input of [null, { target: "nope", at }, { target: uuid(1), at }]) {
+    for (const input of [null, { target: "nope" }, { target: uuid(1) }]) {
       const result = await applyAction(database.db, undoOperation, undoLoader, {
         operationId: uuid(++op),
         planId: home.planId,

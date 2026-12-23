@@ -2,7 +2,9 @@
 
 - Status: accepted, 2026-12-20. Feature 003,
   [research R10](../../specs/003-engine-completion-ii/research.md#r10-undo-and-redo), register
-  YR-85 (kept ours).
+  YR-85 (kept ours). Amended 2026-12-22 by feature 005,
+  [research R1](../../specs/005-auto-assign-undo/research.md#r1-the-general-undo-takes-over):
+  no Action declares its own inverse.
 
 ## Context
 
@@ -21,14 +23,18 @@ V), so an undo may meet rows another device changed after the step.
 
 ## Outcome
 
-Option 1. An Action may still declare its own inverse when YNAB records the reversal as facts
-(auto-assign's undo records movements, YR-60). A step whose rows changed since is refused
-(`undo.changed`); membership, a Fresh Start and what a migration wrote are not undone
-(`undo.unsupported`).
+Option 1, for every step. Auto-assign's undo had an inverse of its own, which recorded opposite
+movements; the Lab showed YNAB removes them (L-176, L-202), so it is gone (YR-60). A step whose
+rows changed since is refused (`undo.changed`); membership, a Fresh Start and what a migration
+wrote are not undone (`undo.unsupported`).
 
 ## Consequences
 
 - The app's undo button calls these Actions; it keeps no stack of its own, and sync replays an
   undo like any other Operation.
 - The store keeps each Operation's prior rows and its per-plan sequence, which undo depends on.
+- A month a step opened stays open when it is undone, as in YNAB (L-203): `Plan.lastMonth` only moves forward, and
+  undo neither takes it back nor compares it (005, research R6).
+- A field removed from an Object Type is also removed from the rows the log holds, in the same
+  migration (0023 does so): undo compares whole rows, and would refuse every step that has it.
 - A refusal is the price of offline use: YNAB would overwrite the other device's change.

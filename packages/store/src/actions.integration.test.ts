@@ -35,7 +35,6 @@ import {
   upsertPayee,
   type Action,
   type ObjectTypeName,
-  undoAutoAssign,
   type PlanState,
 } from "@ynab-v2/domain";
 import { describe, expect, it } from "vitest";
@@ -522,7 +521,7 @@ describe("every Action through the store (T035)", () => {
     ).toMatchObject({ ok: false, error: { code: "schedule.stale" } });
   });
 
-  it("applies an auto-assign once under a repeated operation id, and undoes it (T028)", async () => {
+  it("applies an auto-assign once under a repeated operation id (T028)", async () => {
     const { run, ok, client } = await setup();
     await ok(recordTransaction, tx(950, { amount: 1_000_000, categoryId: uuid(31) }));
     await ok(setTarget, {
@@ -552,13 +551,6 @@ describe("every Action through the store (T035)", () => {
     expect((await client.query(assigned)).rows).toEqual([{ category_id: food, amount: 600_000 }]);
     const groups = "select count(*)::int as n from money_movement_groups";
     expect((await client.query(groups)).rows).toEqual([{ n: 1 }]);
-    await ok(undoAutoAssign, {
-      groupId: uuid(951),
-      newGroupId: uuid(954),
-      movementIds: [uuid(955)],
-      createdAt: movedAt,
-    });
-    expect((await client.query(assigned)).rows).toEqual([]);
   });
 });
 

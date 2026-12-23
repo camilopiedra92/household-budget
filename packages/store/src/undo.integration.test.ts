@@ -1,13 +1,16 @@
 import {
+  applyAutoAssign,
   assign,
   createAccount,
   createCategory,
   createCategoryGroup,
   createPlan,
+  planReset,
   updateAccount,
   reconcileAccount,
   recordTransaction,
   redoOperation,
+  setTarget,
   undoOperation,
   updateTransaction,
   type Action,
@@ -53,10 +56,8 @@ async function setup() {
   };
   const ok = <I>(action: Action<PlanState, I>, input: unknown, extra: Partial<Envelope> = {}) =>
     send(action, planStateLoader, input, extra);
-  const undo = (target: string, newIds: string[] = []) =>
-    send(undoOperation, undoStateLoader, { target, newIds, at });
-  const redo = (target: string, newIds: string[] = []) =>
-    send(redoOperation, undoStateLoader, { target, newIds, at });
+  const undo = (target: string) => send(undoOperation, undoStateLoader, { target });
+  const redo = (target: string) => send(redoOperation, undoStateLoader, { target });
   await applyAction(database.db, createPlan, () => Promise.resolve(null), {
     operationId: nextOp(),
     planId: plan,
@@ -112,6 +113,49 @@ describe("undo and redo through the store (T041, research R10)", () => {
     expect(await facts()).toEqual(before);
     await redo(undone);
     expect(await facts()).toEqual(after);
+  });
+
+  it("undoes and redoes an auto-assign and a Plan Reset, their groups and movements with them (feature 005, US1-AS1 to AS3)", async () => {
+    const { ok, undo, redo, facts, client } = await setup();
+    await ok(recordTransaction, { ...entry(90), amount: 100_000, categoryId: uuid(31) });
+    await ok(setTarget, {
+      categoryId: food,
+      kind: "neededForSpending",
+      amount: 60_000,
+      cadence: 1,
+      cadenceFrequency: 1,
+      day: null,
+      wholeAmount: false,
+      month: "2026-12",
+    });
+    const recorded = async () =>
+      (
+        await client.query(
+          "select id from money_movement_groups union all select id from money_movements order by id",
+        )
+      ).rows;
+    const steps = [
+      () =>
+        ok(applyAutoAssign, {
+          month: "2026-12",
+          option: "underfunded",
+          scope: { kind: "month" },
+          groupId: uuid(70),
+          movementIds: [uuid(71)],
+          createdAt: at,
+        }),
+      () => ok(planReset, { groupId: uuid(72), movementIds: [uuid(73)], createdAt: at }),
+    ];
+    for (const step of steps) {
+      const before = [await facts(), await recorded()];
+      const id = await step();
+      const after = [await facts(), await recorded()];
+      expect(after[1]).toHaveLength((before[1] as unknown[]).length + 2);
+      const undone = await undo(id);
+      expect([await facts(), await recorded()]).toEqual(before);
+      await redo(undone);
+      expect([await facts(), await recorded()]).toEqual(after);
+    }
   });
 
   it("undoes a bulk step's operations last first, as one step (US6-AS2)", async () => {

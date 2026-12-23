@@ -216,7 +216,7 @@ describe(
         },
       ],
     };
-    const undoing = { target: uuid(9001), at: "2026-12-20T12:00:00.000Z" };
+    const undoing = { target: uuid(9001) };
 
     it("gives each step real work on this plan", () => {
       const imported = runAction(importTransactions, state, importing);

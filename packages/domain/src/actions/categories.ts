@@ -431,7 +431,6 @@ export const deleteCategory = defineAction<PlanState, z.infer<typeof categoryDel
           groupId: null,
           performedBy: null,
           source: "category_deletion",
-          assignedAfter: null,
         },
       });
     }
