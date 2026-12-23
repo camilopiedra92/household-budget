@@ -7,7 +7,7 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@electric-sql/pglite": "~0.6.3",
+    "@electric-sql/pglite": "~0.6.4",
     "@ynab-v2/domain": "workspace:*",
     "drizzle-orm": "~0.45.4",
     "zod": "~4.6.7"

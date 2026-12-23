@@ -306,7 +306,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
         tx(70, 30, -300_000, { category_id: id(99) }),
       ],
       [
-        part(72, 70, -200_000, { category_id: id(23), memo: "mercado" }),
+        part(72, 70, -200_000, { category_id: id(23), memo: "groceries" }),
         part(73, 70, -100_000, {
           transfer_account_id: id(31),
           payee_id: id(131),
@@ -328,7 +328,7 @@ describe("mapping a YNAB plan to Actions, transactions (T041 slice 2)", () => {
           approved: true,
           debtTransactionType: null,
           subtransactions: [
-            { subtransactionId: id(72), amount: -200_000, categoryId: id(23), memo: "mercado" },
+            { subtransactionId: id(72), amount: -200_000, categoryId: id(23), memo: "groceries" },
             {
               subtransactionId: id(73),
               amount: -100_000,
@@ -1908,7 +1908,7 @@ describe("YNAB's imports, matches and renaming rules (T047, US9, research R13)",
     const transactions = (p.transactions ?? []).map((t) =>
       // An imported transfer: its payee follows the other account, so no rule (correctionRule).
       t.id === id(52)
-        ? { ...t, import_id: "YNAB:-50000:2026-11-05:1", import_payee_name: "PAGO TARJETA" }
+        ? { ...t, import_id: "YNAB:-50000:2026-11-05:1", import_payee_name: "CARD PAYMENT" }
         : t.id === id(51)
           ? {
               ...t,

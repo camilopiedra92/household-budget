@@ -85,7 +85,7 @@ async function setup() {
 /** An export folder as YNAB and ynab-snapshot leave it, with one Plan.csv row and no Register row. */
 async function exportFolder(knowledge: number) {
   const dir = await mkdtemp(path.join(tmpdir(), "ynab-export-"));
-  const stem = "Casa as of 2026-11-20 10-00";
+  const stem = "Home as of 2026-11-20 10-00";
   const quoted = (cells: string[]) => cells.map((c) => `"${c}"`).join(",");
   await writeFile(
     path.join(dir, `${stem} - Plan.csv`),
